@@ -4,7 +4,7 @@ namespace kgpui;
 // Slicing at the face directory would lose tables shared with earlier faces.
 fn font_header(s: const u8[:]) -> i64, i64 {
     if s.len < 12 { return 0, 0; }
-    if tt32(s, 0) == 65536 || s[..4] == "true" {
+    if tt32(s, 0) == 65536 || s[..4] == "true" || s[..4] == "OTTO" {
         if 12 + 16 * tt16(s, 4) > s.len { return 0, 0; }
         return 1, 0;
     }
@@ -27,7 +27,7 @@ fn font_directory(s: const u8[:], index: i64) -> i64 {
     if end == 0 { return 0; }
     let dir = tt32(s, 12 + 4 * index);
     if dir < end || dir + 12 > s.len { return -1; }
-    if tt32(s, dir) != 65536 && s[dir..dir + 4] != "true" { return -1; }
+    if tt32(s, dir) != 65536 && s[dir..dir + 4] != "true" && s[dir..dir + 4] != "OTTO" { return -1; }
     if dir + 12 + 16 * tt16(s, dir + 4) > s.len { return -1; }
     dir
 }

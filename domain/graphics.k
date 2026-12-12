@@ -17,3 +17,5 @@ import domain.graphics.joining_data;
 import domain.graphics.arabic;
 import domain.graphics.cursive;
 import domain.graphics.collection;
+import domain.graphics.cff;
+import domain.graphics.charstring;

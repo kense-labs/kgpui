@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -35,7 +35,7 @@ boundaries:
 	    for test in "$$@"; do $(K) check "tests/$$test.k"; done; }; \
 	  probe domain.state events; \
 	  probe domain.editing unicode editor ime reorder; \
-	  probe domain.graphics atlas document shaping svg; \
+	  probe domain.graphics cff atlas document shaping svg; \
 	  probe domain.typography fallback visual_label arabic cursive collection; \
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \
