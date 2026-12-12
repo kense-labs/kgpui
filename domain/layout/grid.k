@@ -79,7 +79,7 @@ fn arrange_grid(nodes: Node[:], i: i64, r: Rect, mask: Rect, tracks: i64, height
     while child >= 0 {
         let n = nodes[child];
         let dy, h, hint = grid_vertical(p.style, n, y, height, gap);
-        if n.style.fraction > 0 && n.style.aspect_ratio > 0 && n.style.cross == 0 && n.style.cross_fraction == 0 {
+        if n.style.fraction > 0 && n.style.aspect_ratio > 0 && !n.style.specified_cross() && n.style.cross_fraction == 0 {
             // A percentage height only becomes definite once row sizing has finished.
             grid_horizontal(nodes, child, p, explicit, r.w, x, width, gap_x, hint);
         }
@@ -98,7 +98,7 @@ fn grid_vertical(parent: Style, n: Node, y: TrackLines&, height: f32, gap: f32) 
     var m = n.edges;
     m.top += n.baseline_shift;
     let height_hint = if n.style.fraction > 0 { available * n.style.fraction }
-        else if n.style.basis > 0 { n.style.basis }
+        else if n.style.specified_main() { n.style.basis }
         else if n.style.aspect_ratio > 0 { ratio_extent(n.bounds.w, n.style.aspect_ratio, false) }
         else { -1.0 };
     let dy, h = grid_axis(n.style, false, m, available, height_hint, n.intrinsic.height, item_alignment(parent, n.style));
@@ -120,7 +120,7 @@ fn grid_baseline(nodes: const Node[:], p: Node, lines: TrackLines&, height: f32,
     }
     let n = nodes[best];
     let y, h, hint = grid_vertical(p.style, n, lines, height, gap);
-    p.style.inset_y + y + baseline_at(n, h)
+    p.style.edge_start(false) + y + baseline_at(n, h)
 }
 
 fn fit_columns(style: Style, tracks: i64, width: f32) -> i64 {
@@ -150,8 +150,8 @@ fn grid_ascent(nodes: const Node[:], n: Node) -> f32 {
         // An indefinite min-content request breaks at every opportunity.
         // A definite inline size instead uses ordinary greedy line packing.
         let width = max(0.0, cross_limit(s, s.cross) - 2 * s.inset_x);
-        let fixed = if s.basis > 0 { max(0.0, s.basis - 2 * s.inset_y) } else { -1.0 };
-        let h, baseline = row_metrics(nodes, n, width, fixed, s.cross == 0);
+        let fixed = if s.specified_main() { max(0.0, s.basis - 2 * s.inset_y) } else { -1.0 };
+        let h, baseline = row_metrics(nodes, n, width, fixed, !s.specified_cross());
         return n.edges.top + baseline;
     }
     let height = grid_intrinsic_height(n);
@@ -210,7 +210,7 @@ fn grid_axis(style: Style, horizontal: bool, m: Sides, span: f32, fixed: f32, na
     let available = span - m.sum_axis(horizontal);
     let stretch = match align { Stretch => count == 0, _ => false };
     let preferred = if fixed >= 0 { fixed } else if stretch { max(0.0, available) } else { natural };
-    let limited = if horizontal { grid_limit(preferred, style.cross_min, style.cross_max, style.maximum, style.aspect_ratio, true) }
+    let limited = if (horizontal && style.zero_cross_max) || (!horizontal && style.zero_max) { 0.0 } else if horizontal { grid_limit(preferred, style.cross_min, style.cross_max, style.maximum, style.aspect_ratio, true) }
         else { grid_limit(preferred, style.minimum, style.maximum, style.cross_max, style.aspect_ratio, false) };
     // A narrow track may overflow, but a border box cannot consume its
     // own padding. Apply the floor before computing RTL and auto offsets.
@@ -355,7 +355,7 @@ fn grid_widths(nodes: Node[:], i: i64, explicit: i64, columns: i64, available: f
     var child = p.first;
     while child >= 0 {
         let n = nodes[child];
-        grid_horizontal(nodes, child, p, explicit, available, x, width, gap, if n.style.basis > 0 { n.style.basis } else { -1.0 });
+        grid_horizontal(nodes, child, p, explicit, available, x, width, gap, if n.style.specified_main() { n.style.basis } else { -1.0 });
         child = n.next;
     }
 }
@@ -369,7 +369,7 @@ fn grid_horizontal(nodes: Node[:], child: i64, p: Node, explicit: i64, available
     let m = n.style.margin.margins(cell);
     nodes[child].edges = m;
     let justify = match n.style.justify_self { Inherit => p.style.justify_items, _ => n.style.justify_self };
-    let width_hint = if n.style.cross > 0 { n.style.cross } else if n.style.cross_fraction > 0 { n.style.cross_fraction * cell }
+    let width_hint = if n.style.specified_cross() { n.style.cross } else if n.style.cross_fraction > 0 { n.style.cross_fraction * cell }
         else if n.style.aspect_ratio > 0 && height_hint >= 0 { ratio_extent(height_hint, n.style.aspect_ratio, true) } else { -1.0 };
     let dx, w = grid_axis(n.style, true, m, cell, width_hint, n.intrinsic.width, justify, p.style.rtl);
     let origin = if p.style.rtl { available - left - cell } else { left };

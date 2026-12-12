@@ -47,6 +47,14 @@ Return true from the callback when changed geometry needs a follow-up frame. The
 
 ## Keyboard focus
 
+### Flex layout and the border box
+
+Use `div(1).flex().items_center().gap(8).px(12)` for a horizontal container. Set `flex_col()` for a column. A child with `w(80).h_full().flex_none()` keeps its width while `flex_1()` takes a share of the remaining space using a zero basis. `flex_auto()` grows and shrinks from the preferred size. `flex_initial()` only shrinks. Padding and layout borders are excluded from shrink weights.
+
+Use `w` and `h` with logical pixels or lengths such as `percent(0.5)`. Physical minimum and maximum dimensions take pixel values. The parent direction determines how these map to main and cross axes. A definite zero is distinct from an automatic dimension. The viewport still determines the root rectangle.
+
+Use `p`, `px`, `py`, `pl`, `pr`, `pt` and `pb` for physical padding. `border_1().border_color(rgb(0x171717))` reserves a pixel on every edge. Individual edges can override that width, for example `border_b_2()`. The older `outline` draws inside the bounds without consuming space. `overflow_hidden()` clips descendants to the outer bounds minus painted borders. Transparent borders reserve layout space. Scrolling keeps the existing content viewport.
+
 ### Inherited label styles
 
 Chain `text_size(16).line_height(24).font_weight(600).text_color(rgb(0x171717))` on a container. Each field inherits independently. Sizes and line heights use logical pixels. A translucent text color affects only the glyphs. Explicit breaks (LF, CR, CRLF and Unicode line or paragraph separators) produce separate lines, including space for empty lines. The line block is centered vertically.
