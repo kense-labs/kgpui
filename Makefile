@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -23,7 +23,7 @@ test: check
 	cmp target/expected.txt target/actual.txt
 
 check: boundaries
-	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/pasteboard.k tests examples verification
+	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/menu.k infrastructure/macos/pasteboard.k tests examples verification
 
 boundaries:
 	$(K) --debug verification/layers.k -- *.k $$(find domain application presentation infrastructure -name '*.k' -type f)
@@ -40,26 +40,34 @@ boundaries:
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \
 	  probe domain recycle; \
-	  probe application clipboard cursor executor shutdown semantics interaction routing; \
+	  probe application menu clipboard cursor executor shutdown semantics interaction routing; \
 	  probe presentation stamp assets font label text visual bidi inspect path
 
 macos:
 	@mkdir -p target
-	$(K_MACOS) format --check macos.k infrastructure/macos tests/pasteboard.k
+	$(K_MACOS) format --check macos.k infrastructure/macos tests/pasteboard.k tests/menu_macos.k examples/menu.k
+	$(K_MACOS) --debug tests/menu_macos.k
+	$(K_MACOS) build tests/menu_macos.k -o target/menu-macos
+	target/menu-macos
 	$(K_MACOS) --debug tests/pasteboard.k
 	$(K_MACOS) build tests/pasteboard.k -o target/pasteboard
 	target/pasteboard --cross-process
 
 macos-desktop:
 	@mkdir -p target
-	@set -eu; if test -n "$(GFX_PACKAGE)"; then \
-	  work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
-	  mkdir "$$work/app" "$$work/ui"; ln -s "$$PWD" "$$work/kgpui"; \
-	  ln -s "$$(cd "$(GFX_PACKAGE)" && pwd)" "$$work/gfx"; cp "$$work/gfx/ui.k" "$$work/ui/"; \
-	  sed 's|from "\.\."|from "../kgpui"|; s|import gfx;|import gfx from "../gfx"; import ui from "../ui";|' tests/pasteboard_gpu.k > "$$work/app/main.k"; \
-	  $(K_MACOS) build --debug "$$work/app/main.k" -o target/pasteboard-gpu; \
-	else $(K_MACOS) build --debug tests/pasteboard_gpu.k -o target/pasteboard-gpu; fi
-	target/pasteboard-gpu
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	  if test -n "$(GFX_PACKAGE)"; then \
+	    mkdir "$$work/app" "$$work/ui"; ln -s "$$PWD" "$$work/kgpui"; \
+	    ln -s "$$(cd "$(GFX_PACKAGE)" && pwd)" "$$work/gfx"; cp "$$work/gfx/ui.k" "$$work/ui/"; \
+	  fi; \
+	  for program in tests/pasteboard_gpu.k examples/menu.k; do \
+	    source="$$program"; output="target/$$(basename "$$program" .k)-mac"; \
+	    if test -n "$(GFX_PACKAGE)"; then \
+	      source="$$work/app/$$(basename "$$program")"; \
+	      sed 's|from "\.\."|from "../kgpui"|; s|import gfx;|import gfx from "../gfx"; import ui from "../ui";|' "$$program" > "$$source"; \
+	    fi; \
+	    $(K_MACOS) build --debug "$$source" -o "$$output"; "$$output" --smoke; \
+	  done
 
 desktop:
 	@mkdir -p target

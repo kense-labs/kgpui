@@ -8,8 +8,8 @@ fn starts(s: const u8[:], prefix: const u8[:]) -> bool {
 // can use their context and pure standard modules, never a platform driver.
 fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if dep == "std" || dep == "dictionary" || dep == "math" || dep == "binary" { return true; }
-    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard"; }
-    if file == "infrastructure/macos/runtime.k" || file == "infrastructure/macos/pasteboard.k" { return dep == "ffi"; }
+    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu"; }
+    if file == "infrastructure/macos/runtime.k" || file == "infrastructure/macos/pasteboard.k" || file == "infrastructure/macos/menu.k" { return dep == "ffi"; }
     if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire"; }
     if file == "infrastructure/windows.k" { return dep == "os" || dep == "net" || dep == "gfx" || dep == "ui"; }
     if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop" || dep == "infrastructure.glyphs"; }
@@ -51,6 +51,10 @@ fn abi_declaration(src: const u8[:]) -> i64 {
         "extern ptr fn flag0(fp: u64, obj: u64, sel: u64) -> u8;",
         "extern ptr fn flag1(fp: u64, obj: u64, sel: u64, a: u64) -> u8;",
         "extern ptr fn flag2(fp: u64, obj: u64, sel: u64, a: u64, b: u64) -> u8;",
+        "extern ptr fn allocate_class(fp: u64, parent: u64, name: u64, extra: u64) -> u64;",
+        "extern ptr fn class_operation(fp: u64, type_id: u64);",
+        "extern ptr fn add_method(fp: u64, type_id: u64, sel: u64, imp: u64, encoding: u64) -> u8;",
+        "extern ptr fn flag3(fp: u64, obj: u64, sel: u64, a: u64, b: u64, c: u64) -> u8;",
     ] {
         if starts(src, signature) { return signature.len; }
     }
