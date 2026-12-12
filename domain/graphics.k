@@ -12,3 +12,4 @@ import domain.graphics.inflate;
 import domain.graphics.truetype;
 import domain.graphics.opentype;
 import domain.graphics.marks;
+import domain.graphics.atlas;

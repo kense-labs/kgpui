@@ -33,6 +33,10 @@ The arrows indicate source dependencies. The adapters accept and return types ow
 
 The contexts share value types through [domain/shared](domain/shared). Layout consumes editing metrics, interaction uses layout hit targets and accessibility reads editor selections. Graphics and state do not require editing or presentation.
 
+## Glyph texture ownership
+
+The [graphics domain](domain/graphics/atlas.k) plans shelf placement and excludes pages used in the current frame from replacement. [Presentation](presentation/glyph.k) identifies a raster by face slot, glyph, scale, size and subpixel phase, and supplies a padded coverage mask. The [desktop adapter](infrastructure/glyphs.k) owns the textures. It publishes a tile only after upload succeeds and queues a label after resolving all its glyphs. The [atlas model](verification/Atlas.tla) checks that pending draws keep their expected content through reservation, failed uploads and frame submission.
+
 ## Application transactions
 
 - [View attachment](application/view.k) validates a live window, delegates revision changes to the store and requests redraws of both source and destination windows. Publication rechecks attachment after the callback because callbacks can close a window or move a view.

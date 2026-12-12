@@ -38,7 +38,11 @@ fn collect(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions:
 fn color(c: kgpui::Color) -> ui::Color { ui::rgb(c.r, c.g, c.b) }
 fn box(r: kgpui::Rect) -> ui::Rect { ui::rect(r.x, r.y, r.w, r.h) }
 struct Texture { handle: gfx::Texture, version: i64, width: i64, height: i64, frame: i64 }
-root struct Images { assets: dictionary<i64, Texture>, frame: i64, entries: dictionary<i64, Texture> }
+root struct Images {
+    sheets: gfx::Texture[4]     = [gfx::Texture { 0 }; 4],
+    pages:  kgpui::AtlasPage[4] = [kgpui::AtlasPage { .. }; 4],
+    tiles:  dictionary<i64, Tile>, font_revision: i64, glyphs: GlyphStats,
+    assets: dictionary<i64, Texture>, frame: i64, entries: dictionary<i64, Texture> }
 fn retain(images: Images&, key: i64, version: i64, width: i64, height: i64, data: const u8[:]) -> gfx::Texture {
     let entry: Texture& = images.entries.get_or_insert(key, Texture { .. });
     entry.frame = images.frame;
@@ -59,6 +63,13 @@ fn retain(images: Images&, key: i64, version: i64, width: i64, height: i64, data
     handle
 }
 fn evict(images: Images&, all: bool = false) {
+    if all { images.clear_fonts(); }
+    else {
+        for i in images.pages.len {
+            let used = images.pages[i].used;
+            if used > 0 && images.frame - used >= 120 { images.clear_page(i); }
+        }
+    }
     if all {
         images.assets.each() { key, item => gfx::release(item.handle); };
         images.assets.clear();
@@ -73,8 +84,13 @@ fn evict(images: Images&, all: bool = false) {
     for key in remove { let removed = images.entries.remove(key); }
 }
 
-fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images: Images&, seconds: f64 = 0) {
+fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images: Images&, seconds: f64 = 0, fonts: Fonts = Fonts { faces: [], .. }) {
     images.frame++;
+    images.glyphs = GlyphStats { .. };
+    if fonts.faces.len > 0 && images.font_revision != fonts.revision {
+        images.clear_fonts();
+        images.font_revision = fonts.revision;
+    }
     let font = ui::font(ctx);
     for c in scene.commands {
         let r = c.rect;
@@ -113,6 +129,10 @@ fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images:
             },
             Text t => {
                 let text = scene.bytes[t.start..t.start + t.length];
+                if fonts.faces.len > 0 {
+                    if images.draw_label(ctx, c, text, fonts) { continue; }
+                    images.glyphs.fallbacks++;
+                }
                 if t.ellipsis && ui::text_width(font, text) > r.w {
                     var editor = kgpui::Editor { .. };
                     if !editor.load_text(text) || ui::text_width(font, "…") > r.w { continue; }
@@ -137,9 +157,9 @@ fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images:
     ui::push_scissor(ctx, box(viewport));
 }
 
-fn present(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images: Images&, seconds: f64 = 0) {
+fn present(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images: Images&, seconds: f64 = 0, fonts: Fonts = Fonts { faces: [], .. }) {
     if ui::begin(ctx, "kgpui", box(viewport), ui::WINDOW_NO_SCROLLBAR) {
-        render(ctx, scene, viewport, images, seconds);
+        render(ctx, scene, viewport, images, seconds, fonts);
     }
     ui::end(ctx);
     gfx::begin_screen(float4 { 1, 1, 1, 1 });
@@ -284,10 +304,10 @@ fn begin_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:
     host.active = true;
     true
 }
-fn finish_frame(host: Host&, scene: kgpui::Scene&, images: Images&, seconds: f64 = 0) -> bool {
+fn finish_frame(host: Host&, scene: kgpui::Scene&, images: Images&, seconds: f64 = 0, fonts: Fonts = Fonts { faces: [], .. }) -> bool {
     if !host.active { return false; }
     if host.viewport.w > 0 && host.viewport.h > 0 {
-        present(host.ctx, scene, host.viewport, images, seconds);
+        present(host.ctx, scene, host.viewport, images, seconds, fonts);
         host.dirty = false;
     }
     host.active = false;
