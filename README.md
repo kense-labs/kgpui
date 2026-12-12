@@ -18,6 +18,14 @@ Run `k examples/elements.k` for a [declarative counter](examples/elements.k). Bu
 
 Call `paint_elements` and `describe_elements` after layout or input changes. Both use the same declarations. Labels inherit foreground and size. Supply a separate accessible name when the visible text needs context. The default desktop measurement uses the built-in font at its fixed size. For custom typography, call `measure_elements` on the draft inside `render_elements` with a function returning logical width and height.
 
+## Measure children before painting
+
+Run `k examples/prepaint.k` to try the [measured tabs](examples/prepaint.k). Attach `on_children_prepainted(listener)` to a container with a positive listener ID. Keep a reusable `kgpui::Prepaint` alongside the tree. After layout and input, call `host.prepaint_view(tree, elements, pass)` before painting. The callback receives the listener ID, parent geometry and a read-only slice of direct children in declaration order. Copy any measurements needed after the callback.
+
+Each entry has a stable `id` and three rectangles in logical window coordinates. `layout` excludes the direct parent's scroll offset. `bounds` includes scrolling and `visible` intersects those bounds with the clip mask. Hidden children keep their slot with `displayed` false and empty rectangles. Offscreen children keep their full bounds.
+
+Return true from the callback when changed geometry needs a follow-up frame. The desktop host combines requests into a single redraw. Headless and multi-window callers use `elements.prepaint_elements(tree, pass)` and inspect `pass.redraw` after success. Use `pass.prepaint_order(parent_id, indices)` to choose a one-pass traversal order. Supply every zero-based child index once, including hidden slots. Invalid or stale orders fail before callback delivery.
+
 ## Routed input
 
 Use [`host.begin_event_frame(tree)`](tests/routed_gpu.k) with a callback returning `kgpui::EventReply`. A headless caller can use [`batch.route_input`](tests/routed_input.k) with the same callback. Use `track_pointer()` for a hit target and `track_focus()` for a focusable element. An ancestor can style its subtree using `hover` and `focus_within`.

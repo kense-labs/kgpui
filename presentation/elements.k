@@ -5,15 +5,16 @@ import math;
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
-    id:             i64, style: Style, content: Size,
-    background:     QuadBackground, hover_fill: Rgba, pressed_fill: Rgba, disabled_fill: Rgba,
-    pointer_target: bool, has_within: bool, within_fill: Rgba,
-    has_hover:      bool, has_pressed: bool, has_disabled: bool,
-    corners:        CornerRadii, border: Rgba, widths: BorderWidths, stroke: BorderStyle = BorderStyle.Solid,
-    ink:            Color, own_ink: bool, size: f32, left: bool, ellipsis: bool,
-    action:         i64, focusable: bool, disabled: bool, busy: bool, hidden: bool,
-    cursor:         CursorStyle = CursorStyle.Inherit, role: Role = Role.Group, checked: i64 = -1,
-    ring:           Color, ring_width: f32,
+    prepaint_listener: i64,
+    id:                i64, style: Style, content: Size,
+    background:        QuadBackground, hover_fill: Rgba, pressed_fill: Rgba, disabled_fill: Rgba,
+    pointer_target:    bool, has_within: bool, within_fill: Rgba,
+    has_hover:         bool, has_pressed: bool, has_disabled: bool,
+    corners:           CornerRadii, border: Rgba, widths: BorderWidths, stroke: BorderStyle = BorderStyle.Solid,
+    ink:               Color, own_ink: bool, size: f32, left: bool, ellipsis: bool,
+    action:            i64, focusable: bool, disabled: bool, busy: bool, hidden: bool,
+    cursor:            CursorStyle = CursorStyle.Inherit, role: Role = Role.Group, checked: i64 = -1,
+    ring:              Color, ring_width: f32,
 }
 fn div(id: i64, style: Style = Style { .. }) -> Element { Element { id: id, style: style, .. } }
 fn row(e: Element, gap: f32 = 0) -> Element { var out = e; out.style.flow = Flow.Row; out.style.gap = gap; out }
@@ -34,6 +35,9 @@ fn focus_ring(e: Element, ink: Color, width: f32 = 2) -> Element { var out = e; 
 fn track_focus(e: Element) -> Element { var out = e; out.focusable = true; out }
 fn track_pointer(e: Element) -> Element { var out = e; out.pointer_target = true; out }
 fn focus_within(e: Element, fill: Rgba) -> Element { var out = e; out.has_within = true; out.within_fill = fill; out }
+fn on_children_prepainted(e: Element, listener: i64) -> Element {
+    var out = e; out.prepaint_listener = if listener > 0 { listener } else { -1 }; out
+}
 fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
     var out = e; out.action = if action > 0 { action } else { -1 }; out.focusable = focusable;
     if out.role == Role.Group { out.role = Role.Button; }
@@ -48,7 +52,7 @@ root struct Elements {
 fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", name: const u8[:] = "") -> i64 {
     let i = ui.records.len;
     var e = element;
-    if ui.failed || parent < -1 || parent >= i || (parent == -1) != (i == 0) || e.id <= 0 || e.id > 9007199254740991 || e.action < 0 ||
+    if ui.failed || parent < -1 || parent >= i || (parent == -1) != (i == 0) || e.id <= 0 || e.id > 9007199254740991 || e.prepaint_listener < 0 || e.action < 0 ||
         e.checked < -1 || e.checked > 1 || !valid_utf8(text) || !valid_utf8(name) {
         ui.failed = true; return -1;
     }

@@ -395,7 +395,7 @@ root struct Host {
     visibility: kgpui::WindowVisibility,
     frame_id:   u64,
     cursor:     CursorState, routes: EditRoute[>..<],
-    opened:     bool, active: bool, dirty: bool,
+    opened:     bool, active: bool, dirty: bool, next_frame: bool,
     ctx:        ui::Context, viewport: kgpui::Rect, pointer: Pointer,
     actions:    i64[>..<], state: kgpui::State,
 }
@@ -408,6 +408,7 @@ fn open(host: Host&, title: const u8[:], width: i64, height: i64, headless: bool
     host.cursor = CursorState { .. };
     host.visibility = kgpui::WindowVisibility { .. };
     host.opened = true;
+    host.next_frame = false;
     host.dirty = true;
     host.viewport = kgpui::Rect { .. };
     host.pointer = Pointer { -1, -1 };
@@ -463,11 +464,24 @@ fn finish_input(host: Host&, tree: kgpui::Tree&, events: const gfx::Event[:], fo
     host.active = true;
     true
 }
+// Coalesce requests during a frame and carry them across presentation.
+fn request_animation_frame(host: Host&) -> bool {
+    if !host.opened { return false; }
+    if host.active { host.next_frame = true; } else { host.dirty = true; }
+    true
+}
+fn prepaint_view<F>(host: Host&, tree: kgpui::Tree&, elements: kgpui::Elements&, pass: kgpui::Prepaint&) -> bool {
+    if !host.active || host.visibility.suspended() { return false; }
+    let ok = elements.prepaint_elements(tree, pass) { listener, parent, children => F(listener, parent, children) };
+    if ok && pass.redraw { return host.request_animation_frame(); }
+    ok
+}
 fn finish_frame(host: Host&, scene: kgpui::Scene&, images: Images&, seconds: f64 = 0, fonts: Fonts = Fonts { faces: [], .. }) -> bool {
     if !host.active { return false; }
     if !host.visibility.suspended() && host.viewport.w > 0 && host.viewport.h > 0 {
         present(host.ctx, scene, host.viewport, images, seconds, fonts);
-        host.dirty = false;
+        host.dirty = host.next_frame;
+        host.next_frame = false;
     }
     host.active = false;
     true
