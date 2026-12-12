@@ -19,3 +19,19 @@ fn changed_visibility(previous: Window, change: WindowChange) -> Window {
     w.repaint = true;
     w
 }
+
+// A missing native sample leaves visibility under application control.
+struct WindowVisibility { known: bool, minimized: bool, occluded: bool }
+fn suspended(v: WindowVisibility) -> bool { v.known && (v.minimized || v.occluded) }
+fn sample_visibility(previous: Window, sample: WindowVisibility, empty: bool) -> Window {
+    if !sample.known { return previous; }
+    var w = previous;
+    let minimized = sample.minimized || empty;
+    if minimized != w.minimized {
+        w = w.changed_visibility(if minimized { WindowChange.Minimize } else { WindowChange.Restore });
+    }
+    if sample.occluded != w.occluded {
+        w = w.changed_visibility(if sample.occluded { WindowChange.Occlude } else { WindowChange.Expose });
+    }
+    w
+}

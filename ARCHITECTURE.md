@@ -47,6 +47,12 @@ The contexts share value types through [domain/shared](domain/shared). Layout co
 
 The application keeps window generations and [checks the surface root](application/surface.k) before routing events. The [window adapter](infrastructure/windows.k) creates a child process per graphics context. A launch nonce pairs its loopback stream with one parent surface. [Scene encoding](infrastructure/window_wire.k) sends drawing commands, points and bytes while retaining interaction and semantics in the parent. Decoding validates ranges before replacing the cached frame. An old transport can close only its own generation. The [surface model](verification/Surfaces.tla) exercises teardown, replay and slot reuse.
 
+## Visibility and presentation
+
+The [state domain](domain/state/window.k) keeps minimization and occlusion independent. [Surface preparation](application/surface.k) applies observations before input dispatch and layout. [AppKit](infrastructure/macos/visibility.k) returns a value snapshot. Missing observations leave the last known state intact. Explicit offscreen rendering bypasses native observations.
+
+The child records a pending recovery even when it observes both cover and exposure between parent frames. Idle replay stays paused until the parent completes a visible frame. A deferred frame acknowledges the open request without requiring a cached scene. See [visibility invariants](verification/Visibility.tla) and the [child presentation model](verification/WindowPresentation.tla).
+
 ## Glyph texture ownership
 
 The [graphics domain](domain/graphics/atlas.k) plans shelf placement and excludes pages used in the current frame from replacement. [Presentation](presentation/glyph.k) identifies a raster by face slot, glyph, scale, size and subpixel phase, and supplies a padded coverage mask. The [desktop adapter](infrastructure/glyphs.k) owns the textures. It publishes a tile only after upload succeeds and queues a label after resolving all its glyphs. The [atlas model](verification/Atlas.tla) checks that pending draws keep their expected content through reservation, failed uploads and frame submission.

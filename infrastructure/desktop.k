@@ -343,11 +343,12 @@ fn visual_key(t: kgpui::TextLayout&, e: kgpui::Editor&, key: i32, mods: i32) -> 
 // One graphics context per process. Pair begin_frame with finish_frame
 // even on a clean frame: the graphics backend still needs the cached scene.
 root struct Host {
-    frame_id: u64,
-    cursor:   CursorState, routes: EditRoute[>..<],
-    opened:   bool, active: bool, dirty: bool,
-    ctx:      ui::Context, viewport: kgpui::Rect, pointer: Pointer,
-    actions:  i64[>..<], state: kgpui::State,
+    visibility: kgpui::WindowVisibility,
+    frame_id:   u64,
+    cursor:     CursorState, routes: EditRoute[>..<],
+    opened:     bool, active: bool, dirty: bool,
+    ctx:        ui::Context, viewport: kgpui::Rect, pointer: Pointer,
+    actions:    i64[>..<], state: kgpui::State,
 }
 fn open(host: Host&, title: const u8[:], width: i64, height: i64, headless: bool = false, hidden: bool = false) -> bool {
     if host.opened || width <= 0 || height <= 0 { return false; }
@@ -356,6 +357,7 @@ fn open(host: Host&, title: const u8[:], width: i64, height: i64, headless: bool
     host.ctx = ui::create(14);
     if host.ctx.id == 0 { gfx::close(); return false; }
     host.cursor = CursorState { .. };
+    host.visibility = kgpui::WindowVisibility { .. };
     host.opened = true;
     host.dirty = true;
     host.viewport = kgpui::Rect { .. };
@@ -372,6 +374,12 @@ fn close(host: Host&, images: Images&) {
     host.opened = false;
     host.actions.clear();
 }
+fn set_visibility(host: Host&, sample: kgpui::WindowVisibility) {
+    if !host.opened || !sample.known { return; }
+    if host.visibility.suspended() != sample.suspended() { host.dirty = true; }
+    host.visibility = sample;
+    if sample.suspended() { host.state.capture = 0; host.state.hover = 0; }
+}
 fn begin_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
     if !host.opened || host.active || tree.nodes.len == 0 || !gfx::frame() { return false; }
     host.route_frame(tree, bindings, gfx::events())
@@ -383,9 +391,10 @@ fn route_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:
         host.viewport = kgpui::Rect { 0, 0, dim.x, dim.y };
         host.dirty = true;
     }
-    if host.dirty { tree.layout(host.viewport); }
-    let changed = route_with_edits(tree, host.state, host.pointer, host.actions, bindings, events, gfx::focused(), host.routes);
-    let shape = host.cursor.cursor_frame(tree, host.pointer, events, host.routes, gfx::focused());
+    if host.dirty && !host.visibility.suspended() { tree.layout(host.viewport); }
+    let focused = gfx::focused() && !host.visibility.suspended();
+    let changed = route_with_edits(tree, host.state, host.pointer, host.actions, bindings, events, focused, host.routes);
+    let shape = host.cursor.cursor_frame(tree, host.pointer, events, host.routes, focused);
     let applied = host.update_cursor(shape);
     host.dirty = changed || host.dirty;
     host.frame_id++;
@@ -394,7 +403,7 @@ fn route_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:
 }
 fn finish_frame(host: Host&, scene: kgpui::Scene&, images: Images&, seconds: f64 = 0, fonts: Fonts = Fonts { faces: [], .. }) -> bool {
     if !host.active { return false; }
-    if host.viewport.w > 0 && host.viewport.h > 0 {
+    if !host.visibility.suspended() && host.viewport.w > 0 && host.viewport.h > 0 {
         present(host.ctx, scene, host.viewport, images, seconds, fonts);
         host.dirty = false;
     }

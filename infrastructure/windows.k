@@ -6,18 +6,19 @@ import os;
 import std;
 import binary;
 
-let CHILD = "--kgpui-window-v4";
-let BEGIN:    u8 = 1;
-let DRAW:     u8 = 2;
-let REPLAY:   u8 = 3;
-let CLICK:    u8 = 4;
-let KEY:      u8 = 5;
-let READBACK: u8 = 6;
-let TITLE:    u8 = 7;
-let INPUT:    u8 = 8;
-let QUIT:     u8 = 9;
-let UPLOAD:   u8 = 10;
-let UNLOAD:   u8 = 11;
+let CHILD = "--kgpui-window-v5";
+let DEFER_FRAME: u8 = 33;
+let BEGIN:       u8 = 1;
+let DRAW:        u8 = 2;
+let REPLAY:      u8 = 3;
+let CLICK:       u8 = 4;
+let KEY:         u8 = 5;
+let READBACK:    u8 = 6;
+let TITLE:       u8 = 7;
+let INPUT:       u8 = 8;
+let QUIT:        u8 = 9;
+let UPLOAD:      u8 = 10;
+let UNLOAD:      u8 = 11;
 
 let TYPE_TEXT:  u8 = 12;
 let CURSOR:     u8 = 13;
@@ -67,6 +68,7 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
+    visibility:    kgpui::WindowVisibility, resumed: bool,
     accepts_files: bool, drop_events: kgpui::FileDropEvent[>..<], drop_paths: kgpui::DroppedPath[>..<], drop_bytes: u8[>..<],
     ax_version:    i64, ax_generation: i64,
     ax_events:     kgpui::AccessibleRequest[>..<], ax_edits: kgpui::AccessibleRequest[>..<], ax_bytes: u8[>..<],
@@ -113,6 +115,8 @@ fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], widt
     s.fd = fd;
     s.owner = app.open_window(root);
     s.hidden = hidden || headless;
+    s.visibility = kgpui::WindowVisibility { .. };
+    s.resumed = false;
     s.focused = false;
     s.cached = false;
     s.drawing = false;
@@ -127,6 +131,8 @@ fn close<G>(s: Surface&, app: kgpui::App<G>&) {
     s.fd = 0;
     reap(s.process);
     s.process = 0;
+    s.visibility = kgpui::WindowVisibility { .. };
+    s.resumed = false;
     s.drawing = false;
     s.cached = false;
     s.discard_requests();
@@ -186,9 +192,13 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
     s.viewport.w = c.scalar();
     s.viewport.h = c.scalar();
     s.scale = c.scalar();
-    let focus = c.byte();
-    if focus > 1 { return false; }
-    s.focused = focus == 1;
+    // Bit 7 marks a native sample. Plain focus-only reports remain valid.
+    let flags = c.byte();
+    if flags > 1 && (flags < 128 || flags > 143) { return false; }
+    s.visibility = kgpui::WindowVisibility { flags >= 128, (flags & 2) != 0, (flags & 4) != 0 };
+    s.resumed = (flags & 8) != 0;
+    if s.resumed && s.visibility.suspended() { return false; }
+    s.focused = (flags & 1) != 0 && !s.visibility.suspended();
     let event_count = c.number();
     s.menu_version = c.long();
     let opened = c.byte();
@@ -218,10 +228,12 @@ fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings
     let focused = s.focused;
     if !s.collect_frame() { s.close(app); return false; }
     let resized = old.w != s.viewport.w || old.h != s.viewport.h;
-    if !app.prepare_surface(s.owner, tree, s.viewport, resized, s.focused && !focused) {
+    if s.resumed { let repaint = app.request_frame(s.owner); }
+    if !app.prepare_surface(s.owner, tree, s.viewport, resized, s.focused && !focused, s.visibility) {
         s.close(app);
         return false;
     }
+    s.focused = s.focused && app.drawable_window(s.owner);
     s.next_route = 0;
     s.resolve_menus(app);
     if !s.focused || !kgpui::same_window(s.owner, app.active) { s.discard_requests(); }
@@ -241,6 +253,11 @@ fn finish_frame<G>(s: Surface&, app: kgpui::App<G>&, scene: kgpui::Scene&, redra
     if !s.drawing { return false; }
     if !kgpui::valid(app.entries, s.owner) { s.close(app); return false; }
     var data: u8[>..] = [];
+    if !redraw && !app.drawable_window(s.owner) {
+        if !s.acknowledge([DEFER_FRAME]) { s.close(app); return false; }
+        s.drawing = false;
+        return true;
+    }
     if redraw || !s.cached {
         data.push(DRAW);
         if !encode_scene(scene, data) { return false; }
@@ -434,7 +451,14 @@ fn report(fd: i64, batch: InputBatch&, generation: i64, opened: bool, menus: con
     binary::write_f32le(reply, size.x);
     binary::write_f32le(reply, size.y);
     binary::write_f32le(reply, gfx::display_scale());
-    reply.push(if gfx::focused() { 1 } else { 0 });
+    var flags: u8 = if gfx::focused() { 1 } else { 0 };
+    if batch.visibility.known {
+        flags = flags | 128;
+        if batch.visibility.minimized { flags = flags | 2; }
+        if batch.visibility.occluded { flags = flags | 4; }
+        if batch.resume_pending && !batch.visibility.suspended() { flags = flags | 8; }
+    }
+    reply.push(flags);
     put(reply, batch.events.len);
     binary::write_i64le(reply, generation);
     reply.push(if opened { 1 } else { 0 });
@@ -468,7 +492,7 @@ fn run_child<F>(fonts: desktop::Fonts) {
     let opened = if config[44] == 2 { gfx::open_headless(width, height) } else { gfx::open(config[45..], width, height, flags) };
     if !opened { return; }
     defer gfx::close();
-    var batch = InputBatch { .. };
+    var batch = InputBatch { offscreen: hidden, .. };
     var native_input = false;
     var bar = kgpui::MenuBar { .. };
     var menu_events: i64[>..<] = [];
@@ -490,7 +514,9 @@ fn run_child<F>(fonts: desktop::Fonts) {
     var cached = false;
     if !net::set_timeout(fd, 5000, 5000) || !net::write_all(fd, config[4..36]) { return; }
     loop {
-        let ready = net::poll_read(fd, 16);
+        // While covered, wake immediately for parent commands but poll
+        // the OS less often when no commands arrive.
+        let ready = net::poll_read(fd, if batch.visibility.suspended() { 100 } else { 16 });
         if ready < 0 { return; }
         var packet: u8[>..] = [];
         if ready != 0 && !receive(fd, packet) { return; }
@@ -511,7 +537,7 @@ fn run_child<F>(fonts: desktop::Fonts) {
                 for slot in menu_events { commands.push(desktop::CommandAt { batch.events.len, slot }); }
             }
             if ready == 0 {
-                if cached { display(ctx, images, scene, fonts); }
+                if cached && !batch.resume_pending { display(ctx, images, scene, fonts); }
             } else if kind == PERFORM_MENU {
                 let response = [if performed { 1 as u8 } else { 0 as u8 }];
                 if !send_packet(fd, response) { return; }
@@ -618,6 +644,10 @@ fn run_child<F>(fonts: desktop::Fonts) {
             let response = [if ok { 1 as u8 } else { 0 as u8 }];
             if !send_packet(fd, response) { return; }
             continue;
+        } else if kind == DEFER_FRAME && packet.len == 1 {
+            if !pending { return; }
+            pending = false;
+            batch.resume_pending = true;
         } else if kind == DRAW || kind == REPLAY {
             if !pending { return; }
             if kind == DRAW {
@@ -625,7 +655,10 @@ fn run_child<F>(fonts: desktop::Fonts) {
                 cached = true;
             }
             if !cached { return; }
-            display(ctx, images, scene, fonts);
+            if !batch.visibility.suspended() {
+                display(ctx, images, scene, fonts);
+                batch.resume_pending = false;
+            }
             pending = false;
         } else if kind == CLICK && hidden {
             var c = Cursor { bytes: packet, pos: 1, .. };
