@@ -42,6 +42,10 @@ The application keeps window generations and [checks the surface root](applicati
 
 The [graphics domain](domain/graphics/atlas.k) plans shelf placement and excludes pages used in the current frame from replacement. [Presentation](presentation/glyph.k) identifies a raster by face slot, glyph, scale, size and subpixel phase, and supplies a padded coverage mask. The [desktop adapter](infrastructure/glyphs.k) owns the textures. It publishes a tile only after upload succeeds and queues a label after resolving all its glyphs. The [atlas model](verification/Atlas.tla) checks that pending draws keep their expected content through reservation, failed uploads and frame submission.
 
+## Text input ownership
+
+The [editing domain](domain/editing/ime.k) tracks a provisional splice against the committed document. It owns UTF-16 conversion, selection adjustment, preedit and the single undo record on acceptance. The [composition model](verification/Composition.tla) compares nested provisional ranges to direct replacements. Presentation decorates the measured preview. The desktop adapter groups committed scalars, records focus at each event and cancels a pending mark on blur.
+
 ## Application transactions
 
 - [View attachment](application/view.k) validates a live window, delegates revision changes to the store and requests redraws of both source and destination windows. Publication rechecks attachment after the callback because callbacks can close a window or move a view.

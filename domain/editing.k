@@ -12,3 +12,4 @@ import domain.editing.reorder;
 import domain.editing.runs;
 import domain.editing.text;
 import domain.editing.visual;
+import domain.editing.ime;
