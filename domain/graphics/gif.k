@@ -1,67 +1,8 @@
 namespace kgpui;
 import std;
 
-// GIF89a Appendix F. Each entry extends a shorter, older string by
-// one index. Prefix links therefore terminate without recursion.
 fn gif_lzw(out: u8[>..<]&, data: const u8[:], minimum: i64, limit: i64) -> bool {
-    if minimum < 2 || minimum > 8 || limit <= 0 || limit > 16777216 { return false; }
-    out.clear();
-    let clear = 1 << minimum;
-    var width = minimum + 1;
-    var next = clear + 2;
-    var previous = -1;
-    var first = 0;
-    var prefix = [0; 4096];
-    var suffix = [0 as u8; 4096];
-    var stack = [0 as u8; 4096];
-    var bits = 0;
-    var count = 0;
-    var pos = 0;
-    loop {
-        while count < width {
-            if pos >= data.len { return false; }
-            bits |= (data[pos] as i64) << count;
-            count += 8;
-            pos++;
-        }
-        let code = bits & ((1 << width) - 1);
-        bits >>= width;
-        count -= width;
-        if code == clear {
-            width = minimum + 1;
-            next = clear + 2;
-            previous = -1;
-            continue;
-        }
-        if code == clear + 1 { return out.len == limit; }
-        if code > next || (code == next && previous < 0) { return false; }
-        var id = code;
-        var used = 0;
-        // A reference to the entry currently being defined expands to
-        // the previous string followed by its own first character.
-        if id == next {
-            stack[used] = first as u8;
-            used++;
-            id = previous;
-        }
-        while id >= clear {
-            stack[used] = suffix[id];
-            used++;
-            id = prefix[id];
-        }
-        first = id;
-        if out.len + used + 1 > limit { return false; }
-        out.push(first as u8);
-        while used > 0 { used--; out.push(stack[used]); }
-        // A full dictionary stays readable until an explicit clear.
-        if previous >= 0 && next < 4096 {
-            prefix[next] = previous;
-            suffix[next] = first as u8;
-            next++;
-            if next == 1 << width && width < 12 { width++; }
-        }
-        previous = code;
-    }
+    limit <= 16777216 && decode_lzw(out, data, minimum, limit, false)
 }
 fn gif_word(s: const u8[:], i: i64) -> i64 {
     s[i] + 256 * (s[i + 1] as i64)
