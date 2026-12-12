@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = flex_box label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = element_input flex_box label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -121,6 +121,7 @@ desktop:
 	$(K) build --debug examples/windows.k -o target/windows-example
 	target/windows-example --smoke
 	$(K) --debug tests/keymap_gpu.k
+	$(K) --debug tests/element_input_gpu.k
 	$(K) --debug tests/routed_gpu.k
 	$(K) --debug tests/flex_box_gpu.k
 	$(K) --debug tests/label_flow_gpu.k
@@ -217,3 +218,7 @@ formal-label:
 .PHONY: formal-flex
 formal-flex:
 	@test "$$($(Z3) verification/FlexBox.smt2)" = "$$(printf 'unsat\nunsat')"
+
+.PHONY: formal-listeners
+formal-listeners:
+	@test "$$($(Z3) verification/OutsideListener.smt2)" = unsat

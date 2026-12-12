@@ -2,11 +2,9 @@ namespace kgpui;
 import dictionary;
 
 // The hit remains the physical target during pointer capture.
-enum PointerButton { None, Primary, Middle, Secondary, Other }
-enum EventKind { PointerDown, PointerUp, PointerMove, Scroll, KeyDown, KeyUp, Click, Enter, Leave, FocusIn, FocusOut }
 struct RoutedEvent {
     kind:     EventKind, button: PointerButton, phase: Phase, target: i64, current: i64, related: i64, hit: i64,
-    position: Point, delta: f32, code: i64, modifiers: i64, repeated: bool, keyboard: bool, prevented: bool,
+    position: Point, delta: f32, code: i64, modifiers: i64, repeated: bool, keyboard: bool, prevented: bool, clicks: i64 = 0,
 }
 struct EventReply { stop: bool, prevent: bool, action: i64, redraw: bool }
 fn hit_target(tree: Tree&, point: Point) -> i64 {

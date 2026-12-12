@@ -7,13 +7,16 @@ fn dispatch(state: State&, targets: const Target[:], event: Input, order: const 
     var hitFocus = 0;
     var current = -1;
     var captured = false;
+    var pressed_control = 0;
+    var hit_control = 0;
     for i in targets.len {
         let t = targets[i];
         if t.focusable && t.id == state.focus { current = i; }
-        if t.enabled && t.id == state.capture { captured = true; }
+        if t.enabled && t.id == state.capture { captured = true; pressed_control = t.control; }
         if inside(t.bounds, event.x, event.y) {
             hit = if t.enabled { t.id } else { 0 };
-            hitFocus = if t.focusable { t.id } else { 0 };
+            hit_control = if t.enabled { t.control } else { 0 };
+            hitFocus = if t.focusable { t.id } else if t.enabled { t.focus_owner } else { 0 };
         }
     }
     state.hover = hit;
@@ -28,6 +31,8 @@ fn dispatch(state: State&, targets: const Target[:], event: Input, order: const 
         let pressed = state.capture;
         state.capture = 0;
         if pressed != 0 && pressed == hit { return hit; }
+        // A press can cross decorations within the same enclosing control.
+        if pressed != 0 && pressed_control != 0 && pressed_control == hit_control { return pressed_control; }
     }
     if event.tab && !event.down {
         state.keyboard = true;

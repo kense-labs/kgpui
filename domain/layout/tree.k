@@ -28,6 +28,8 @@ struct Style {
 struct Size { width: f32, height: f32 }
 struct Pin { anchor: i64, width: f32, height: f32, gap: f32 }
 struct Node {
+    control:           i64 = -1,
+    listener_head:     i64 = -1, listener_tail: i64 = -1,
     tab:               TabPolicy,
     scroll_begin:      i64         = -1, scroll_count: i64, scroll_sorted: bool,
     cursor_style:      CursorStyle = CursorStyle.Inherit,
@@ -52,6 +54,7 @@ struct Node {
     interactive:       bool, focusable: bool, enabled: bool,
 }
 root struct Tree {
+    listeners:     EventListener[>..<], outside: i64[>..<],
     tab_order:     i64[>..<],
     scroll_dirty:  bool, scroll_requests: ScrollRequest[>..<], scroll_slots: i64[>..<],
     window_cursor: CursorStyle = CursorStyle.Inherit,
@@ -711,7 +714,10 @@ fn layout_geometry(tree: Tree&, viewport: Rect) {
         if n.active && (n.tab.group || n.tab.index != 0) { custom_tabs = true; }
         if n.interactive && n.active {
             tree.nodes[i].target = tree.targets.len;
-            tree.targets.push(Target { n.id, intersection(n.bounds, n.mask), n.focusable, n.enabled, n.tab.stop, .. });
+            let owner = n.control;
+            let control = if owner >= 0 && owner <= i && tree.nodes[owner].active && tree.nodes[owner].enabled { tree.nodes[owner].id } else { 0 };
+            let focus = if control != 0 && tree.nodes[owner].focusable { control } else { 0 };
+            tree.targets.push(Target { n.id, intersection(n.bounds, n.mask), n.focusable, n.enabled, n.tab.stop, -1, focus, control });
         }
         if !hidden {
             if n.first_rule >= 0 && tree.apply_queries(i) { remeasure(tree.nodes, i, tree.tracks); }
@@ -828,6 +834,10 @@ fn rebuild<F>(tree: Tree&, state: State&, viewport: Rect) -> bool {
     tree.commit_scroll(draft);
     tree.order.clear();
     tree.nodes.clear();
+    tree.listeners.clear();
+    tree.listeners.append(draft.listeners);
+    tree.outside.clear();
+    tree.outside.append(draft.outside);
     tree.scopes.clear();
     tree.ids.clear();
     tree.pinned = draft.pinned;
