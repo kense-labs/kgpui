@@ -6,7 +6,7 @@ import os;
 import std;
 import binary;
 
-let CHILD = "--kgpui-window-v2";
+let CHILD = "--kgpui-window-v3";
 let BEGIN:    u8 = 1;
 let DRAW:     u8 = 2;
 let REPLAY:   u8 = 3;
@@ -67,6 +67,7 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
+    marks:      desktop::Mark[>..<], mark_bytes: u8[>..<],
     menu_route: kgpui::MenuRoute, menu_map: i64[>..<], menu_events: desktop::CommandAt[>..<], menu_opened: bool, menu_version: i64,
     next_route: i64,
     cursor:     desktop::CursorState,
@@ -126,6 +127,8 @@ fn close<G>(s: Surface&, app: kgpui::App<G>&) {
     s.drawing = false;
     s.cached = false;
     s.events.clear();
+    s.marks.clear();
+    s.mark_bytes.clear();
     s.actions.clear();
     s.routes.clear();
     s.menu_route = kgpui::MenuRoute { .. };
@@ -182,7 +185,7 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
     let opened = c.byte();
     let menus = c.number();
     if c.failed || event_count > 65536 || menus > MAX_MENU_EVENTS || opened > 1 || s.menu_version < 0 ||
-        reply.len - c.pos != 38 * event_count + 8 * menus { return false; }
+        reply.len - c.pos < 38 * event_count + 8 * menus { return false; }
     s.menu_opened = opened != 0;
     s.events.clear();
     for i in event_count { s.events.push(c.read_event()); }
@@ -195,7 +198,7 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
         previous = before;
         s.menu_events.push(desktop::CommandAt { before, slot });
     }
-    c.done()
+    s.read_marks(c)
 }
 fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
     if s.process <= 0 || s.drawing || tree.nodes.len == 0 { return false; }
@@ -358,8 +361,17 @@ fn edit_frame<G>(s: Surface&, app: kgpui::App<G>&, target: i64, editor: kgpui::E
             if ordered { break; }
         }
         if s.routes[at].target != target { at++; continue; }
+        if s.events[at].kind == desktop::PREEDIT {
+            let m = s.marks[s.events[at].codepoint];
+            let updated = desktop::apply_mark(editor, m, s.mark_bytes);
+            changed = changed || updated;
+            s.routes[at].target = 0;
+            at++;
+            if ordered { break; }
+            continue;
+        }
         let first = at;
-        while at < s.routes.len && s.routes[at].target == target {
+        while at < s.routes.len && s.routes[at].target == target && s.events[at].kind != desktop::PREEDIT {
             s.routes[at].target = 0;
             at++;
         }
@@ -404,14 +416,7 @@ fn unload_asset(s: Surface&, key: i64) -> bool {
     binary::write_i64le(command, key);
     s.acknowledge(command)
 }
-fn pump(events: gfx::Event[>..<]&) -> bool {
-    if !gfx::frame() { return false; }
-    let batch = gfx::events();
-    if events.len + batch.len > 65536 { return false; }
-    events.append(batch);
-    true
-}
-fn report(fd: i64, events: const gfx::Event[:], generation: i64, opened: bool, menus: const desktop::CommandAt[:]) -> bool {
+fn report(fd: i64, batch: InputBatch&, generation: i64, opened: bool, menus: const desktop::CommandAt[:]) -> bool {
     if menus.len > MAX_MENU_EVENTS { return false; }
     var reply: u8[>..] = [];
     let size = gfx::screen_size();
@@ -419,12 +424,13 @@ fn report(fd: i64, events: const gfx::Event[:], generation: i64, opened: bool, m
     binary::write_f32le(reply, size.y);
     binary::write_f32le(reply, gfx::display_scale());
     reply.push(if gfx::focused() { 1 } else { 0 });
-    put(reply, events.len);
+    put(reply, batch.events.len);
     binary::write_i64le(reply, generation);
     reply.push(if opened { 1 } else { 0 });
     put(reply, menus.len);
-    for e in events { write_event(reply, e); }
+    for e in batch.events { write_event(reply, e); }
     for command in menus { put(reply, command.before); put(reply, command.id); }
+    batch.write_marks(reply);
     send_packet(fd, reply)
 }
 fn display(ctx: ui::Context, images: desktop::Images&, scene: kgpui::Scene&, fonts: desktop::Fonts) {
@@ -450,20 +456,22 @@ fn run_child<F>(fonts: desktop::Fonts) {
     let opened = if config[44] == 2 { gfx::open_headless(width, height) } else { gfx::open(config[45..], width, height, flags) };
     if !opened { return; }
     defer gfx::close();
+    var batch = InputBatch { .. };
+    var native_input = false;
     var bar = kgpui::MenuBar { .. };
     var menu_events: i64[>..<] = [];
     var generation = 0;
     var has_menu = false;
     var will_open = false;
     var commands: desktop::CommandAt[>..<] = [];
-    defer { if has_menu { let removed = F(REMOVE_MENU, bar, -1, menu_events); } }
+    defer { if has_menu { let removed = F(REMOVE_MENU, bar, -1, menu_events, batch); } }
+    defer { if native_input { let stopped = F(INPUT, bar, 0, menu_events, batch); } }
     let ctx = ui::create(14);
     if ctx.id == 0 { return; }
     defer ui::destroy(ctx);
     var images = desktop::Images { .. };
     defer images.evict(true);
     var scene = kgpui::Scene { .. };
-    var events: gfx::Event[>..<] = [];
     var pending = false;
     var cached = false;
     if !net::set_timeout(fd, 5000, 5000) || !net::write_all(fd, config[4..36]) { return; }
@@ -475,18 +483,18 @@ fn run_child<F>(fonts: desktop::Fonts) {
         let kind = if ready == 0 { 0 as u8 } else { packet[0] };
         if kind == BEGIN && pending { return; }
         if ready == 0 || kind == BEGIN || kind == PERFORM_MENU {
-            if !pump(events) { return; }
+            if !gfx::frame() || !F(POLL_INPUT, bar, 0, menu_events, batch) { return; }
             var performed = false;
             if kind == PERFORM_MENU && has_menu && hidden && packet.len == 5 {
                 let index: i64 = binary::u32le(packet, 1);
-                performed = F(kind, bar, index, menu_events);
+                performed = F(kind, bar, index, menu_events, batch);
             }
             if has_menu {
                 menu_events.clear();
-                let opened_now = F(POLL_MENU, bar, -1, menu_events);
+                let opened_now = F(POLL_MENU, bar, -1, menu_events, batch);
                 will_open = opened_now || will_open;
                 if commands.len + menu_events.len > MAX_MENU_EVENTS { return; }
-                for slot in menu_events { commands.push(desktop::CommandAt { events.len, slot }); }
+                for slot in menu_events { commands.push(desktop::CommandAt { batch.events.len, slot }); }
             }
             if ready == 0 {
                 if cached { display(ctx, images, scene, fonts); }
@@ -494,8 +502,8 @@ fn run_child<F>(fonts: desktop::Fonts) {
                 let response = [if performed { 1 as u8 } else { 0 as u8 }];
                 if !send_packet(fd, response) { return; }
             } else {
-                if !report(fd, events, generation, will_open, commands) { return; }
-                events.clear();
+                if !report(fd, batch, generation, will_open, commands) { return; }
+                batch.reset_batch();
                 commands.clear();
                 will_open = false;
                 pending = true;
@@ -506,10 +514,10 @@ fn run_child<F>(fonts: desktop::Fonts) {
         if kind == INSTALL_MENU || kind == REMOVE_MENU {
             var ok = false;
             if kind == INSTALL_MENU {
-                ok = decode_menu(packet[1..], bar) && F(kind, bar, -1, menu_events);
+                ok = decode_menu(packet[1..], bar) && F(kind, bar, -1, menu_events, batch);
                 if ok { generation++; has_menu = true; }
             } else if kind == REMOVE_MENU && has_menu && packet.len == 1 {
-                ok = F(kind, bar, -1, menu_events);
+                ok = F(kind, bar, -1, menu_events, batch);
                 if ok { generation++; has_menu = false; }
             }
             if ok { commands.clear(); will_open = false; }
@@ -517,7 +525,40 @@ fn run_child<F>(fonts: desktop::Fonts) {
             if !send_packet(fd, response) { return; }
             continue;
         }
-        if kind == DRAW || kind == REPLAY {
+        if kind == INPUT && packet.len == 2 {
+            let enabled = packet[1] != 0;
+            if !enabled && native_input {
+                if !gfx::frame() || !F(POLL_INPUT, bar, 0, menu_events, batch) || !batch.append_mark("", 0, 0) { return; }
+                let stopped = F(INPUT, bar, 0, menu_events, batch);
+                native_input = false;
+            } else if enabled && !native_input {
+                native_input = F(INPUT, bar, 1, menu_events, batch);
+            }
+            if !native_input { gfx::text_input(enabled); }
+        } else if kind == INPUT_AREA || kind == INJECT_MARK {
+            var ok = false;
+            var c = Cursor { bytes: packet, pos: 1, .. };
+            if kind == INPUT_AREA && native_input && pending {
+                batch.caret = c.read_rect();
+                ok = c.done() && F(INPUT_AREA, bar, 0, menu_events, batch);
+            } else if kind == INJECT_MARK && native_input && hidden && packet.len >= 9 && packet.len <= 65545 {
+                batch.cursor = c.number() as! i32;
+                batch.length = c.number() as! i32;
+                let text = packet[c.pos..];
+                if valid_mark(text, batch.cursor, batch.length) && gfx::inject_focus(true) {
+                    // Pump earlier synthetic text first. gfx injects it as a
+                    // private SDL user event invisible to the native watch.
+                    if !gfx::frame() || !F(POLL_INPUT, bar, 0, menu_events, batch) { return; }
+                    batch.synthetic.clear();
+                    batch.synthetic.append(text);
+                    ok = F(INJECT_MARK, bar, 0, menu_events, batch);
+                    if ok && (!gfx::frame() || !F(POLL_INPUT, bar, 0, menu_events, batch)) { return; }
+                }
+            }
+            let response = [if ok { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
+        } else if kind == DRAW || kind == REPLAY {
             if !pending { return; }
             if kind == DRAW {
                 if !decode_scene(packet[1..], scene) { return; }
@@ -538,11 +579,11 @@ fn run_child<F>(fonts: desktop::Fonts) {
         } else if kind == KEY && hidden {
             if !gfx::inject_focus(true) || !gfx::inject_key(packet[1..], true) || !gfx::inject_key(packet[1..], false) { return; }
         } else if kind == SHORTCUT && hidden && packet.len > 5 {
-            if !gfx::inject_focus(true) || !pump(events) || events.len > 65534 { return; }
+            if !gfx::inject_focus(true) || !gfx::frame() || !F(POLL_INPUT, bar, 0, menu_events, batch) || batch.events.len > 65534 { return; }
             var key = gfx::Event { kind: gfx::EVENT_KEY, scancode: gfx::scancode(packet[5..]) as i32, mods: binary::u32le(packet, 1) as! i32, down: true, .. };
-            events.push(key);
+            batch.events.push(key);
             key.down = false;
-            events.push(key);
+            batch.events.push(key);
         } else if kind == CLIP_READ && packet.len == 1 {
             var text:     u8[>..] = [];
             var response: u8[>..] = [];
@@ -567,7 +608,6 @@ fn run_child<F>(fonts: desktop::Fonts) {
             if !send_packet(fd, response) { return; }
             continue;
         } else if kind == TITLE { gfx::set_title(packet[1..]); }
-        else if kind == INPUT && packet.len == 2 { gfx::text_input(packet[1] != 0); }
         else if kind == READBACK && cached && !pending {
             let pixels = gfx::read_pixels(gfx::screen());
             if !send_packet(fd, pixels) { return; }
@@ -596,7 +636,7 @@ fn run_child<F>(fonts: desktop::Fonts) {
 // Call before opening graphics or starting workers in a compiled application.
 fn serve(fonts: desktop::Fonts = desktop::Fonts { faces: [], .. }) -> bool {
     if !is_child() { return false; }
-    run_child(fonts) { kind, bar, index, commands => false }
+    run_child(fonts) { kind, bar, index, commands, batch => kind == POLL_INPUT && batch.capture_plain() }
     true
 }
 fn is_child() -> bool {
