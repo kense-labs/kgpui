@@ -14,3 +14,4 @@ import presentation.quad;
 import presentation.image;
 import presentation.elements;
 import presentation.prepaint;
+import presentation.virtual_rows;
