@@ -7,7 +7,7 @@ fn raster_mix(h: i64, v: f32) -> i64 {
     let bits: i64 = binary::bits_of_f32(v);
     (h * 1021 + bits) % 4503599627370449
 }
-// Both image types use the existing scene storage. The upper half of
+// Shadows and sampled images use separate 51-bit ranges. The upper half of
 // the 53-bit revision range is reserved for styled quads.
 // Cached pixels outlive a frame. Commands always refer to scene.bytes,
 // so recycling this bounded cache cannot invalidate queued draws.

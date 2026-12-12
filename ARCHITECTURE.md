@@ -26,11 +26,17 @@ flowchart TD
 
 The arrows indicate source dependencies. The adapters accept and return types owned by the inner layers. For example, [desktop input](infrastructure/desktop.k) translates device events to [WindowInput](application/input.k). A test can submit the same events directly. The presentation layer emits a [Scene](presentation/scene.k) of draw commands, so rendering does not require platform handles in the layout tree.
 
+## Image playback
+
+The [PNG decoder](domain/graphics/png.k) checks the chunk stream before [animation decoding](domain/graphics/apng.k) reads frame controls. The graphics domain owns the original pixels and microsecond frame boundaries. Each display canvas starts as a copy of the previous disposed state. The decoder updates only the affected patch for the next frame. The [disposal model](verification/ImageDisposal.tla) compares this with saving and restoring the previous canvas.
+
+The [application player](application/image_player.k) uses the window timer queue. Seeking by elapsed time avoids accumulating scheduling delays. The [timeline model](verification/ImagePlayback.tla) checks direct seeking against sequential advancement for four delays and finite or infinite plays. The [K tests](tests/render_image.k) cover all 216 three-patch sequences and 100 clock states in these examples. [Presentation](presentation/image.k) clamps stale frame indices after replacement, selects the fitted source tile before clipping and sends standard RGBA commands to both adapters.
+
 ## Styled rectangles
 
 The [quad domain](domain/graphics/quad.k) snaps each edge once with half ties toward zero, computes elliptical inner corners and tracks dash phase around the perimeter. [Background sampling](domain/graphics/quad_fill.k) uses coordinates relative to the original rectangle. Ordered dithering uses absolute device coordinates. A crop changes the sampled interval without restarting the pattern. The [clip model](verification/QuadClip.tla) checks snapping, coverage and phase for either draw order across 945 one-dimensional splits. The [K tests](tests/quad.k) compare the same cases byte by byte.
 
-[Presentation](presentation/quad.k) includes the crop offset and gradient dither phase in its image revision. The [shared cache](presentation/raster_cache.k) reserves disjoint 52-bit ranges for quad and shadow revisions within the browser safe integer range. Desktop and browser adapters consume ordinary image commands. Opaque plain rectangles bypass rasterization.
+[Presentation](presentation/quad.k) includes the crop offset and gradient dither phase in its image revision. The [shared cache](presentation/raster_cache.k) reserves disjoint ranges for quad, image and shadow revisions within the browser safe integer range. Desktop and browser adapters consume ordinary image commands. Opaque plain rectangles bypass rasterization.
 
 ## Box shadows
 

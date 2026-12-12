@@ -29,3 +29,5 @@ import domain.graphics.devanagari;
 import domain.graphics.box_shadow;
 import domain.graphics.quad_fill;
 import domain.graphics.quad;
+import domain.graphics.render_image;
+import domain.graphics.apng;

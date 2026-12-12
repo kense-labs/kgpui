@@ -144,6 +144,9 @@ fn decode_png(rgba: u8[>..<]&, data: const u8[:]) -> i64, i64, bool {
     var compressed: u8[>..] = [];
     let p, ok = read_png(data, compressed);
     if !ok { return 0, 0, false; }
+    png_pixels(rgba, p, compressed)
+}
+fn png_pixels(rgba: u8[>..<]&, p: PngInfo, compressed: const u8[:]) -> i64, i64, bool {
     let start = if p.interlace { 0 } else { 7 };
     let end = if p.interlace { 7 } else { 8 };
     var size = 0;

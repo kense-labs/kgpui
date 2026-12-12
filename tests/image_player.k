@@ -1,0 +1,35 @@
+import kgpui from "..";
+import std;
+fn main() {
+    var app = kgpui::App<bool> { .. };
+    let owner = app.open_window(1);
+    assert(app.take_frame(owner));
+    var player = kgpui::ImagePlayer { .. };
+    var image = kgpui::RenderImage { .. };
+    assert(app.play_image(owner, player, image, 0, 5) == -1);
+    assert(image.decode_render_png(embed_file("frames.png")));
+    assert(app.play_image(owner, player, image, 100, 5) == 0 && app.wait_ms(100) == 10);
+    assert(app.play_image(owner, player, image, 103, 5) == 0 && app.timers.len == 1 && app.wait_ms(103) == 7);
+    let due = app.poll_timer(137);
+    assert(due.serial == player.timer && due.action == 5 && app.take_frame(owner));
+    assert(app.play_image(owner, player, image, 137, 5) == 2 && app.wait_ms(137) == 23);
+    assert(app.visibility(owner, kgpui::WindowChange.Occlude));
+    assert(app.play_image(owner, player, image, 140, 5) == 2 && app.timers.len == 0);
+    assert(app.visibility(owner, kgpui::WindowChange.Expose) && app.take_frame(owner));
+    assert(app.play_image(owner, player, image, 259, 5) == 2 && app.wait_ms(259) == 1);
+    assert(app.play_image(owner, player, image, 260, 5) == 3 && app.wait_ms(260) == -1);
+    assert(image.decode_render_png(embed_file("poster.png")));
+    assert(app.play_image(owner, player, image, 310, 5) == 0 && app.wait_ms(310) == 1);
+    assert(app.play_image(owner, player, image, 311, 5) == 1 && app.wait_ms(311) == 334);
+    assert(app.play_image(owner, player, image, 321, 5, true) == 0 && app.timers.len == 0);
+    assert(app.play_image(owner, player, image, 400, 5) == 0 && app.timers.len == 1);
+    app.stop_image(player);
+    assert(app.timers.len == 0 && !player.started);
+    assert(app.play_image(owner, player, image, 500, 5) == 0 && app.timers.len == 1);
+    assert(app.close_window(owner) && app.timers.len == 0);
+    let other = app.open_window(2);
+    assert(app.play_image(owner, player, image, 520, 5) == -1);
+    assert(app.play_image(other, player, image, 520, 5) == 0 && app.timers.len == 1);
+    app.shutdown();
+    print("Image wakeups, delayed frames, reduced motion, occlusion, replacement and window reuse passed");
+}

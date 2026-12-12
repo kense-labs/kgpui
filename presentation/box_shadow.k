@@ -19,7 +19,7 @@ fn shadow_revision(p: ShadowPlan) -> i64 {
             h = raster_mix(h, c.peak);
         }
     }
-    h
+    h % 2251799813685248
 }
 fn clear_shadow_cache(scene: Scene&) { scene.clear_raster_cache(); }
 fn append_shadow(scene: Scene&, plan: ShadowPlan, version: i64) {

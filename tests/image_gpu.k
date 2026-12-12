@@ -1,0 +1,53 @@
+import kgpui from "..";
+import kgpui.desktop;
+import gfx;
+import std;
+fn main() {
+    var image = kgpui::RenderImage { .. };
+    assert(image.decode_render_png(embed_file("frames.png")));
+    var app = kgpui::App<bool> { .. };
+    let owner = app.open_window(1);
+    var player = kgpui::ImagePlayer { .. };
+    var host = desktop::Host { .. };
+    var images = desktop::Images { .. };
+    assert(host.open("Frame playback", 128, 64, true));
+    defer host.close(images);
+    var scene = kgpui::Scene { .. };
+    var tree = kgpui::Tree { .. };
+    let root = tree.add(-1, 1, kgpui::Style { .. });
+    var previous = 0;
+    for i in 7 {
+        let times = [0, 5, 10, 30, 60, 100, 130];
+        let indices = [0, 0, 1, 2, 3, 0, 0];
+        if i == 6 { assert(image.decode_render_png(embed_file("still.png"))); }
+        if i >= 2 { assert(app.poll_timer(times[i]).serial == player.timer && app.take_frame(owner)); }
+        let index = app.play_image(owner, player, image, times[i], 4);
+        assert(index == indices[i]);
+        assert(host.begin_frame(tree, []));
+        scene.reset();
+        scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+        let style = kgpui::ImageStyle { kgpui::Fit.Fill, kgpui::CornerRadii { 10, 0, 8, 2 }, i == 6, 1 };
+        let left = kgpui::Rect { 4, 4, 54, 54 };
+        let right = kgpui::Rect { 68, 4, 54, 54 };
+        assert(scene.paint_image(host.viewport, left, image, 1, style, index));
+        assert(scene.paint_image(kgpui::Rect { 64, 0, 33, 64 }, right, image, 2, style, index));
+        assert(scene.paint_image(kgpui::Rect { 97, 0, 31, 64 }, right, image, 3, style, index));
+        assert(host.finish_frame(scene, images));
+        let entry = images.entries.get(1);
+        assert(entry && (entry.handle.id == previous) == (i == 1));
+        previous = entry.handle.id;
+        let pixels = gfx::read_pixels(gfx::screen());
+        for y in 64 {
+            let row = y * 512;
+            assert(pixels[row..row + 256] == pixels[row + 256..row + 512]);
+        }
+        let start = 4 * (128 * 12 + 10);
+        assert(pixels[4 * (128 * 4 + 4)] == 0);
+        if i == 6 { assert(pixels[start] == 54 && pixels[start + 1] == 54 && pixels[start + 2] == 54); }
+        else if i == 2 { assert(pixels[start] == 127 && pixels[start + 2] == 128); }
+        else { assert(pixels[start] == 255 && pixels[start + 1] == 0 && pixels[start + 2] == 0); }
+    }
+    assert(app.timers.len == 0);
+    app.shutdown();
+    print("GPU playback, texture reuse, rounded clips, grayscale and replacement passed");
+}
