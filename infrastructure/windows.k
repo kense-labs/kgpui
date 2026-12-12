@@ -6,7 +6,7 @@ import os;
 import std;
 import binary;
 
-let CHILD = "--kgpui-window-v5";
+let CHILD = "--kgpui-window-v6";
 let DEFER_FRAME: u8 = 33;
 let BEGIN:       u8 = 1;
 let DRAW:        u8 = 2;
@@ -68,6 +68,7 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
+    geometry:      kgpui::WindowGeometry, geometry_changed: bool, display_changed: bool,
     visibility:    kgpui::WindowVisibility, resumed: bool,
     accepts_files: bool, drop_events: kgpui::FileDropEvent[>..<], drop_paths: kgpui::DroppedPath[>..<], drop_bytes: u8[>..<],
     ax_version:    i64, ax_generation: i64,
@@ -115,6 +116,9 @@ fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], widt
     s.fd = fd;
     s.owner = app.open_window(root);
     s.hidden = hidden || headless;
+    s.geometry = kgpui::WindowGeometry { .. };
+    s.geometry_changed = false;
+    s.display_changed = false;
     s.visibility = kgpui::WindowVisibility { .. };
     s.resumed = false;
     s.focused = false;
@@ -131,6 +135,9 @@ fn close<G>(s: Surface&, app: kgpui::App<G>&) {
     s.fd = 0;
     reap(s.process);
     s.process = 0;
+    s.geometry = kgpui::WindowGeometry { .. };
+    s.geometry_changed = false;
+    s.display_changed = false;
     s.visibility = kgpui::WindowVisibility { .. };
     s.resumed = false;
     s.drawing = false;
@@ -192,13 +199,16 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
     s.viewport.w = c.scalar();
     s.viewport.h = c.scalar();
     s.scale = c.scalar();
-    // Bit 7 marks a native sample. Plain focus-only reports remain valid.
-    let flags = c.byte();
+    // Bit 7 marks visibility and bit 5 introduces the geometry record.
+    let encoded = c.byte();
+    let flags = encoded & 0xdf;
     if flags > 1 && (flags < 128 || flags > 143) { return false; }
     s.visibility = kgpui::WindowVisibility { flags >= 128, (flags & 2) != 0, (flags & 4) != 0 };
     s.resumed = (flags & 8) != 0;
     if s.resumed && s.visibility.suspended() { return false; }
     s.focused = (flags & 1) != 0 && !s.visibility.suspended();
+    var geometry = kgpui::WindowGeometry { .. };
+    if (encoded & 32) != 0 { geometry = c.read_geometry(); }
     let event_count = c.number();
     s.menu_version = c.long();
     let opened = c.byte();
@@ -218,6 +228,9 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
         s.menu_events.push(desktop::CommandAt { before, slot });
     }
     if !s.read_marks(c) || !s.read_drops(c) || !s.read_accessibility(c) { s.discard_files(); return false; }
+    s.display_changed = s.geometry.display != geometry.display;
+    s.geometry_changed = s.geometry != geometry;
+    s.geometry = geometry;
     true
 }
 fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
@@ -225,10 +238,11 @@ fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings
     if !kgpui::valid(app.entries, s.owner) { s.close(app); return false; }
     if !app.surface_matches(s.owner, tree) { return false; }
     let old = s.viewport;
+    let old_scale = s.scale;
     let focused = s.focused;
     if !s.collect_frame() { s.close(app); return false; }
     let resized = old.w != s.viewport.w || old.h != s.viewport.h;
-    if s.resumed { let repaint = app.request_frame(s.owner); }
+    if s.resumed || s.geometry_changed || old_scale != s.scale { let repaint = app.request_frame(s.owner); }
     if !app.prepare_surface(s.owner, tree, s.viewport, resized, s.focused && !focused, s.visibility) {
         s.close(app);
         return false;
@@ -458,7 +472,9 @@ fn report(fd: i64, batch: InputBatch&, generation: i64, opened: bool, menus: con
         if batch.visibility.occluded { flags = flags | 4; }
         if batch.resume_pending && !batch.visibility.suspended() { flags = flags | 8; }
     }
-    reply.push(flags);
+    let geometry = batch.geometry.valid_geometry();
+    reply.push(if geometry { flags | 32 } else { flags });
+    if geometry { write_geometry(batch.geometry, reply); }
     put(reply, batch.events.len);
     binary::write_i64le(reply, generation);
     reply.push(if opened { 1 } else { 0 });
@@ -488,7 +504,7 @@ fn run_child<F>(fonts: desktop::Fonts) {
     let fd = net::connect_tcp("127.0.0.1", port as i32, 5000);
     if fd <= 0 { return; }
     defer net::close(fd);
-    let flags = if hidden { gfx::WINDOW_HIDDEN } else { gfx::WINDOW_RESIZABLE };
+    let flags = if hidden { gfx::WINDOW_HIDDEN | gfx::WINDOW_RESIZABLE } else { gfx::WINDOW_RESIZABLE };
     let opened = if config[44] == 2 { gfx::open_headless(width, height) } else { gfx::open(config[45..], width, height, flags) };
     if !opened { return; }
     defer gfx::close();
@@ -547,6 +563,7 @@ fn run_child<F>(fonts: desktop::Fonts) {
                     if !F(POLL_FILES, bar, 0, menu_events, batch) { return; }
                 }
                 if batch.accessible && !F(POLL_AX, bar, 0, menu_events, batch) { return; }
+                if !F(POLL_GEOMETRY, bar, 0, menu_events, batch) { batch.geometry = kgpui::WindowGeometry { .. }; }
                 if !report(fd, batch, generation, will_open, commands) { return; }
                 batch.file_packet.clear();
                 batch.reset_batch();
@@ -557,6 +574,23 @@ fn run_child<F>(fonts: desktop::Fonts) {
             continue;
         }
         let ack = [1 as u8];
+        if kind == CONFIGURE {
+            batch.request = read_window_request(packet);
+            let ok = batch.request.valid_request() && F(kind, bar, 0, menu_events, batch);
+            let response = [if ok { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
+        }
+        if kind == DISPLAYS {
+            var response: u8[>..] = [];
+            batch.displays.clear();
+            if packet.len != 1 || !F(kind, bar, 0, menu_events, batch) || !encode_displays(batch.displays, response) {
+                response.clear();
+                response.push(0);
+            }
+            if !send_packet(fd, response) { return; }
+            continue;
+        }
         if kind == INSTALL_FILES || kind == START_FILES || kind == REMOVE_FILES {
             var ok = false;
             if kind == INSTALL_FILES || (batch.accepts_files && (kind == START_FILES || packet.len == 1)) {
@@ -572,19 +606,6 @@ fn run_child<F>(fonts: desktop::Fonts) {
         }
         if kind == PUBLISH_AX || kind == REMOVE_AX || kind == PERFORM_AX {
             var ok = false;
-            if kind == INSTALL_FILES || kind == START_FILES || kind == REMOVE_FILES {
-                var ok = false;
-                if kind == INSTALL_FILES || (batch.accepts_files && (kind == START_FILES || packet.len == 1)) {
-                    batch.file_packet.clear();
-                    batch.file_packet.append(packet[1..]);
-                    ok = F(kind, bar, 0, menu_events, batch);
-                    batch.file_packet.clear();
-                    if ok && kind != START_FILES { batch.accepts_files = kind == INSTALL_FILES; }
-                }
-                let response = [if ok { 1 as u8 } else { 0 as u8 }];
-                if !send_packet(fd, response) { return; }
-                continue;
-            }
             if kind == PUBLISH_AX || (kind == PERFORM_AX && hidden && batch.accessible) || (kind == REMOVE_AX && batch.accessible && packet.len == 1) {
                 batch.ax_packet.clear();
                 batch.ax_packet.append(packet[1..]);

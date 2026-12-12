@@ -47,6 +47,10 @@ The contexts share value types through [domain/shared](domain/shared). Layout co
 
 The application keeps window generations and [checks the surface root](application/surface.k) before routing events. The [window adapter](infrastructure/windows.k) creates a child process per graphics context. A launch nonce pairs its loopback stream with one parent surface. [Scene encoding](infrastructure/window_wire.k) sends drawing commands, points and bytes while retaining interaction and semantics in the parent. Decoding validates ranges before replacing the cached frame. An old transport can close only its own generation. The [surface model](verification/Surfaces.tla) exercises teardown, replay and slot reuse.
 
+## Window geometry
+
+[Window values](domain/state/geometry.k) distinguish desktop coordinates from render pixels. The [native adapter](infrastructure/macos/geometry.k) reads SDL3 window flags, logical bounds, drawable dimensions and display data. Handles stay local to the child. Each [surface](infrastructure/windows.k) validates ownership before forwarding a request. Acknowledgement schedules work. Only a fully decoded frame publishes a new geometry observation. Mode, display and scale changes invalidate the scene. The [codec](infrastructure/window_geometry.k) rejects invalid requests and replaces a display list only after checking the entire response, including unique IDs and a single primary display. The [geometry model](verification/WindowGeometry.tla) covers asynchronous mode application, display changes and replacement generations.
+
 ## Visibility and presentation
 
 The [state domain](domain/state/window.k) keeps minimization and occlusion independent. [Surface preparation](application/surface.k) applies observations before input dispatch and layout. [AppKit](infrastructure/macos/visibility.k) returns a value snapshot. Missing observations leave the last known state intact. Explicit offscreen rendering bypasses native observations.

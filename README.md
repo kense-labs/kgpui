@@ -28,6 +28,17 @@ Keep one `windows::Surface` and one tree per window. Pass the tree root ID to `o
 
 The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. The optional AppKit menu bar belongs to the process that installs it. Tests exercise native windows on macOS.
 
+### Window geometry and displays on macOS
+
+For a single desktop window use `macos::window_geometry()`, `macos::list_displays(displays)` and `macos::request_window(request)` on the main thread. The adapter uses the SDL3 instance owned by the graphics package. For multiple windows, start children with `macos_windows::serve()`. Use `surface.list_displays(app, displays)` and `surface.request_window(app, request)`. The portable child declines these operations.
+
+- Read `surface.geometry`, `surface.geometry_changed` and `surface.display_changed` after a successful `begin_frame`. Test `geometry.valid_geometry()` before using the result. The first valid snapshot counts as a change.
+- `geometry.bounds` reports the content origin and size in desktop coordinates. Displays left of or above the primary display may have negative coordinates. `geometry.pixels` reports the drawable size in pixels. Use `surface.viewport` for rendering.
+- Pass a growable array of `kgpui::DisplayInfo` to list displays. Each entry has an ID, primary flag, bounds, usable bounds and content scale. Match IDs within the same window process. Refresh the list after display changes.
+- Construct `kgpui::WindowRequest { kgpui::WindowOp.Resize, 800, 600 }` or use `Move` with a signed desktop position. For `Minimize`, `Maximize`, `Restore`, `EnterFullscreen`, `ExitFullscreen` and `Raise`, use zero for both arguments. Resize dimensions range from 1 through 16,384. A successful request means the backend accepted it. Continue pumping frames to observe the result.
+
+The [desktop test](tests/geometry_macos.k) checks two hidden windows. Run `target/geometry_macos-mac --live` after `make macos-desktop` to exercise mode changes on a logged-in desktop. This briefly enters fullscreen.
+
 ### Visibility and deferred drawing
 
 With `macos_windows::serve()`, on-screen children sample AppKit minimization and occlusion on input polls. Read `surface.visibility` after `begin_frame`. A partially visible window keeps drawing. A fully covered or minimized window releases pointer capture, stops replaying cached frames and retains pending repaint requests. Explicitly hidden and headless windows remain available for offscreen rendering.

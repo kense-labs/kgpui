@@ -29,7 +29,13 @@ fn serve(fonts: desktop::Fonts = desktop::Fonts { faces: [], .. }) -> bool {
     var menus = macos::MenuHost { .. };
     var input = macos_ime::Input { .. };
     windows::run_child(fonts) { kind, bar, index, commands, batch =>
-        if kind >= windows::INSTALL_FILES && kind <= windows::POLL_FILES { handle_files(files, kind, batch) }
+        if kind == windows::CONFIGURE { macos::request_window(batch.request) }
+        else if kind == windows::DISPLAYS { macos::list_displays(batch.displays) }
+        else if kind == windows::POLL_GEOMETRY {
+            batch.geometry = macos::window_geometry();
+            batch.geometry.valid_geometry()
+        }
+        else if kind >= windows::INSTALL_FILES && kind <= windows::POLL_FILES { handle_files(files, kind, batch) }
         else if kind == windows::PUBLISH_AX {
             let size = gfx::screen_size();
             var draft = kgpui::Semantics { .. };

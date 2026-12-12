@@ -12,6 +12,7 @@ let MAX_MARK_BYTES = 1048576;
 // One report can span multiple polls. Indices into each poll's native
 // storage must be rebased when the child takes ownership of its bytes.
 root struct InputBatch {
+    geometry:      kgpui::WindowGeometry, request: kgpui::WindowRequest, displays: kgpui::DisplayInfo[>..<],
     offscreen:     bool, visibility: kgpui::WindowVisibility, resume_pending: bool,
     accepts_files: bool, file_packet: u8[>..],
     accessible:    bool, ax_version: i64, ax_packet: u8[>..], ax_events: kgpui::AccessibleRequest[>..<], ax_bytes: u8[>..<],
