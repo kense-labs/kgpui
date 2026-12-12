@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -11,6 +11,8 @@ test: check
 	@set -e; for test in $(TESTS); do echo "$$test"; $(K) --debug tests/$$test.k; done
 	$(K) build --debug tests/worker.k -o target/worker
 	target/worker
+	$(K) build --debug tests/image_worker.k -o target/image-worker
+	target/image-worker
 	$(K) --debug tests/bidi.k < tests/bidi_cases.txt
 	gzip -dc tests/line_cases.gz > target/line.txt
 	$(K) --debug tests/line.k < target/line.txt
@@ -58,7 +60,7 @@ boundaries:
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \
 	  probe domain recycle; \
-	  probe application image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
+	  probe application image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
 	  probe presentation render_image quad box_shadow stamp assets font label text visual bidi inspect path
 
 macos:
@@ -113,6 +115,7 @@ desktop:
 	$(K) --debug tests/tiff_gpu.k
 	$(K) --debug tests/bitmap_gpu.k
 	$(K) --debug tests/webp_gpu.k
+	$(K) --debug tests/image_cache_gpu.k
 	$(K) --debug tests/gif_gpu.k
 	$(K) --debug tests/jpeg_gpu.k
 	$(K) --debug tests/image_gpu.k

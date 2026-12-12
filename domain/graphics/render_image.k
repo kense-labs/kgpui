@@ -9,6 +9,10 @@ root struct RenderImage {
     width:  i64, height: i64, plays: i64, revision: i64,
     frames: ImageFrame[>..<], pixels: u8[>..<],
 }
+struct ImageInfo { width: i64, height: i64, plays: i64, revision: i64 }
+fn image_info(image: RenderImage&) -> ImageInfo {
+    ImageInfo { image.width, image.height, image.plays, image.revision }
+}
 struct ImageSample { index: i64, wait_us: i64 }
 fn image_revision(data: const u8[:]) -> i64 {
     var h = 1;
@@ -37,10 +41,13 @@ fn finish_still(image: RenderImage&, width: i64, height: i64) {
     image.frames.push(frame);
 }
 fn sample_image(image: RenderImage&, elapsed_us: i64, reduced: bool = false) -> ImageSample {
-    let last = image.frames.len - 1;
+    image.image_info().sample_frames(image.frames, elapsed_us, reduced)
+}
+fn sample_frames(image: ImageInfo, frames: const ImageFrame[:], elapsed_us: i64, reduced: bool = false) -> ImageSample {
+    let last = frames.len - 1;
     if last < 0 { return ImageSample { -1, -1 }; }
     if last == 0 || reduced { return ImageSample { 0, -1 }; }
-    let period = image.frames[last].end_us;
+    let period = frames[last].end_us;
     if period <= 0 { return ImageSample { -1, -1 }; }
     let time = max(0, elapsed_us);
     // Comparing the quotient avoids multiplying long delays by the play count.
@@ -50,10 +57,10 @@ fn sample_image(image: RenderImage&, elapsed_us: i64, reduced: bool = false) -> 
     var hi = last;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        if image.frames[mid].end_us <= phase { lo = mid + 1; } else { hi = mid; }
+        if frames[mid].end_us <= phase { lo = mid + 1; } else { hi = mid; }
     }
     if lo == last && image.plays > 0 && time / period == image.plays - 1 { return ImageSample { last, -1 }; }
-    ImageSample { lo, image.frames[lo].end_us - phase }
+    ImageSample { lo, frames[lo].end_us - phase }
 }
 
 struct ImageStyle { fit: Fit, corners: CornerRadii, grayscale: bool, opacity: f32 = 1 }
