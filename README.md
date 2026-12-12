@@ -93,11 +93,19 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, Finder interoperability testing and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
+## Styled rectangles
+
+Use `scene.paint_quad(mask, quad, key, scale, opacity)` to draw a [PaintQuad](domain/graphics/quad.k) between the outer and inset shadow passes. Supply logical bounds, clockwise corner radii starting at the top left, a background, border widths in top/right/bottom/left order, a straight-alpha border color and a solid or dashed border style. Both scale and opacity default to 1. A nonzero stroke covers at least one device pixel.
+
+Choose [solid_background, linear_gradient, pattern_slash or checkerboard](domain/graphics/quad_fill.k). Gradient angles run clockwise from the top. Stops accept fractional positions and an optional Oklab interpolation flag. Slash widths and gaps must each be below 257 device pixels. A blank background is transparent. Use `rgba(ink, alpha)` for a color with explicit opacity.
+
+Use a separate positive image key for each distinct raster in a frame. Opaque square-corner fills without borders use a direct fill command. Other quads accept clipped areas up to 4,194,304 pixels with sides up to 8,192. The [GPU test](tests/quad_gpu.k) compares a single draw with two clipped draws and checks texture reuse across moves.
+
 ## Layered box shadows
 
 Call `scene.paint_drop_shadows(mask, box, corners, layers, first_key, scale, opacity)` before drawing the background. Call `scene.paint_inset_shadows` with the same arguments afterwards. Both calls return a success flag. Use `uniform_corners(8)` or clockwise `CornerRadii` starting at the top left. Each `BoxShadow` sets an offset, blur radius (Gaussian sigma), signed spread radius, RGB ink, opacity and inset flag in logical coordinates. Positive spread expands an outer silhouette and contracts an inset hole. The legacy `scene.shadow` keeps its three box filters.
 
-Reserve consecutive positive image keys starting at `first_key`, one per input layer including skipped entries. The [renderer](presentation/box_shadow.k) derives revisions from the visible geometry and paint. Scale defaults to 1 and accepts values up to 8. Each clipped layer can cover up to 4,194,304 device pixels with sides up to 8,192. A pass can add up to 16,777,216 pixels. Invalid layers or conflicting keys reject their pass before drawing. The scene keeps up to 16 MiB of shadow pixels across resets. Call `scene.clear_shadow_cache()` to discard those entries.
+Reserve consecutive positive image keys starting at `first_key`, one per input layer including skipped entries. The [renderer](presentation/box_shadow.k) derives revisions from the visible geometry and paint. Scale defaults to 1 and accepts values up to 8. Each clipped layer can cover up to 4,194,304 device pixels with sides up to 8,192. A pass can add up to 16,777,216 pixels. Invalid layers or conflicting keys reject their pass before drawing. Quads and shadows share up to 16 MiB of cached pixels across scene resets. Call `scene.clear_raster_cache()` or the existing `scene.clear_shadow_cache()` to discard those entries.
 
 ## Native accessibility on macOS
 
