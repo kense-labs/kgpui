@@ -62,6 +62,7 @@ fn publish_animation(out: RenderImage&, pending: RenderImage&, data: const u8[:]
     true
 }
 fn decode_image(image: RenderImage&, data: const u8[:]) -> bool {
+    if data.len >= 2 && data[0] == 80 && data[1] >= 49 && data[1] <= 55 { return image.decode_render_pnm(data); }
     if data.len >= 4 && (data[..2] == "II" || data[..2] == "MM") { return image.decode_render_tiff(data); }
     if data.len >= 2 && data[..2] == "BM" { return image.decode_render_bmp(data); }
     if data.len >= 4 && data[0] == 0 && data[1] == 0 && data[2] == 1 && data[3] == 0 { return image.decode_render_ico(data); }

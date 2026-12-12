@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -55,12 +55,12 @@ boundaries:
 	  probe domain.state events; \
 	  probe domain.shared normalize normalization; \
 	  probe domain.editing unicode editor ime reorder; \
-	  probe domain.graphics tiff tiff_cases bitmap bitmap_cases webp webp_cases orientation gif gif_cases jpeg jpeg_cases apng cff atlas document shaping svg; \
+	  probe domain.graphics pnm tiff tiff_cases bitmap bitmap_cases webp webp_cases orientation gif gif_cases jpeg jpeg_cases apng cff atlas document shaping svg; \
 	  probe domain.typography devanagari equivalence fallback visual_label arabic cursive collection variation gvar mapped; \
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \
 	  probe domain recycle; \
-	  probe application image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
+	  probe application clipboard_image image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
 	  probe presentation render_image quad box_shadow stamp assets font label text visual bidi inspect path
 
 macos:
@@ -148,3 +148,7 @@ formal-revision:
 .PHONY: formal-icon
 formal-icon:
 	@test "$$($(Z3) verification/IconChoice.smt2)" = unsat
+
+.PHONY: formal-pnm
+formal-pnm:
+	@test "$$($(Z3) verification/Pnm.smt2)" = unsat

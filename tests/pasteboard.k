@@ -39,12 +39,15 @@ fn peer() {
     assert(other.name.len > 0);
     defer other.close();
     var snapshot = kgpui::ClipboardItem { .. };
-    assert(other.read_item(snapshot) && snapshot.entries.len == 4);
+    assert(other.read_item(snapshot) && snapshot.entries.len == 6);
     var out: u8[>..] = [];
     assert(snapshot.clipboard_string(out) && out == "hello世界");
     let entry = snapshot.entries[1];
     assert(snapshot.bytes[entry.start..entry.end] == "/tmp/你好 #%.txt");
     assert(macos::uti(snapshot.entries[3].kind) == "public.png");
+    var image = kgpui::RenderImage { .. };
+    assert(macos::uti(snapshot.entries[4].kind) == "com.microsoft.ico" && snapshot.clipboard_image(4, image));
+    assert(macos::uti(snapshot.entries[5].kind) == "public.pbm" && snapshot.clipboard_image(5, image) && image.pixels[2] == 56);
 }
 fn main() {
     let args_list = args();
@@ -70,8 +73,10 @@ fn main() {
     var png: u8[>..] = [];
     assert(base64::decode(png, "iVBORw0KGgoAAAANSUhEUgAAAB8AAAATAQAAAABAF+vvAAAAAnRSTlMAAHaTzTgAAAADSURBVHgBAc00dp0AAABnSURBVF8AoP8AVVVVVAGqAAAAAqurq6oDgCsrKwSrAAD/AKqqqqoBVQAA/wJVVVVWAwDW1tUEVQAAAABVVVVUAaoAAAACq6urqgOAKysrBKsAAP8AqqqqqgFVAAD/AlVVVVYDANbW1XrhHsR7reC0AAAAAElFTkSuQmCC"));
     assert(item.add_entry(kgpui::ClipboardKind.Png, png));
+    assert(item.add_entry(kgpui::ClipboardKind.Ico, embed_file("sizes.ico")));
+    assert(item.add_entry(kgpui::ClipboardKind.Pnm, "P3 1 1 255 12 34 56"));
     assert(board.write_item(item) && board.read_item(read));
-    assert(read.bytes == item.bytes && read.entries.len == 4);
+    assert(read.bytes == item.bytes && read.entries.len == 6);
     if args_list.len == 2 && args_list[1] == "--cross-process" {
         let cmd = str(args_list[0], "\0--peer\0\0");
         let child = proc_spawn_ex(cmd, "", "", true, board.name, false, false);
@@ -91,7 +96,7 @@ fn main() {
     assert(!read.clipboard_metadata(out) && read.clipboard_string(out) && out == "hello世界");
     item.reset_clipboard();
     assert(item.add_entry(kgpui::ClipboardKind.Path, "relative") && !board.write_item(item));
-    assert(board.read_item(read) && read.entries.len == 4);
+    assert(board.read_item(read) && read.entries.len == 6);
     item.reset_clipboard();
     assert(item.add_entry(kgpui::ClipboardKind.Path, "/a b") && item.add_entry(kgpui::ClipboardKind.Path, "/c"));
     assert(board.write_item(item));
@@ -102,6 +107,6 @@ fn main() {
     assert(editor.undo() && editor.text == "/a b/c");
     board.close();
     assert(!board.edit_clipboard(editor, kgpui::ClipboardAction.Cut) && editor.text == "/a b/c");
-    assert(!board.read_item(read) && read.entries.len == 4);
+    assert(!board.read_item(read) && read.entries.len == 6);
     print("Private AppKit board, HTML, paths, PNG decode, GPUI hashes, stale metadata and undo passed");
 }

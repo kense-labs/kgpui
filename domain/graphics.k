@@ -49,3 +49,4 @@ import domain.graphics.bitmap;
 import domain.graphics.ico;
 import domain.graphics.tiff_stream;
 import domain.graphics.tiff;
+import domain.graphics.pnm;
