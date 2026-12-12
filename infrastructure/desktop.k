@@ -8,9 +8,12 @@ import ui;
 
 struct Pointer { x: f32, y: f32 }
 fn collect(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:]) -> bool {
-    var batch = kgpui::begin_input(state, kgpui::Point { pointer.x, pointer.y }, actions);
     let events = gfx::events();
-    if !gfx::focused() { batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions); }
+    route_events(tree, state, pointer, actions, bindings, events, gfx::focused())
+}
+fn route_events(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool) -> bool {
+    var batch = kgpui::begin_input(state, kgpui::Point { pointer.x, pointer.y }, actions);
+    if !focused { batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions); }
     else {
         for i in events.len {
             let e = events[i];
@@ -311,5 +314,17 @@ fn finish_frame(host: Host&, scene: kgpui::Scene&, images: Images&, seconds: f64
         host.dirty = false;
     }
     host.active = false;
+    true
+}
+
+fn upload_asset(images: Images&, asset: kgpui::Asset, rgba: const u8[:]) -> bool {
+    if asset.key <= 0 || asset.version < 0 || asset.width < 1 || asset.height < 1 ||
+        asset.width > rgba.len / 4 / asset.height || asset.width * asset.height * 4 != rgba.len { return false; }
+    let handle = gfx::texture2d(asset.width, asset.height);
+    if handle.id == 0 { return false; }
+    if !gfx::update_texture(handle, rgba) { gfx::release(handle); return false; }
+    let entry: Texture& = images.assets.get_or_insert(asset.key, Texture { .. });
+    if entry.handle.id != 0 { gfx::release(entry.handle); }
+    entry = Texture { handle, asset.version, asset.width, asset.height, 0 };
     true
 }

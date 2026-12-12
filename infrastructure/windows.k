@@ -1,0 +1,374 @@
+namespace windows;
+import gfx;
+import ui;
+import net;
+import os;
+import std;
+import binary;
+
+let CHILD = "--kgpui-window-v1";
+let BEGIN:    u8 = 1;
+let DRAW:     u8 = 2;
+let REPLAY:   u8 = 3;
+let CLICK:    u8 = 4;
+let KEY:      u8 = 5;
+let READBACK: u8 = 6;
+let TITLE:    u8 = 7;
+let INPUT:    u8 = 8;
+let QUIT:     u8 = 9;
+let UPLOAD:   u8 = 10;
+let UNLOAD:   u8 = 11;
+
+// One process owns each graphics context. A dedicated loopback connection
+// carries length-prefixed frames. Only the child receives the launch nonce.
+fn send_packet(fd: i64, body: const u8[:]) -> bool {
+    if fd <= 0 || body.len == 0 || body.len > MAX_PACKET { return false; }
+    var packet: u8[>..] = [];
+    put(packet, body.len);
+    packet.append(body);
+    net::write_all(fd, packet)
+}
+fn read_to(fd: i64, data: u8[>..]&, size: i64) -> bool {
+    let start = clock_ns();
+    while data.len < size {
+        if clock_ns() - start > 5000000000 || net::read(fd, data, size - data.len) <= 0 { return false; }
+    }
+    true
+}
+fn receive(fd: i64, data: u8[>..]&) -> bool {
+    var header: u8[>..] = [];
+    if fd <= 0 || data.len != 0 || !read_to(fd, header, 4) { return false; }
+    let n: i64 = binary::u32le(header, 0);
+    n > 0 && n <= MAX_PACKET && read_to(fd, data, n)
+}
+fn reap(process: i64) {
+    if process <= 0 { return; }
+    let start = clock_ns();
+    while clock_ns() - start < 2000000000 {
+        let status = proc_poll(process, 10);
+        if status < 0 { return; }
+        if (status & 4) != 0 {
+            let code = proc_wait(process);
+            proc_close(process);
+            return;
+        }
+        sleep_ms(1);
+    }
+    let stopped = proc_kill(process, 9);
+    let code = proc_wait(process);
+    proc_close(process);
+}
+
+root struct Surface {
+    process:  i64, fd: i64, owner: kgpui::Entity<kgpui::Window>,
+    viewport: kgpui::Rect, pointer: desktop::Pointer, focused: bool, drawing: bool,
+    hidden:   bool, cached: bool, scale: f32,
+    actions:  i64[>..<], events: gfx::Event[>..<],
+}
+fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], width: i64, height: i64, hidden: bool = false) -> bool {
+    if s.process != 0 || app.stopped || root <= 0 || title.len > 4096 || !kgpui::valid_utf8(title) ||
+        width < 1 || height < 1 || width > 16384 || height > 16384 { return false; }
+    if is_child() { return false; }
+    let listener = net::listen_tcp("127.0.0.1", 0);
+    if listener <= 0 { return false; }
+    defer net::close(listener);
+    let port = net::local_port(listener);
+    var nonce = [0 as u8; 32];
+    if port <= 0 || !random_bytes(nonce) { return false; }
+    var config: u8[>..] = [];
+    put(config, port);
+    config.append(nonce);
+    put(config, width);
+    put(config, height);
+    config.push(if hidden { 1 } else { 0 });
+    config.append(title);
+    var executable: u8[>..] = [];
+    arg(0, executable);
+    let cmd = str(executable, "\0", CHILD, "\0\0");
+    let process = proc_spawn_ex(cmd, "", "", true, config, false, false);
+    if process <= 0 { return false; }
+    let fd = net::accept(listener, 5000);
+    var hello: u8[>..] = [];
+    if fd <= 0 || !net::set_timeout(fd, 5000, 5000) || !read_to(fd, hello, 32) || hello != nonce {
+        if fd > 0 { net::close(fd); }
+        reap(process);
+        return false;
+    }
+    s.process = process;
+    s.fd = fd;
+    s.owner = app.open_window(root);
+    s.hidden = hidden;
+    s.focused = false;
+    s.cached = false;
+    s.drawing = false;
+    s.viewport = kgpui::Rect { .. };
+    s.pointer = desktop::Pointer { -1, -1 };
+    true
+}
+fn close<G>(s: Surface&, app: kgpui::App<G>&) {
+    if s.process <= 0 { return; }
+    let retired = app.close_window(s.owner);
+    net::close(s.fd);
+    s.fd = 0;
+    reap(s.process);
+    s.process = 0;
+    s.drawing = false;
+    s.cached = false;
+    s.events.clear();
+    s.actions.clear();
+}
+
+fn write_event(data: u8[>..]&, e: gfx::Event) {
+    binary::write_i32le(data, e.kind);
+    binary::write_i32le(data, e.scancode);
+    binary::write_i32le(data, e.keycode);
+    binary::write_i32le(data, e.mods);
+    binary::write_i32le(data, e.button);
+    binary::write_i32le(data, e.clicks);
+    binary::write_u32le(data, e.codepoint);
+    binary::write_f32le(data, e.x);
+    binary::write_f32le(data, e.y);
+    data.push(if e.down { 1 } else { 0 });
+    data.push(if e.repeat { 1 } else { 0 });
+}
+fn read_event(c: Cursor&) -> gfx::Event {
+    var e = gfx::Event { .. };
+    e.kind = c.number() as! i32;
+    e.scancode = c.number() as! i32;
+    e.keycode = c.number() as! i32;
+    e.mods = c.number() as! i32;
+    e.button = c.number() as! i32;
+    e.clicks = c.number() as! i32;
+    e.codepoint = c.number() as u32;
+    e.x = c.scalar();
+    e.y = c.scalar();
+    e.down = c.byte() != 0;
+    e.repeat = c.byte() != 0;
+    e
+}
+fn collect_frame(s: Surface&) -> bool {
+    let request = [BEGIN];
+    var reply: u8[>..] = [];
+    if !send_packet(s.fd, request) || !receive(s.fd, reply) || reply.len < 13 || (reply.len - 13) % 38 != 0 || reply.len > 13 + 38 * 65536 { return false; }
+    var c = Cursor { bytes: reply, .. };
+    s.viewport.w = c.scalar();
+    s.viewport.h = c.scalar();
+    s.scale = c.scalar();
+    s.focused = c.byte() != 0;
+    s.events.clear();
+    for i in 0..(reply.len - 13) / 38 { s.events.push(c.read_event()); }
+    c.done()
+}
+fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
+    if s.process <= 0 || s.drawing || tree.nodes.len == 0 { return false; }
+    if !kgpui::valid(app.entries, s.owner) { s.close(app); return false; }
+    if !app.surface_matches(s.owner, tree) { return false; }
+    let old = s.viewport;
+    let focused = s.focused;
+    if !s.collect_frame() { s.close(app); return false; }
+    let resized = old.w != s.viewport.w || old.h != s.viewport.h;
+    if !app.prepare_surface(s.owner, tree, s.viewport, resized, s.focused && !focused) {
+        s.close(app);
+        return false;
+    }
+    let changed = desktop::route_events(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused);
+    if resized || changed || !s.cached { let redraw = app.request_frame(s.owner); }
+    s.drawing = true;
+    true
+}
+fn acknowledge(s: Surface&, data: const u8[:]) -> bool {
+    var reply: u8[>..] = [];
+    send_packet(s.fd, data) && receive(s.fd, reply) && reply.len == 1 && reply[0] == 1
+}
+fn finish_frame<G>(s: Surface&, app: kgpui::App<G>&, scene: kgpui::Scene&, redraw: bool = true) -> bool {
+    if !s.drawing { return false; }
+    if !kgpui::valid(app.entries, s.owner) { s.close(app); return false; }
+    var data: u8[>..] = [];
+    if redraw || !s.cached {
+        data.push(DRAW);
+        if !encode_scene(scene, data) { return false; }
+    } else { data.push(REPLAY); }
+    if !s.acknowledge(data) { s.close(app); return false; }
+    s.drawing = false;
+    s.cached = true;
+    true
+}
+
+fn read_pixels(s: Surface&, pixels: u8[>..]&) -> bool {
+    let command = [READBACK];
+    if !s.cached || s.drawing || pixels.len != 0 { return false; }
+    send_packet(s.fd, command) && receive(s.fd, pixels) && pixels.len == (s.viewport.w as i64) * (s.viewport.h as i64) * 4
+}
+fn set_title(s: Surface&, title: const u8[:]) -> bool {
+    if title.len > 4096 || !kgpui::valid_utf8(title) { return false; }
+    var command: u8[>..] = [];
+    command.push(TITLE);
+    command.append(title);
+    s.acknowledge(command)
+}
+fn text_input(s: Surface&, enabled: bool) -> bool {
+    let command = [INPUT, if enabled { 1 } else { 0 }];
+    s.acknowledge(command)
+}
+fn inject_click(s: Surface&, x: f32, y: f32) -> bool {
+    if !s.hidden { return false; }
+    var command: u8[>..] = [];
+    command.push(CLICK);
+    binary::write_f32le(command, x);
+    binary::write_f32le(command, y);
+    s.acknowledge(command)
+}
+fn inject_key(s: Surface&, key: const u8[:]) -> bool {
+    if !s.hidden || key.len > 128 { return false; }
+    var command: u8[>..] = [];
+    command.push(KEY);
+    command.append(key);
+    s.acknowledge(command)
+}
+fn request_close(s: Surface&) -> bool {
+    let command = [QUIT];
+    s.acknowledge(command)
+}
+
+fn upload_asset(s: Surface&, asset: kgpui::Asset, rgba: const u8[:]) -> bool {
+    if asset.key <= 0 || asset.version < 0 || asset.width < 1 || asset.height < 1 || rgba.len > MAX_PACKET - 32 ||
+        asset.width > rgba.len / 4 / asset.height || asset.width * asset.height * 4 != rgba.len { return false; }
+    var command: u8[>..] = [];
+    command.push(UPLOAD);
+    binary::write_i64le(command, asset.key);
+    binary::write_i64le(command, asset.version);
+    put(command, asset.width);
+    put(command, asset.height);
+    command.append(rgba);
+    s.acknowledge(command)
+}
+fn unload_asset(s: Surface&, key: i64) -> bool {
+    var command: u8[>..] = [];
+    command.push(UNLOAD);
+    binary::write_i64le(command, key);
+    s.acknowledge(command)
+}
+fn pump(events: gfx::Event[>..<]&) -> bool {
+    if !gfx::frame() { return false; }
+    let batch = gfx::events();
+    if events.len + batch.len > 65536 { return false; }
+    events.append(batch);
+    true
+}
+fn report(fd: i64, events: const gfx::Event[:]) -> bool {
+    var reply: u8[>..] = [];
+    let size = gfx::screen_size();
+    binary::write_f32le(reply, size.x);
+    binary::write_f32le(reply, size.y);
+    binary::write_f32le(reply, gfx::display_scale());
+    reply.push(if gfx::focused() { 1 } else { 0 });
+    for e in events { write_event(reply, e); }
+    send_packet(fd, reply)
+}
+fn display(ctx: ui::Context, images: desktop::Images&, scene: kgpui::Scene&, fonts: desktop::Fonts) {
+    let size = gfx::screen_size();
+    if size.x <= 0 || size.y <= 0 { return; }
+    ui::input_from_gfx(ctx);
+    desktop::present(ctx, scene, kgpui::Rect { 0, 0, size.x, size.y }, images, gfx::time(), fonts);
+}
+fn run_child(fonts: desktop::Fonts) {
+    var config: u8[>..] = [];
+    read_stdin(config);
+    if config.len < 45 || config.len > 4141 { return; }
+    let port = binary::u32le(config, 0);
+    if port < 1 || port > 65535 { return; }
+    let width = binary::u32le(config, 36);
+    let height = binary::u32le(config, 40);
+    let hidden = config[44] != 0;
+    if width < 1 || width > 16384 || height < 1 || height > 16384 { return; }
+    let fd = net::connect_tcp("127.0.0.1", port as i32, 5000);
+    if fd <= 0 { return; }
+    defer net::close(fd);
+    let flags = if hidden { gfx::WINDOW_HIDDEN } else { gfx::WINDOW_RESIZABLE };
+    if !gfx::open(config[45..], width, height, flags) { return; }
+    defer gfx::close();
+    let ctx = ui::create(14);
+    if ctx.id == 0 { return; }
+    defer ui::destroy(ctx);
+    var images = desktop::Images { .. };
+    defer images.evict(true);
+    var scene = kgpui::Scene { .. };
+    var events: gfx::Event[>..<] = [];
+    var pending = false;
+    var cached = false;
+    if !net::set_timeout(fd, 5000, 5000) || !net::write_all(fd, config[4..36]) { return; }
+    loop {
+        let ready = net::poll_read(fd, 16);
+        if ready < 0 { return; }
+        if ready == 0 {
+            if !pump(events) { return; }
+            if cached { display(ctx, images, scene, fonts); }
+            continue;
+        }
+        var packet: u8[>..] = [];
+        if !receive(fd, packet) { return; }
+        let kind = packet[0];
+        if kind == BEGIN {
+            if pending || !pump(events) || !report(fd, events) { return; }
+            events.clear();
+            pending = true;
+            continue;
+        }
+        let ack = [1 as u8];
+        if kind == DRAW || kind == REPLAY {
+            if !pending { return; }
+            if kind == DRAW {
+                if !decode_scene(packet[1..], scene) { return; }
+                cached = true;
+            }
+            if !cached { return; }
+            display(ctx, images, scene, fonts);
+            pending = false;
+        } else if kind == CLICK && hidden {
+            var c = Cursor { bytes: packet, pos: 1, .. };
+            let x = c.scalar();
+            let y = c.scalar();
+            if !c.done() || !gfx::inject_focus(true) { return; }
+            gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, true);
+            gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, false);
+        } else if kind == KEY && hidden {
+            if !gfx::inject_focus(true) || !gfx::inject_key(packet[1..], true) || !gfx::inject_key(packet[1..], false) { return; }
+        } else if kind == TITLE { gfx::set_title(packet[1..]); }
+        else if kind == INPUT && packet.len == 2 { gfx::text_input(packet[1] != 0); }
+        else if kind == READBACK && cached && !pending {
+            let pixels = gfx::read_pixels(gfx::screen());
+            if !send_packet(fd, pixels) { return; }
+            continue;
+        } else if kind == UPLOAD || kind == UNLOAD {
+            var c = Cursor { bytes: packet, pos: 1, .. };
+            let key = c.long();
+            var ok = false;
+            if kind == UNLOAD { ok = c.done() && images.unload_asset(key); }
+            else {
+                let version = c.long();
+                let w = c.number();
+                let h = c.number();
+                ok = !c.failed && images.upload_asset(kgpui::Asset { key, version, w, h }, packet[c.pos..]);
+            }
+            let response = [if ok { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
+        } else if kind == QUIT {
+            let sent = send_packet(fd, ack);
+            return;
+        } else { return; }
+        if !send_packet(fd, ack) { return; }
+    }
+}
+// Call before opening graphics or starting workers in a compiled application.
+fn serve(fonts: desktop::Fonts = desktop::Fonts { faces: [], .. }) -> bool {
+    if !is_child() { return false; }
+    run_child(fonts);
+    true
+}
+fn is_child() -> bool {
+    if arg_count() != 2 { return false; }
+    var flag: u8[>..] = [];
+    arg(1, flag);
+    flag == CHILD
+}

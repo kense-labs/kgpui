@@ -43,6 +43,11 @@ boundaries:
 	  probe presentation stamp assets font label text visual bidi inspect path
 
 desktop:
+	@mkdir -p target
+	$(K) build --debug tests/windows.k -o target/windows
+	target/windows
+	$(K) build --debug examples/windows.k -o target/windows-example
+	target/windows-example --smoke
 	$(K) --debug tests/atlas_gpu.k
 	$(K) --debug tests/refresh.k
 	$(K) --debug examples/counter.k -- --smoke
