@@ -18,6 +18,14 @@ Run `k examples/elements.k` for a [declarative counter](examples/elements.k). Bu
 
 Call `paint_elements` and `describe_elements` after layout or input changes. Both use the same declarations. Labels inherit foreground and size. Supply a separate accessible name when the visible text needs context. The default desktop measurement uses the built-in font at its fixed size. For custom typography, call `measure_elements` on the draft inside `render_elements` with a function returning logical width and height.
 
+## Virtual lists
+
+Run `k examples/virtual_list.k` to explore [one million rows](examples/virtual_list.k). Scroll or click a row to center it. Keep one `ListState` and one `Heights` per list. Initialize the height index with `reset(count, estimate)`. A fixed-height list starts with one compressed run. Use `list.remeasure_items` to replace a half-open range of estimates with measured heights. `list.splice` inserts a run of estimated heights and preserves the leading visible row when possible.
+
+Call `layout_list` with the viewport before building rows. `scroll_to_item` positions a row when needed and `scroll_to_item_strict` also repositions visible rows. Both accept `Top`, `Center`, `Bottom` and `Nearest` strategies and an optional leading margin in target row heights. Requests for unavailable rows wait for layout. Set `flipped` to reverse display order and `alignment` to `Bottom` for short transcripts. `FollowMode.Tail` follows updates until the user scrolls away. Scrolling back to the end resumes following.
+
+Use `virtual_rows` on a dedicated container matching the viewport, with no padding or native scrolling. The builder creates one direct child per row with an application-supplied stable ID and can add nested elements. The adapter sets the row's position and height. Set `list.view.overscan` for extra mounted rows at each edge. Route wheel events through `route_list_scroll` and rebuild after the offset changes. Only mounted rows participate in input. The accessibility snapshot includes rows intersecting the viewport.
+
 ## Track scrolling
 
 Create `let history = kgpui::scroll_handle(7)` and declare `kgpui::div(7).track_scroll(history)`. The handle uses the container's stable ID. Its copies share requests through the owning tree. The [desktop test](tests/scroll_gpu.k) shows how to scroll between otherwise clean frames.

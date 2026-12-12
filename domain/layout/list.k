@@ -127,12 +127,13 @@ recursive fn build_runs(h: Heights&, ids: const i64[:]) -> i64 {
     let r = h.build_runs(ids[mid + 1..]);
     h.link_run(l, ids[mid], r)
 }
-fn replace_runs(h: Heights&, start: i64, remove: i64, added: const f32[:]) {
+fn replace_runs(h: Heights&, start: i64, remove: i64, added: const f32[:], repeat_count: i64 = 0, estimate: f32 = 0) {
     if h.runs.len == 0 { h.runs.push(HeightRun { .. }); }
     let left, tail = h.split_runs(h.head, start);
     let old, right = h.split_runs(tail, remove);
     h.free_runs(old);
     var ids: i64[>..<] = [];
+    if repeat_count > 0 { ids.push(h.new_run(repeat_count, estimate)); }
     var i = 0;
     while i < added.len {
         let begin = i;
@@ -205,7 +206,7 @@ fn visible(h: Heights&, viewport: f64, scroll: f64, overscan: i64) -> Visible {
     let first = max(0, h.row_at(top) - extra);
     let bottom = top + viewport;
     let last = h.row_at(bottom);
-    let end = if h.prefix(last) < bottom { last + 1 } else { last };
+    let end = if last < count && h.prefix(last) < bottom { last + 1 } else { last };
     Visible { first, end + min(count - end, extra), (h.prefix(first) - top) as f32 }
 }
 
@@ -267,10 +268,13 @@ fn splice_rows(view: ListView&, h: Heights&, start: i64, remove: i64, added: con
 
 struct Visible { first: i64, end: i64, offset: f32 }
 fn uniform_list(count: i64, height: f32, viewport: f32, scroll: f32, overscan: i64) -> Visible {
-    if count <= 0 || height <= 0 || viewport <= 0 { return Visible { .. }; }
-    let extra = max(0, overscan);
-    let top = min(max(0.0, scroll), max(0.0, count * height - viewport));
-    let first = max(0, (floor(top / height) as i64) - extra);
-    let end = min(count, (ceil((top + viewport) / height) as i64) + extra);
-    Visible { first, end, first * height - top }
+    if count <= 0 || height <= 0 || viewport <= 0 || !is_finite(height) || !is_finite(viewport) || !is_finite(scroll) { return Visible { .. }; }
+    let extra = clamp(overscan, 0, count);
+    let step = height as f64;
+    let top = clamp(scroll as f64, 0.0, max(0.0, count * step - viewport));
+    let start = top / step;
+    let first = max(0, (if start >= count { count } else { floor(start) as i64 }) - extra);
+    let bottom = (top + viewport) / step;
+    let last = if bottom >= count { count } else { ceil(bottom) as i64 };
+    Visible { first, last + min(extra, count - last), (first * step - top) as f32 }
 }

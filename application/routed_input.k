@@ -106,3 +106,10 @@ fn route_input<F>(batch: InputBatch&, tree: Tree&, state: State&, input: WindowI
     }
     batch.route_single(tree, state, input, bindings, actions) { signal => F(signal) }
 }
+
+// An exhausted inner list lets a scroll continue to its containing viewport.
+fn route_list_scroll(list: ListState&, h: Heights&, owner: i64, event: RoutedEvent) -> EventReply {
+    if event.kind != EventKind.Scroll || event.phase != Phase.Bubble || event.current != owner || event.prevented { return EventReply { .. }; }
+    let moved = list.scroll_by(h, event.delta);
+    EventReply { stop: moved, prevent: moved, redraw: moved, .. }
+}
