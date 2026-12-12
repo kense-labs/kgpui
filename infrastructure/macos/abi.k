@@ -44,6 +44,7 @@ extern ptr fn ax_set_rect(fp: u64, obj: u64, sel: u64, rect: AXRect);
 extern ptr fn ax_range(fp: u64, obj: u64, sel: u64) -> AXRange;
 extern ptr fn ax_set_range(fp: u64, obj: u64, sel: u64, range: AXRange);
 extern ptr fn ax_substring(fp: u64, obj: u64, sel: u64, range: AXRange) -> u64;
+extern ptr fn ax_number(fp: u64, obj: u64, sel: u64, value: f64) -> u64;
 extern ptr fn ax_post(fp: u64, obj: u64, notification: u64);
 export raw "kgpui_ax_press" fn ax_press(obj: u64, cmd: u64) -> u8 {
     if ax_enqueue(obj, kgpui::AccessibleAction.Press, 0, AXRange { .. }) { return 1; }

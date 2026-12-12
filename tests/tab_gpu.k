@@ -18,10 +18,10 @@ fn main() {
         let group = draft.child(root, kgpui::div(2, kgpui::Style { basis: 90, .. }).track_focus(panel).tab_stop(false).tab_group(), "", "Controls");
         for i in 3 {
             let order = if i == 0 { 2 } else if i == 1 { 1 } else { 0 };
-            let button = kgpui::div(3 + i, kgpui::Style { basis: 30, .. }).on_click(100 + i).tab_index(order).tab_stop(i != 2).focus_within(kgpui::rgb(0x206040));
+            let button = kgpui::div(3 + i, kgpui::Style { basis: 30, .. }).on_click(100 + i).tab_index(order).tab_stop(i != 2).focus_within(kgpui::rgb(0x206040)).focus_visible(kgpui::gray(85), 2);
             let item = draft.child(group, button, "Option");
         }
-        let outside = draft.child(root, kgpui::div(6, kgpui::Style { basis: 30, .. }).tab_index(1).focus_within(kgpui::rgb(0x206040)), "Done");
+        let outside = draft.child(root, kgpui::div(6, kgpui::Style { basis: 30, .. }).tab_index(1).focus_within(kgpui::rgb(0x206040)).focus_visible(kgpui::gray(85), 2), "Done");
     };
     assert(mounted && host.focus(tree, panel) && panel.is_focused(host.state));
     let expected = [4, 3, 6, 4, 5, 4, 3];
@@ -48,6 +48,10 @@ fn main() {
         assert(elements.paint_elements(tree, host.state, scene) && host.finish_frame(scene, images));
         let pixels = gfx::read_pixels(gfx::screen());
         for i in 4 {
+            let edge = ((15 + 30 * i) * 160 + 1) * 4;
+            let focused = expected[frame] == 3 + i;
+            assert(pixels[edge] == (if focused && host.state.keyboard { 85 } else if focused { 32 } else { 255 }));
+            assert(tree.nodes[2 + i].bounds == (kgpui::Rect { 0, 30 * i, 160, 30 }));
             let offset = ((15 + 30 * i) * 160 + 15) * 4;
             assert(pixels[offset] == (if expected[frame] == 3 + i { 32 } else { 255 }));
         }

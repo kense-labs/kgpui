@@ -11,11 +11,46 @@ let MAX_AX_NODES = 16384;
 let MAX_AX_TEXT = 16777216;
 let MAX_AX_EVENTS = 4096;
 let MAX_AX_EDITS = 1048576;
+let AX_NODE_SIZE = 102;
 fn role_code(role: kgpui::Role) -> u8 {
     match role {
-        Window => 0, Group => 1, Button => 2, Switch => 3, CheckBox => 4, TextField => 5,
-        TextArea => 6, Label => 7, List => 8, ListItem => 9, Link => 10, Dialog => 11,
+        Window => 0, Group => 1, Button => 2, Switch => 3, CheckBox => 4,
+        TextField => 5, TextArea => 6, Label => 7, List => 8, ListItem => 9,
+        Link => 10, Dialog => 11, Alert => 12, Article => 13, Cell => 14,
+        ColumnHeader => 15, ComboBox => 16, Feed => 17, Figure => 18, Form => 19,
+        Grid => 20, GridCell => 21, Heading => 22, Image => 23, ListBox => 24,
+        ListBoxOption => 25, Menu => 26, MenuItem => 27, MenuItemRadio => 28, Meter => 29,
+        MultilineTextInput => 30, Navigation => 31, Paragraph => 32, ProgressIndicator => 33, RadioButton => 34,
+        RadioGroup => 35, Region => 36, Row => 37, RowGroup => 38, RowHeader => 39,
+        Slider => 40, SpinButton => 41, Splitter => 42, Status => 43, Tab => 44,
+        TabList => 45, TabPanel => 46, Table => 47, Timer => 48, Toolbar => 49,
+        Tree => 50, TreeGrid => 51, TreeItem => 52, MenuItemCheckBox => 53, TextInput => 54,
+        SearchInput => 55,
     }
+}
+fn put_aria(out: u8[>..]&, a: kgpui::Aria) {
+    out.push((a.selected + 1) as u8);
+    out.push((a.expanded + 1) as u8);
+    out.push((if a.active_descendant { 1 } else { 0 }) + (if a.has_number { 2 } else { 0 }) +
+        (if a.has_min { 4 } else { 0 }) + (if a.has_max { 8 } else { 0 }) + (if a.has_step { 16 } else { 0 }));
+    put(out, a.level);
+    put(out, a.position);
+    put(out, a.set_size);
+    for v in [a.number, a.minimum, a.maximum, a.step] { binary::write_f64le(out, v); }
+}
+fn ax_double(c: Cursor&) -> f64 {
+    let n, ok = binary::read_f64le(c.take(8), 0);
+    if !ok || !is_finite(n) { c.failed = true; return 0; }
+    n
+}
+fn read_aria(c: Cursor&) -> kgpui::Aria {
+    let selected = (c.byte() as i64) - 1;
+    let expanded = (c.byte() as i64) - 1;
+    let flags = c.byte();
+    if flags > 31 { c.failed = true; }
+    kgpui::Aria { selected, expanded, (flags & 1) != 0, c.number(), c.number(), c.number(),
+        (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0, (flags & 16) != 0,
+        c.ax_double(), c.ax_double(), c.ax_double(), c.ax_double() }
 }
 fn action_code(kind: kgpui::AccessibleAction) -> u8 {
     match kind { Press => 0, Focus => 1, Value => 2, Select => 3 }
@@ -29,8 +64,9 @@ fn encode_accessibility(s: kgpui::Semantics&, out: u8[>..]&) -> bool {
     var offset = 0;
     for i in s.nodes.len {
         let n = s.nodes[i];
-        if n.name != offset || n.value < n.name || n.end < n.value || n.end > s.bytes.len ||
-            n.parent < -1 || n.parent >= i || n.checked < -1 || n.checked > 1 || n.id <= 0 ||
+        if n.name != offset || n.value < n.name || n.end < n.value || n.help_end < n.end || n.keys_end < n.help_end || n.keys_end > s.bytes.len ||
+            !n.aria.valid_aria() ||
+            n.parent < -1 || n.parent >= i || n.checked < -1 || n.checked > 2 || n.id <= 0 ||
             min(n.anchor, n.cursor) < 0 || max(n.anchor, n.cursor) > MAX_AX_TEXT { return false; }
         binary::write_i64le(out, n.id);
         put(out, n.parent + 1);
@@ -42,8 +78,11 @@ fn encode_accessibility(s: kgpui::Semantics&, out: u8[>..]&) -> bool {
         put(out, n.cursor);
         put(out, n.value - n.name);
         put(out, n.end - n.value);
-        out.append(s.bytes[n.name..n.end]);
-        offset = n.end;
+        put_aria(out, n.aria);
+        put(out, n.help_end - n.end);
+        put(out, n.keys_end - n.help_end);
+        out.append(s.bytes[n.name..n.keys_end]);
+        offset = n.keys_end;
     }
     offset == s.bytes.len
 }
@@ -52,10 +91,22 @@ fn decode_accessibility(data: const u8[:], version: i64, draft: kgpui::Semantics
     var c = Cursor { bytes: data, .. };
     let focus = c.long();
     let count = c.number();
-    if c.failed || focus < 0 || version <= 0 || count == 0 || count > MAX_AX_NODES || data.len < 12 + 47 * count ||
-        data.len > 12 + 47 * count + MAX_AX_TEXT { return false; }
-    let roles = [kgpui::Role.Window, kgpui::Role.Group, kgpui::Role.Button, kgpui::Role.Switch, kgpui::Role.CheckBox, kgpui::Role.TextField,
-                 kgpui::Role.TextArea, kgpui::Role.Label, kgpui::Role.List, kgpui::Role.ListItem, kgpui::Role.Link, kgpui::Role.Dialog];
+    if c.failed || focus < 0 || version <= 0 || count == 0 || count > MAX_AX_NODES || data.len < 12 + AX_NODE_SIZE * count ||
+        data.len > 12 + AX_NODE_SIZE * count + MAX_AX_TEXT { return false; }
+    let roles = [
+        kgpui::Role.Window, kgpui::Role.Group, kgpui::Role.Button, kgpui::Role.Switch, kgpui::Role.CheckBox,
+        kgpui::Role.TextField, kgpui::Role.TextArea, kgpui::Role.Label, kgpui::Role.List, kgpui::Role.ListItem,
+        kgpui::Role.Link, kgpui::Role.Dialog, kgpui::Role.Alert, kgpui::Role.Article, kgpui::Role.Cell,
+        kgpui::Role.ColumnHeader, kgpui::Role.ComboBox, kgpui::Role.Feed, kgpui::Role.Figure, kgpui::Role.Form,
+        kgpui::Role.Grid, kgpui::Role.GridCell, kgpui::Role.Heading, kgpui::Role.Image, kgpui::Role.ListBox,
+        kgpui::Role.ListBoxOption, kgpui::Role.Menu, kgpui::Role.MenuItem, kgpui::Role.MenuItemRadio, kgpui::Role.Meter,
+        kgpui::Role.MultilineTextInput, kgpui::Role.Navigation, kgpui::Role.Paragraph, kgpui::Role.ProgressIndicator, kgpui::Role.RadioButton,
+        kgpui::Role.RadioGroup, kgpui::Role.Region, kgpui::Role.Row, kgpui::Role.RowGroup, kgpui::Role.RowHeader,
+        kgpui::Role.Slider, kgpui::Role.SpinButton, kgpui::Role.Splitter, kgpui::Role.Status, kgpui::Role.Tab,
+        kgpui::Role.TabList, kgpui::Role.TabPanel, kgpui::Role.Table, kgpui::Role.Timer, kgpui::Role.Toolbar,
+        kgpui::Role.Tree, kgpui::Role.TreeGrid, kgpui::Role.TreeItem, kgpui::Role.MenuItemCheckBox, kgpui::Role.TextInput,
+        kgpui::Role.SearchInput,
+    ];
     draft.begin_semantics(focus);
     draft.generation = version;
     var depths: i64[>..] = [];
@@ -70,17 +121,22 @@ fn decode_accessibility(data: const u8[:], version: i64, draft: kgpui::Semantics
         let cursor = c.number();
         let label_size = c.number();
         let value_size = c.number();
+        let aria = c.read_aria();
+        let help_size = c.number();
+        let keys_size = c.number();
         let label = c.take(label_size);
         let value = c.take(value_size);
-        if c.failed || parent >= i || role >= roles.len || flags > 7 || checked > 2 ||
+        let description = c.take(help_size);
+        let shortcuts = c.take(keys_size);
+        if c.failed || parent >= i || role >= roles.len || flags > 7 || checked > 3 ||
             max(anchor, cursor) > kgpui::utf16_length(value) { return false; }
         let depth = if parent < 0 { 1 } else { depths[parent] + 1 };
         if depth > 128 { return false; }
         depths.push(depth);
         let node = kgpui::SemanticNode { id: id, parent: parent, role: roles[role], bounds: bounds,
             enabled: (flags & 1) != 0, focusable: (flags & 2) != 0, busy: (flags & 4) != 0,
-            checked: (checked as i64) - 1, anchor: anchor, cursor: cursor, .. };
-        if draft.add_semantic(node, label, value) != i { return false; }
+            checked: (checked as i64) - 1, anchor: anchor, cursor: cursor, aria: aria, .. };
+        if draft.add_semantic(node, label, value, description, shortcuts) != i { return false; }
     }
     c.done()
 }
