@@ -15,7 +15,7 @@ fn route_events(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, act
     var routes: EditRoute[>..<] = [];
     route_with_edits(tree, state, pointer, actions, bindings, events, focused, routes)
 }
-struct EditRoute { target: i64, blur: i64 }
+struct EditRoute { target: i64, blur: i64, keyboard_action: bool }
 fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&) -> bool {
     routes.clear();
     routes.resize(events.len, EditRoute { .. });
@@ -41,6 +41,7 @@ fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&,
                 let key = kgpui::WindowInput.Key { e.scancode, e.mods, e.down, e.repeat, e.scancode == gfx::scancode("Tab"), (e.mods & gfx::MOD_SHIFT) != 0, activate };
                 batch.route(tree, state, key, bindings, actions);
             }
+            routes[i].keyboard_action = e.kind == gfx::EVENT_KEY && actions.len > before;
             if focus != state.focus { routes[i].blur = focus; }
             else if actions.len == before && (e.kind == gfx::EVENT_KEY || e.kind == gfx::EVENT_TEXT) {
                 routes[i].target = focus;
@@ -314,6 +315,7 @@ fn visual_key(t: kgpui::TextLayout&, e: kgpui::Editor&, key: i32, mods: i32) -> 
 // One graphics context per process. Pair begin_frame with finish_frame
 // even on a clean frame: the graphics backend still needs the cached scene.
 root struct Host {
+    cursor:  CursorState, routes: EditRoute[>..<],
     opened:  bool, active: bool, dirty: bool,
     ctx:     ui::Context, viewport: kgpui::Rect, pointer: Pointer,
     actions: i64[>..<], state: kgpui::State,
@@ -324,6 +326,7 @@ fn open(host: Host&, title: const u8[:], width: i64, height: i64, headless: bool
     if !ready { return false; }
     host.ctx = ui::create(14);
     if host.ctx.id == 0 { gfx::close(); return false; }
+    host.cursor = CursorState { .. };
     host.opened = true;
     host.dirty = true;
     host.viewport = kgpui::Rect { .. };
@@ -349,7 +352,10 @@ fn begin_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:
         host.dirty = true;
     }
     if host.dirty { tree.layout(host.viewport); }
-    let changed = collect(tree, host.state, host.pointer, host.actions, bindings);
+    let events = gfx::events();
+    let changed = route_with_edits(tree, host.state, host.pointer, host.actions, bindings, events, gfx::focused(), host.routes);
+    let shape = host.cursor.cursor_frame(tree, host.pointer, events, host.routes, gfx::focused());
+    let applied = host.update_cursor(shape);
     host.dirty = changed || host.dirty;
     host.active = true;
     true
@@ -375,3 +381,78 @@ fn upload_asset(images: Images&, asset: kgpui::Asset, rgba: const u8[:]) -> bool
     entry = Texture { handle, asset.version, asset.width, asset.height, 0 };
     true
 }
+
+fn system_cursor(style: kgpui::CursorStyle) -> i64 {
+    match style {
+        Arrow => gfx::CURSOR_DEFAULT,
+        IBeam => gfx::CURSOR_TEXT,
+        Crosshair => gfx::CURSOR_CROSSHAIR,
+        ClosedHand => gfx::CURSOR_MOVE,
+        OpenHand => gfx::CURSOR_POINTER,
+        PointingHand => gfx::CURSOR_POINTER,
+        ResizeLeft => gfx::CURSOR_W_RESIZE,
+        ResizeRight => gfx::CURSOR_E_RESIZE,
+        ResizeLeftRight => gfx::CURSOR_EW_RESIZE,
+        ResizeUp => gfx::CURSOR_N_RESIZE,
+        ResizeDown => gfx::CURSOR_S_RESIZE,
+        ResizeUpDown => gfx::CURSOR_NS_RESIZE,
+        ResizeUpLeftDownRight => gfx::CURSOR_NWSE_RESIZE,
+        ResizeUpRightDownLeft => gfx::CURSOR_NESW_RESIZE,
+        ResizeColumn => gfx::CURSOR_EW_RESIZE,
+        ResizeRow => gfx::CURSOR_NS_RESIZE,
+        IBeamCursorForVerticalLayout => gfx::CURSOR_TEXT,
+        OperationNotAllowed => gfx::CURSOR_NOT_ALLOWED,
+        DragLink => gfx::CURSOR_POINTER,
+        DragCopy => gfx::CURSOR_POINTER,
+        ContextualMenu => gfx::CURSOR_POINTER,
+        Wait => gfx::CURSOR_WAIT,
+        Progress => gfx::CURSOR_PROGRESS,
+        Move => gfx::CURSOR_MOVE,
+        Inherit => gfx::CURSOR_DEFAULT,
+    }
+}
+
+struct CursorState {
+    policy:  kgpui::CursorPolicy,
+    applied: i64 = -1,
+    hidden:  bool,
+}
+fn cursor_frame(cursor: CursorState&, tree: kgpui::Tree&, pointer: Pointer, events: const gfx::Event[:], routes: const EditRoute[:], focused: bool) -> i64 {
+    for i in events.len {
+        let e = events[i];
+        if e.kind == gfx::EVENT_FOCUS_LOST {
+            // gfx restores visibility immediately, even if focus returns and
+            // typing hides the cursor again within the same event batch.
+            cursor.applied = -1;
+            cursor.policy.observe_cursor(kgpui::CursorSignal.Blur);
+        }
+        else if e.kind == gfx::EVENT_MOUSE_MOTION || e.kind == gfx::EVENT_MOUSE_BUTTON { cursor.policy.observe_cursor(kgpui::CursorSignal.Motion); }
+        else if e.kind == gfx::EVENT_TEXT { cursor.policy.observe_cursor(kgpui::CursorSignal.Typing); }
+        else if i < routes.len && routes[i].keyboard_action { cursor.policy.observe_cursor(kgpui::CursorSignal.KeyboardAction); }
+    }
+    if !focused {
+        cursor.policy.observe_cursor(kgpui::CursorSignal.Blur);
+        return gfx::CURSOR_DEFAULT;
+    }
+    system_cursor(tree.cursor_at(pointer.x, pointer.y))
+}
+fn apply_cursor(shape: i64, hidden: bool) -> bool {
+    if !gfx::set_cursor(shape) { return false; }
+    if gfx::cursor_visible() == hidden && !gfx::set_cursor_visible(!hidden) { return false; }
+    gfx::cursor_visible() != hidden
+}
+fn update_cursor(host: Host&, shape: i64) -> bool {
+    if !host.opened { return false; }
+    let hidden = host.cursor.policy.hidden;
+    if host.cursor.applied == shape && gfx::cursor_visible() != hidden { return true; }
+    if !apply_cursor(shape, hidden) { host.cursor.applied = -1; return false; }
+    host.cursor.applied = shape;
+    host.cursor.hidden = hidden;
+    true
+}
+fn hide_cursor_until_mouse_moves(host: Host&) -> bool {
+    if !host.opened || !gfx::focused() { return false; }
+    host.cursor.policy.hidden = true;
+    host.update_cursor(max(0, host.cursor.applied))
+}
+fn is_cursor_visible(host: Host&) -> bool { host.opened && gfx::cursor_visible() }

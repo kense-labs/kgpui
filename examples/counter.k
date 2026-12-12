@@ -13,6 +13,7 @@ fn main() {
     let root = tree.add(-1, 1, kgpui::Style { inset_x: 24, inset_y: 24, gap: 12, .. });
     let button = tree.add(root, 2, kgpui::Style { basis: 48, .. });
     tree.interact(button, true, true);
+    tree.nodes[button].cursor_style = kgpui::CursorStyle.PointingHand;
     var scene = kgpui::Scene { .. };
     var semantics = kgpui::Semantics { .. };
     var count = 0;

@@ -26,6 +26,7 @@ struct Style {
 struct Size { width: f32, height: f32 }
 struct Pin { anchor: i64, width: f32, height: f32, gap: f32 }
 struct Node {
+    cursor_style:      CursorStyle = CursorStyle.Inherit,
     has_baseline:      bool, percent_children: bool, baseline_shift: f32,
     measured_baseline: f32 = -1, min_content_width: f32, intrinsic_range: bool,
     baseline_resolved: bool, has_lines: bool,
@@ -47,13 +48,14 @@ struct Node {
     interactive:       bool, focusable: bool, enabled: bool,
 }
 root struct Tree {
-    rules:    Rule[>..<],
-    tracks:   Track[>..<],
-    clusters: ClusterMetric[>..<],
-    pinned:   bool,
-    scopes:   Scope[>..<],
-    nodes:    Node[>..<], ids: dictionary<i64, i64>,
-    order:    i64[>..<], targets: Target[>..<],
+    window_cursor: CursorStyle = CursorStyle.Inherit,
+    rules:         Rule[>..<],
+    tracks:        Track[>..<],
+    clusters:      ClusterMetric[>..<],
+    pinned:        bool,
+    scopes:        Scope[>..<],
+    nodes:         Node[>..<], ids: dictionary<i64, i64>,
+    order:         i64[>..<], targets: Target[>..<],
 }
 
 // Indices are local to this tree. IDs persist across rebuilds.
@@ -814,6 +816,7 @@ fn rebuild<F>(tree: Tree&, state: State&, viewport: Rect) -> bool {
     tree.scopes.clear();
     tree.ids.clear();
     tree.pinned = draft.pinned;
+    tree.window_cursor = draft.window_cursor;
     tree.rules.clear();
     tree.rules.append(draft.rules);
     tree.clusters.clear();
