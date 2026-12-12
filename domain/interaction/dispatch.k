@@ -1,7 +1,7 @@
 namespace kgpui;
 
 // Return one activation ID or zero. An inert top layer still blocks clicks.
-fn dispatch(state: State&, targets: const Target[:], event: Input) -> i64 {
+fn dispatch(state: State&, targets: const Target[:], event: Input, order: const i64[:] = []) -> i64 {
     if event.cancel { state = State { .. }; return 0; }
     var hit = 0;
     var hitFocus = 0;
@@ -31,14 +31,8 @@ fn dispatch(state: State&, targets: const Target[:], event: Input) -> i64 {
     }
     if event.tab && !event.down {
         state.keyboard = true;
-        if current < 0 && event.reverse { current = 0; }
-        for step in targets.len {
-            current = (current + (if event.reverse { targets.len - 1 } else { 1 })) % targets.len;
-            if targets[current].focusable {
-                state.focus = targets[current].id;
-                break;
-            }
-        }
+        let next = adjacent_tab(targets, current, event.reverse, order);
+        if next != 0 { state.focus = next; }
     }
     if event.activate {
         state.keyboard = true;

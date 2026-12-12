@@ -26,6 +26,7 @@ struct Style {
 struct Size { width: f32, height: f32 }
 struct Pin { anchor: i64, width: f32, height: f32, gap: f32 }
 struct Node {
+    tab:               TabPolicy,
     scroll_begin:      i64         = -1, scroll_count: i64, scroll_sorted: bool,
     cursor_style:      CursorStyle = CursorStyle.Inherit,
     has_baseline:      bool, percent_children: bool, baseline_shift: f32,
@@ -49,6 +50,7 @@ struct Node {
     interactive:       bool, focusable: bool, enabled: bool,
 }
 root struct Tree {
+    tab_order:     i64[>..<],
     scroll_dirty:  bool, scroll_requests: ScrollRequest[>..<], scroll_slots: i64[>..<],
     window_cursor: CursorStyle = CursorStyle.Inherit,
     rules:         Rule[>..<],
@@ -670,10 +672,12 @@ fn layout_geometry(tree: Tree&, viewport: Rect) {
     tree.order.clear();
     tree.scroll_slots.clear();
     tree.targets.clear();
+    tree.tab_order.clear();
     if tree.nodes.len == 0 { return; }
     measure_content(tree.nodes, tree.tracks);
     tree.nodes[0].bounds = viewport;
     tree.nodes[0].mask = viewport;
+    var custom_tabs = false;
     let scope = tree.current_scope();
     var i = 0;
     while i >= 0 {
@@ -704,9 +708,10 @@ fn layout_geometry(tree: Tree&, viewport: Rect) {
             tree.nodes[i].local_x = n.bounds.x - p.bounds.x + (if horizontal { physical(p.style, p.offset) } else { 0.0 });
             tree.nodes[i].local_y = n.bounds.y - p.bounds.y + (if horizontal { 0.0 } else { physical(p.style, p.offset) });
         }
+        if n.active && (n.tab.group || n.tab.index != 0) { custom_tabs = true; }
         if n.interactive && n.active {
             tree.nodes[i].target = tree.targets.len;
-            tree.targets.push(Target { n.id, intersection(n.bounds, n.mask), n.focusable, n.enabled });
+            tree.targets.push(Target { n.id, intersection(n.bounds, n.mask), n.focusable, n.enabled, n.tab.stop, .. });
         }
         if !hidden {
             if n.first_rule >= 0 && tree.apply_queries(i) { remeasure(tree.nodes, i, tree.tracks); }
@@ -723,6 +728,7 @@ fn layout_geometry(tree: Tree&, viewport: Rect) {
             if i >= 0 { i = tree.nodes[i].visible_next; }
         }
     }
+    if custom_tabs { tree.rank_tabs(); }
 }
 
 // Bubble wheel movement from the innermost viewport to its ancestors.

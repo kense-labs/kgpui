@@ -47,7 +47,7 @@ fn route(batch: InputBatch&, tree: Tree&, state: State&, event: WindowInput, bin
     }
     input.x = batch.cursor.x;
     input.y = batch.cursor.y;
-    let id = dispatch(state, tree.targets, input);
+    let id = dispatch(state, tree.targets, input, tree.tab_order);
     if id != 0 { actions.push(id); }
     if input.tab { tree.reveal(state.focus); batch.changed = true; }
 }

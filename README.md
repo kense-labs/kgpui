@@ -45,6 +45,12 @@ Each entry has a stable `id` and three rectangles in logical window coordinates.
 
 Return true from the callback when changed geometry needs a follow-up frame. The desktop host combines requests into a single redraw. Headless and multi-window callers use `elements.prepaint_elements(tree, pass)` and inspect `pass.redraw` after success. Use `pass.prepaint_order(parent_id, indices)` to choose a one-pass traversal order. Supply every zero-based child index once, including hidden slots. Invalid or stale orders fail before callback delivery.
 
+## Keyboard focus
+
+Use `tab_index(n)` to make an element focusable and include it in keyboard traversal. Signed indices sort in ascending order, including negative values. Equal paths retain paint order. Use `tab_stop(false)` after `tab_index` to keep a control available to pointer and programmatic focus while skipping it during Tab traversal. A busy control can retain focus while activation is disabled. A `tab_group()` contributes its index to the path of every nested focus target, including its own handle.
+
+Create a handle with `kgpui::focus_handle(id)` using the same stable ID as the element. Call `host.focus(tree, handle)`, `host.focus_next(tree)` or `host.focus_prev(tree)` to change focus, reveal the target and refresh hover. The [desktop example test](tests/tab_gpu.k) shows a non-stop group, a pointer-only tab skip, keyboard wraparound and accessibility focus. Headless callers can use `handle.focus(tree, state)` and the corresponding tree methods. Handles are scoped to the supplied tree. Check the result when a target may be hidden, disabled or outside the current modal scope.
+
 ## Routed input
 
 Use [`host.begin_event_frame(tree)`](tests/routed_gpu.k) with a callback returning `kgpui::EventReply`. A headless caller can use [`batch.route_input`](tests/routed_input.k) with the same callback. Use `track_pointer()` for a hit target and `track_focus()` for a focusable element. An ancestor can style its subtree using `hover` and `focus_within`.

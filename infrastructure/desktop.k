@@ -625,3 +625,26 @@ fn render_view<F>(host: Host&, tree: kgpui::Tree&, elements: kgpui::Elements&) -
     }
     ok
 }
+
+// Programmatic keyboard focus can scroll the target under a stationary pointer.
+fn refresh_focus(host: Host&, tree: kgpui::Tree&) {
+    if !host.visibility.suspended() {
+        let refresh = kgpui::dispatch(host.state, tree.targets, kgpui::Input { x: host.pointer.x, y: host.pointer.y, .. });
+    }
+    host.dirty = true;
+}
+fn focus(host: Host&, tree: kgpui::Tree&, handle: kgpui::FocusHandle, keyboard: bool = true) -> bool {
+    if !host.opened || !handle.focus(tree, host.state, keyboard) { return false; }
+    host.refresh_focus(tree);
+    true
+}
+fn focus_next(host: Host&, tree: kgpui::Tree&) -> bool {
+    if !host.opened || !tree.focus_next(host.state) { return false; }
+    host.refresh_focus(tree);
+    true
+}
+fn focus_prev(host: Host&, tree: kgpui::Tree&) -> bool {
+    if !host.opened || !tree.focus_prev(host.state) { return false; }
+    host.refresh_focus(tree);
+    true
+}
