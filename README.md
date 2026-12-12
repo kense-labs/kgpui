@@ -62,7 +62,7 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 - [Scenes](presentation/scene.k) include shapes, paths, textures and text. [SVG](domain/graphics/svg_draw.k) supports basic geometry, transforms, fills, strokes, linear gradients and local clipping. Clip silhouettes are unioned at 16 samples per pixel, then intersected with enclosing clips. External references, general CSS, filters, text in SVG and recursive use chains are unsupported.
 - [Semantics](domain/accessibility/semantics.k) builds an owned tree with hit testing, focus and revision-checked text actions. The optional macOS adapter exposes this tree to AppKit. The browser module serializes commands and requires a host to display them.
 
-This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, file drag between child processes and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
+This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, Finder interoperability testing and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
 ## Native accessibility on macOS
 
@@ -133,7 +133,7 @@ Use `board.write_item(item)` and `board.read_item(item)` for structured data, or
 
 ## File drag and drop on macOS
 
-Use one `macos::FileDropHost` on the main thread with `kgpui.macos`. This adapter currently serves an in-process desktop window. The child processes used by `kgpui.windows` do not yet relay file drops.
+Use one `macos::FileDropHost` on the main thread with `kgpui.macos`. For process-backed windows use the surface methods below.
 
 1. After layout, call `drag.install(host.viewport, targets)` with the drop zones in paint order. Repeat when the viewport or targets change. A disabled frontmost target blocks those behind it. For a custom NSView, pass its pointer as the third argument.
 2. Call `drag.drain(batch)` each frame to replace the contents of a `kgpui::FileDrops`. Iterate `batch.events` for Entered, Pending, Submit, Exited and Ended. Positions are in viewport pixels. Consecutive Pending events over the same target may be combined.
@@ -142,6 +142,14 @@ Use one `macos::FileDropHost` on the main thread with `kgpui.macos`. This adapte
 5. Call `drag.close()` before closing the window.
 
 The [desktop test](tests/file_drop_macos.k) uses a hidden window, native pasteboards and simulated drag callbacks. It does not automate Finder.
+
+### File drops in multiple windows
+
+Start children with `macos_windows::serve()`. Each surface owns an independent stream. Call `surface.install_file_drops(app, targets)` after layout and when the viewport or drop zones change. Up to 16,384 zones are supported. An empty list enables dragging out only. The portable child declines installation and keeps serving frames.
+
+After each successful `surface.begin_frame`, call `surface.drain_file_drops(app, batch)` before the next frame, removal or closure. Use a separate batch per window and consume submissions with `batch.take_drop(i, current_targets, item)`. Keep IDs stable while a drag is in flight. Remove the registration with `surface.remove_file_drops(app)` before repurposing IDs.
+
+Call `surface.start_external_drag(app, item)` while the originating window has the left button held. The optional fourth argument enables moves within that child process only. Other windows run in separate processes and use copy. The [window test](tests/file_drop_macos.k) injects AppKit callbacks into two hidden children and checks path isolation, delivery and rendered pixels.
 
 ## Platform text input
 

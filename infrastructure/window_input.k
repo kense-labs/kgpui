@@ -12,9 +12,10 @@ let MAX_MARK_BYTES = 1048576;
 // One report can span multiple polls. Indices into each poll's native
 // storage must be rebased when the child takes ownership of its bytes.
 root struct InputBatch {
-    accessible: bool, ax_version: i64, ax_packet: u8[>..], ax_events: kgpui::AccessibleRequest[>..<], ax_bytes: u8[>..<],
-    events:     gfx::Event[>..<], marks: desktop::Mark[>..<], bytes: u8[>..<],
-    caret:      kgpui::Rect, synthetic: u8[>..<], cursor: i32, length: i32,
+    accepts_files: bool, file_packet: u8[>..],
+    accessible:    bool, ax_version: i64, ax_packet: u8[>..], ax_events: kgpui::AccessibleRequest[>..<], ax_bytes: u8[>..<],
+    events:        gfx::Event[>..<], marks: desktop::Mark[>..<], bytes: u8[>..<],
+    caret:         kgpui::Rect, synthetic: u8[>..<], cursor: i32, length: i32,
 }
 fn reset_batch(batch: InputBatch&) {
     batch.ax_events.clear();

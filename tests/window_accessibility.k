@@ -43,6 +43,7 @@ fn main() {
     let value = kgpui::AccessibleAction.Value;
     let select = kgpui::AccessibleAction.Select;
     assert(a.publish_accessibility(app, first) && b.publish_accessibility(app, second));
+    assert(a.install_file_drops(app, []));
     assert(!a.inject_accessibility(3, press) && !a.inject_accessibility(4, press) && !a.inject_accessibility(999, focus));
     assert(a.inject_click(2, 2) && a.inject_accessibility(id, press));
     assert(a.inject_accessibility(4, focus) && a.inject_accessibility(4, value, "a😀b"));

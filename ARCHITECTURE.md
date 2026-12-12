@@ -87,6 +87,8 @@ The optional `kgpui.macos_windows` entry connects the portable child loop to a p
 
 [AppKit](infrastructure/macos/file_drop.k) owns the destination view, originating mouse event and native session. It checks the sender sequence and re-reads the pasteboard at submission to detect changed paths. Native objects stay in the adapter. The [bounded model](verification/FileDrop.tla) checks stale sessions, path changes, target changes and single delivery.
 
+The [window codec](infrastructure/window_files.k) sends target geometry to each process. The child owns AppKit handles, reuses its view across layout updates and serializes ordered path bytes into the next frame before accessibility requests. Only an acknowledged installation enables that section. The parent validates the frame and requests redraw even for an unfocused drop destination. Removal and closure clear pending data. The [window model](verification/WindowFiles.tla) checks ownership and exclusive delivery for two windows with two generations and one submission per generation.
+
 ## Clipboard ownership
 
 The editing domain owns the bytes and offsets for each entry. The application layer waits for an acknowledged write before deleting a selection. The macOS adapter reads a snapshot into a temporary item, verifies the pasteboard change count, then replaces the destination. Text hashes associate GPUI metadata with the copied text. They do not authenticate its origin. Treat HTML, paths and image data as untrusted input. Native handles stay inside the adapter.

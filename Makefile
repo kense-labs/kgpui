@@ -82,6 +82,7 @@ desktop:
 	$(K) --debug tests/menu_wire.k
 	$(K) --debug tests/ime_wire.k
 	$(K) --debug tests/accessibility_wire.k
+	$(K) --debug tests/file_wire.k
 	$(K) build --debug tests/windows.k -o target/windows
 	target/windows
 	$(K) build --debug examples/windows.k -o target/windows-example

@@ -67,16 +67,17 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
-    ax_version: i64, ax_generation: i64,
-    ax_events:  kgpui::AccessibleRequest[>..<], ax_edits: kgpui::AccessibleRequest[>..<], ax_bytes: u8[>..<],
-    marks:      desktop::Mark[>..<], mark_bytes: u8[>..<],
-    menu_route: kgpui::MenuRoute, menu_map: i64[>..<], menu_events: desktop::CommandAt[>..<], menu_opened: bool, menu_version: i64,
-    next_route: i64,
-    cursor:     desktop::CursorState,
-    process:    i64, fd: i64, owner: kgpui::Entity<kgpui::Window>,
-    viewport:   kgpui::Rect, pointer: desktop::Pointer, focused: bool, drawing: bool,
-    hidden:     bool, cached: bool, scale: f32,
-    actions:    i64[>..<], events: gfx::Event[>..<], routes: desktop::EditRoute[>..<],
+    accepts_files: bool, drop_events: kgpui::FileDropEvent[>..<], drop_paths: kgpui::DroppedPath[>..<], drop_bytes: u8[>..<],
+    ax_version:    i64, ax_generation: i64,
+    ax_events:     kgpui::AccessibleRequest[>..<], ax_edits: kgpui::AccessibleRequest[>..<], ax_bytes: u8[>..<],
+    marks:         desktop::Mark[>..<], mark_bytes: u8[>..<],
+    menu_route:    kgpui::MenuRoute, menu_map: i64[>..<], menu_events: desktop::CommandAt[>..<], menu_opened: bool, menu_version: i64,
+    next_route:    i64,
+    cursor:        desktop::CursorState,
+    process:       i64, fd: i64, owner: kgpui::Entity<kgpui::Window>,
+    viewport:      kgpui::Rect, pointer: desktop::Pointer, focused: bool, drawing: bool,
+    hidden:        bool, cached: bool, scale: f32,
+    actions:       i64[>..<], events: gfx::Event[>..<], routes: desktop::EditRoute[>..<],
 }
 fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], width: i64, height: i64, hidden: bool = false, headless: bool = false) -> bool {
     if s.process != 0 || app.stopped || root <= 0 || title.len > 4096 || !kgpui::valid_utf8(title) ||
@@ -129,6 +130,8 @@ fn close<G>(s: Surface&, app: kgpui::App<G>&) {
     s.drawing = false;
     s.cached = false;
     s.discard_requests();
+    s.accepts_files = false;
+    s.discard_files();
     s.ax_version = 0;
     s.ax_generation = 0;
     s.events.clear();
@@ -178,6 +181,7 @@ fn collect_frame(s: Surface&) -> bool {
     s.decode_frame(reply)
 }
 fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
+    s.discard_files();
     var c = Cursor { bytes: reply, .. };
     s.viewport.w = c.scalar();
     s.viewport.h = c.scalar();
@@ -203,7 +207,8 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
         previous = before;
         s.menu_events.push(desktop::CommandAt { before, slot });
     }
-    s.read_marks(c) && s.read_accessibility(c)
+    if !s.read_marks(c) || !s.read_drops(c) || !s.read_accessibility(c) { s.discard_files(); return false; }
+    true
 }
 fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
     if s.process <= 0 || s.drawing || tree.nodes.len == 0 { return false; }
@@ -224,7 +229,7 @@ fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings
     s.menu_events.clear();
     let shape = s.cursor.cursor_frame(tree, s.pointer, s.events, s.routes, s.focused);
     let applied = s.update_cursor(shape);
-    if resized || changed || s.ax_events.len != 0 || s.menu_opened || !s.cached { let redraw = app.request_frame(s.owner); }
+    if resized || changed || s.drop_events.len != 0 || s.ax_events.len != 0 || s.menu_opened || !s.cached { let redraw = app.request_frame(s.owner); }
     s.drawing = true;
     true
 }
@@ -437,6 +442,7 @@ fn report(fd: i64, batch: InputBatch&, generation: i64, opened: bool, menus: con
     for e in batch.events { write_event(reply, e); }
     for command in menus { put(reply, command.before); put(reply, command.id); }
     batch.write_marks(reply);
+    if batch.accepts_files { reply.append(batch.file_packet); }
     batch.write_accessibility(reply) && send_packet(fd, reply)
 }
 fn display(ctx: ui::Context, images: desktop::Images&, scene: kgpui::Scene&, fonts: desktop::Fonts) {
@@ -470,6 +476,7 @@ fn run_child<F>(fonts: desktop::Fonts) {
     var has_menu = false;
     var will_open = false;
     var commands: desktop::CommandAt[>..<] = [];
+    defer { if batch.accepts_files { let removed = F(REMOVE_FILES, bar, 0, menu_events, batch); } }
     defer { if batch.accessible { let removed = F(REMOVE_AX, bar, 0, menu_events, batch); } }
     defer { if has_menu { let removed = F(REMOVE_MENU, bar, -1, menu_events, batch); } }
     defer { if native_input { let stopped = F(INPUT, bar, 0, menu_events, batch); } }
@@ -509,8 +516,13 @@ fn run_child<F>(fonts: desktop::Fonts) {
                 let response = [if performed { 1 as u8 } else { 0 as u8 }];
                 if !send_packet(fd, response) { return; }
             } else {
+                if batch.accepts_files {
+                    batch.file_packet.clear();
+                    if !F(POLL_FILES, bar, 0, menu_events, batch) { return; }
+                }
                 if batch.accessible && !F(POLL_AX, bar, 0, menu_events, batch) { return; }
                 if !report(fd, batch, generation, will_open, commands) { return; }
+                batch.file_packet.clear();
                 batch.reset_batch();
                 commands.clear();
                 will_open = false;
@@ -519,8 +531,34 @@ fn run_child<F>(fonts: desktop::Fonts) {
             continue;
         }
         let ack = [1 as u8];
+        if kind == INSTALL_FILES || kind == START_FILES || kind == REMOVE_FILES {
+            var ok = false;
+            if kind == INSTALL_FILES || (batch.accepts_files && (kind == START_FILES || packet.len == 1)) {
+                batch.file_packet.clear();
+                batch.file_packet.append(packet[1..]);
+                ok = F(kind, bar, 0, menu_events, batch);
+                batch.file_packet.clear();
+                if ok && kind != START_FILES { batch.accepts_files = kind == INSTALL_FILES; }
+            }
+            let response = [if ok { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
+        }
         if kind == PUBLISH_AX || kind == REMOVE_AX || kind == PERFORM_AX {
             var ok = false;
+            if kind == INSTALL_FILES || kind == START_FILES || kind == REMOVE_FILES {
+                var ok = false;
+                if kind == INSTALL_FILES || (batch.accepts_files && (kind == START_FILES || packet.len == 1)) {
+                    batch.file_packet.clear();
+                    batch.file_packet.append(packet[1..]);
+                    ok = F(kind, bar, 0, menu_events, batch);
+                    batch.file_packet.clear();
+                    if ok && kind != START_FILES { batch.accepts_files = kind == INSTALL_FILES; }
+                }
+                let response = [if ok { 1 as u8 } else { 0 as u8 }];
+                if !send_packet(fd, response) { return; }
+                continue;
+            }
             if kind == PUBLISH_AX || (kind == PERFORM_AX && hidden && batch.accessible) || (kind == REMOVE_AX && batch.accessible && packet.len == 1) {
                 batch.ax_packet.clear();
                 batch.ax_packet.append(packet[1..]);
