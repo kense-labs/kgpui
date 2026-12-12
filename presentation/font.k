@@ -22,15 +22,7 @@ fn rasterize_label_fonts(scene: Scene&, index: i64, faces: const TrueTypeFace[:]
             var layout = LabelLayout { .. };
             let limit: f32 = if t.ellipsis { r.w * scale } else { -1.0 };
             if !layout.layout_label(faces, text, size, limit) { return false; }
-            if !bitmap.reset(ceil(r.w * scale) as i64, ceil(r.h * scale) as i64) { return false; }
-            let x: f32 = if t.left { 0.0 } else { (bitmap.width - layout.width) / 2 };
-            let baseline = (bitmap.height + layout.ascent + layout.descent) / 2;
-            var path = SvgPath { .. };
-            for glyph in layout.glyphs {
-                let origin = Point { x + glyph.x, baseline + glyph.y };
-                if !faces[glyph.face].glyph_path(glyph.id, origin, size, path) { return false; }
-                if path.starts.len > 0 && !bitmap.fill_svg(path) { return false; }
-            }
+            if !bitmap.label_mask(layout, faces, size, r, scale, t.left) { return false; }
         },
         _ => { return false; },
     }
@@ -38,5 +30,20 @@ fn rasterize_label_fonts(scene: Scene&, index: i64, faces: const TrueTypeFace[:]
     if !scene.image_rgba(cmd.clip, r, key, version, bitmap.width, bitmap.height, bitmap.rgba) { return false; }
     let image = scene.commands.pop();
     scene.commands[index] = image;
+    true
+}
+
+fn label_mask(bitmap: StrokeMask&, layout: LabelLayout&, faces: const TrueTypeFace[:], size: f32, r: Rect, scale: i64, left: bool) -> bool {
+    if scale < 1 || scale > 8 || !(r.w > 0 && r.h > 0 && r.w * scale <= 4096 && r.h * scale <= 4096) { return false; }
+    if !bitmap.reset(ceil(r.w * scale) as i64, ceil(r.h * scale) as i64) { return false; }
+    let x: f32 = if left { 0.0 } else { (bitmap.width - layout.width) / 2 };
+    let baseline = (bitmap.height + layout.ascent + layout.descent) / 2;
+    var path = SvgPath { .. };
+    for glyph in layout.glyphs {
+        if glyph.face < 0 || glyph.face >= faces.len { return false; }
+        let origin = Point { x + glyph.x, baseline + glyph.y };
+        if !faces[glyph.face].glyph_path(glyph.id, origin, size, path) { return false; }
+        if path.starts.len > 0 && !bitmap.fill_svg(path) { return false; }
+    }
     true
 }

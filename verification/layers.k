@@ -8,11 +8,11 @@ fn starts(s: const u8[:], prefix: const u8[:]) -> bool {
 // can use their context and pure standard modules, never a platform driver.
 fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if dep == "std" || dep == "dictionary" || dep == "math" || dep == "binary" { return true; }
-    if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop"; }
+    if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop" || dep == "infrastructure.glyphs"; }
     if file == "browser.k" { return dep == "presentation" || dep == "infrastructure.browser"; }
     if file == "background.k" { return dep == "application" || dep == "infrastructure.background"; }
     if file == "kgpui.k" { return dep == "application" || dep == "presentation"; }
-    if file == "infrastructure/desktop.k" { return dep == "gfx" || dep == "ui" || dep == "vec"; }
+    if file == "infrastructure/desktop.k" || file == "infrastructure/glyphs.k" { return dep == "gfx" || dep == "ui" || dep == "vec"; }
     if file == "infrastructure/browser.k" { return dep == "base64"; }
     if file == "infrastructure/background.k" { return dep == "channel"; }
     if file == "domain.k" { return starts(dep, "domain."); }

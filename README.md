@@ -48,6 +48,14 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, native accessibility integration, multiple physical windows and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
+## Desktop glyph atlas
+
+Pass an ordered font set to `host.finish_frame(scene, images, seconds, fonts)`. For example, use `desktop::Fonts { faces: faces, revision: 1, scale: 2, .. }` with a slice of parsed TrueType faces. Keep the bytes alive and change the revision when the face order or contents change. Leave text commands in the scene. See the [GPU test](tests/atlas_gpu.k) for a complete headless example.
+
+The adapter retains up to four 512 × 512 RGBA sheets per Images instance (4 MiB of texture pixels). It uploads white coverage on misses and tints it at draw time. Integer translation and color changes reuse the same masks. Size is quantized to 1/64 device pixel and placement to 1/4 device pixel. This still performs layout each frame.
+
+Pages used by pending draws stay pinned through submission. Idle pages expire after 120 rendered frames. If no slot is available, the adapter can upload whole K-rendered labels within a 16 MiB per-frame allowance. Unsupported labels and resource failures fall back to the host text renderer. Read `images.glyphs` after a frame for hits, region uploads, uploaded bytes, recycled pages, whole-label spills, spill bytes and host fallbacks. Closing the host releases the textures.
+
 ## Verify
 
 Tested with K v0.1.0 on macOS. The core tests use Make and gzip. The desktop tests require a graphics device. Formal models require a JDK and a local TLA+ tools JAR.
