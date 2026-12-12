@@ -9,13 +9,14 @@ struct Edit {
     data:   i64, removed: i64, inserted: i64,
 }
 root struct Editor {
-    direction: Direction = Direction.Ltr, paragraph_rtl: bool[>..<],
-    upstream:  bool,
-    breaks:    u8[>..<], dictionary_ready: bool,
-    revision:  i64,
-    text:      u8[>..<], boundaries: i64[>..<], units: i64[>..<],
-    selection: Selection, history: Edit[>..<], bytes: u8[>..<], position: i64,
-    preedit:   u8[>..<], composing: bool,
+    direction:   Direction = Direction.Ltr, paragraph_rtl: bool[>..<],
+    upstream:    bool,
+    breaks:      u8[>..<], dictionary_ready: bool,
+    revision:    i64,
+    text:        u8[>..<], boundaries: i64[>..<], units: i64[>..<],
+    selection:   Selection, history: Edit[>..<], bytes: u8[>..<], position: i64,
+    preedit:     u8[>..<], composing: bool,
+    replacement: Selection, mark_bytes: Selection, marked: Utf16Range, marked_selection: Utf16Range,
 }
 
 fn boundary_at_or_after(values: const i64[:], value: i64) -> i64 {
@@ -58,9 +59,8 @@ fn load_text(e: Editor&, text: const u8[:]) -> bool {
     e.reindex();
     e.history.clear();
     e.bytes.clear();
-    e.preedit.clear();
+    e.cancel_composition();
     e.position = 0;
-    e.composing = false;
     e.upstream = false;
     e.selection = Selection { .. };
     true
@@ -145,20 +145,18 @@ fn redo(e: Editor&) -> bool {
     true
 }
 fn compose(e: Editor&, text: const u8[:]) -> bool {
-    if !valid_utf8(text) { return false; }
-    e.preedit.clear();
-    e.preedit.append(text);
-    e.composing = true;
-    true
+    e.replace_and_mark(text, Utf16Range { 0, utf16_length(text) })
 }
 fn cancel_composition(e: Editor&) {
     e.composing = false;
     e.preedit.clear();
+    e.marked = Utf16Range { .. };
+    e.marked_selection = Utf16Range { .. };
+    e.replacement = Selection { .. };
+    e.mark_bytes = Selection { .. };
 }
 fn commit_composition(e: Editor&, text: const u8[:]) -> bool {
-    if !e.composing || !valid_utf8(text) { return false; }
-    e.cancel_composition();
-    e.insert_text(text)
+    e.composing && e.replace_text_in_range(text)
 }
 
 // UTF-16 is used by browser selection APIs and many native text services.
@@ -172,20 +170,6 @@ fn grapheme_offset(e: Editor&, offset: i64, round_up: bool) -> i64 {
     let index = boundary_at_or_after(e.units, offset);
     if !round_up && e.units[index] > offset { return index - 1; }
     index
-}
-
-// Compose into a separate editor so cancel never mutates document history.
-// Mark the full composition as a selection for hosts with no IME decorations.
-fn preview(e: Editor&, display: Editor&) -> bool {
-    if !e.composing || !display.load_text(e.text) { return false; }
-    display.set_direction(e.direction);
-    let left = min(e.selection.anchor, e.selection.cursor);
-    let right = max(e.selection.anchor, e.selection.cursor);
-    let start = e.boundaries[left];
-    if !display.replace_range(left, right, e.preedit) { return false; }
-    var first = boundary_at_or_after(display.boundaries, start);
-    if display.boundaries[first] > start { first--; }
-    display.select_range(first, display.selection.cursor)
 }
 
 // Validate both UTF-16 offsets before changing text or undo history.

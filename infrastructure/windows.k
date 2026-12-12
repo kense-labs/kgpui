@@ -19,6 +19,8 @@ let QUIT:     u8 = 9;
 let UPLOAD:   u8 = 10;
 let UNLOAD:   u8 = 11;
 
+let TYPE_TEXT: u8 = 12;
+
 // One process owns each graphics context. A dedicated loopback connection
 // carries length-prefixed frames. Only the child receives the launch nonce.
 fn send_packet(fd: i64, body: const u8[:]) -> bool {
@@ -63,7 +65,7 @@ root struct Surface {
     process:  i64, fd: i64, owner: kgpui::Entity<kgpui::Window>,
     viewport: kgpui::Rect, pointer: desktop::Pointer, focused: bool, drawing: bool,
     hidden:   bool, cached: bool, scale: f32,
-    actions:  i64[>..<], events: gfx::Event[>..<],
+    actions:  i64[>..<], events: gfx::Event[>..<], routes: desktop::EditRoute[>..<],
 }
 fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], width: i64, height: i64, hidden: bool = false) -> bool {
     if s.process != 0 || app.stopped || root <= 0 || title.len > 4096 || !kgpui::valid_utf8(title) ||
@@ -116,6 +118,7 @@ fn close<G>(s: Surface&, app: kgpui::App<G>&) {
     s.cached = false;
     s.events.clear();
     s.actions.clear();
+    s.routes.clear();
 }
 
 fn write_event(data: u8[>..]&, e: gfx::Event) {
@@ -171,7 +174,7 @@ fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings
         s.close(app);
         return false;
     }
-    let changed = desktop::route_events(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused);
+    let changed = desktop::route_with_edits(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes);
     if resized || changed || !s.cached { let redraw = app.request_frame(s.owner); }
     s.drawing = true;
     true
@@ -217,6 +220,41 @@ fn inject_click(s: Surface&, x: f32, y: f32) -> bool {
     binary::write_f32le(command, x);
     binary::write_f32le(command, y);
     s.acknowledge(command)
+}
+fn inject_text(s: Surface&, text: const u8[:]) -> bool {
+    if !s.hidden || text.len > 65536 || !kgpui::valid_utf8(text) { return false; }
+    var command: u8[>..] = [];
+    command.push(TYPE_TEXT);
+    command.append(text);
+    s.acknowledge(command)
+}
+// Each event belongs to the editor focused when it arrived. Consume its
+// route once, even when the editor declines the edit.
+fn edit_frame<G>(s: Surface&, app: kgpui::App<G>&, target: i64, editor: kgpui::Editor&, single_line: bool = false) -> bool {
+    if !s.drawing || target <= 0 || !kgpui::valid(app.entries, s.owner) { return false; }
+    var changed = false;
+    var at = 0;
+    while at < s.routes.len {
+        if s.routes[at].blur == target {
+            changed = changed || editor.composing;
+            editor.cancel_composition();
+            s.routes[at].blur = 0;
+        }
+        if s.routes[at].target != target { at++; continue; }
+        let first = at;
+        while at < s.routes.len && s.routes[at].target == target {
+            s.routes[at].target = 0;
+            at++;
+        }
+        let edited = desktop::edit_batch(editor, s.events[first..at], single_line);
+        changed = changed || edited;
+    }
+    if editor.composing && (!s.focused || app.entries[s.owner.slot].value.input.focus != target) {
+        editor.cancel_composition();
+        changed = true;
+    }
+    if changed { let repaint = app.request_frame(s.owner); }
+    changed
 }
 fn inject_key(s: Surface&, key: const u8[:]) -> bool {
     if !s.hidden || key.len > 128 { return false; }
@@ -331,6 +369,8 @@ fn run_child(fonts: desktop::Fonts) {
             if !c.done() || !gfx::inject_focus(true) { return; }
             gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, true);
             gfx::inject_mouse(x, y, gfx::MOUSE_LEFT, false);
+        } else if kind == TYPE_TEXT && hidden {
+            if !gfx::inject_focus(true) || !gfx::inject_text(packet[1..]) { return; }
         } else if kind == KEY && hidden {
             if !gfx::inject_focus(true) || !gfx::inject_key(packet[1..], true) || !gfx::inject_key(packet[1..], false) { return; }
         } else if kind == TITLE { gfx::set_title(packet[1..]); }

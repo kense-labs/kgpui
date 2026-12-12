@@ -77,3 +77,15 @@ fn visual_selection(t: TextLayout&, scene: Scene&, mask: Rect, origin: Point, in
     }
     if b > a { scene.draw(mask, Rect { origin.x + a, origin.y, b - a, t.height }, ink, Paint.Fill { 0 }); }
 }
+
+// Underline the whole preedit independently of its internal selection.
+fn underline_marked_text(t: TextLayout&, display: Editor&, range: Utf16Range, scene: Scene&, origin: Point, mask: Rect, ink: Color) -> bool {
+    if range.absent() || range.anchor == range.cursor { return false; }
+    var fragments: Rect[>..<] = [];
+    if !t.selection_bounds_for_range(display, range, origin, fragments) { return false; }
+    for r in fragments {
+        let rect = intersection(mask, Rect { r.x, r.y + r.h - 1, r.w, 1 });
+        if rect.w > 0 && rect.h > 0 { scene.draw(mask, rect, ink, Paint.Fill { 0 }); }
+    }
+    true
+}

@@ -12,11 +12,21 @@ fn collect(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions:
     route_events(tree, state, pointer, actions, bindings, events, gfx::focused())
 }
 fn route_events(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool) -> bool {
+    var routes: EditRoute[>..<] = [];
+    route_with_edits(tree, state, pointer, actions, bindings, events, focused, routes)
+}
+struct EditRoute { target: i64, blur: i64 }
+fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&) -> bool {
+    routes.clear();
+    routes.resize(events.len, EditRoute { .. });
     var batch = kgpui::begin_input(state, kgpui::Point { pointer.x, pointer.y }, actions);
     if !focused { batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions); }
     else {
         for i in events.len {
             let e = events[i];
+            let focus = state.focus;
+            let before = actions.len;
+            if batch.blurred { break; }
             if e.kind == gfx::EVENT_FOCUS_LOST {
                 batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions);
             } else if e.kind == gfx::EVENT_MOUSE_BUTTON || e.kind == gfx::EVENT_MOUSE_MOTION {
@@ -30,6 +40,10 @@ fn route_events(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, act
                 let activate = e.scancode == gfx::scancode("Return") || e.scancode == gfx::scancode("Space");
                 let key = kgpui::WindowInput.Key { e.scancode, e.mods, e.down, e.repeat, e.scancode == gfx::scancode("Tab"), (e.mods & gfx::MOD_SHIFT) != 0, activate };
                 batch.route(tree, state, key, bindings, actions);
+            }
+            if focus != state.focus { routes[i].blur = focus; }
+            else if actions.len == before && (e.kind == gfx::EVENT_KEY || e.kind == gfx::EVENT_TEXT) {
+                routes[i].target = focus;
             }
         }
     }
@@ -169,6 +183,39 @@ fn present(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images
     gfx::end_pass();
     ui::render(ctx);
     images.evict();
+}
+
+// gfx emits one event per scalar. Commit contiguous text in one history
+// entry, preserving ordering across key, focus and pointer boundaries.
+fn edit_batch(editor: kgpui::Editor&, events: const gfx::Event[:], single_line: bool = false) -> bool {
+    var changed = false;
+    var at = 0;
+    while at < events.len {
+        if events[at].kind != gfx::EVENT_TEXT {
+            if events[at].kind == gfx::EVENT_FOCUS_LOST {
+                let cancel = editor.composing;
+                editor.cancel_composition();
+                return changed || cancel;
+            }
+            let handled = edit(editor, events[at], single_line);
+            changed = changed || handled;
+            at++;
+            continue;
+        }
+        var text: u8[>..] = [];
+        while at < events.len && events[at].kind == gfx::EVENT_TEXT {
+            let cp = events[at].codepoint;
+            at++;
+            if single_line && (cp == 10 || cp == 13) { continue; }
+            if cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) { continue; }
+            push_utf8(text, cp);
+        }
+        if text.len > 0 {
+            let handled = editor.replace_text_in_range(text);
+            changed = changed || handled;
+        }
+    }
+    changed
 }
 
 // The caller chooses the focused editor. Consume events in platform order.

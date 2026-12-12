@@ -1,7 +1,7 @@
 K ?= k
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = assets atlas clip document editor events executor fallback font grid inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop formal bench
@@ -33,7 +33,7 @@ boundaries:
 	  probe() { entry=$$1; shift; printf 'namespace kgpui;\nimport %s;\n' "$$entry" >kgpui.k; \
 	    for test in "$$@"; do $(K) check "tests/$$test.k"; done; }; \
 	  probe domain.state events; \
-	  probe domain.editing unicode editor reorder; \
+	  probe domain.editing unicode editor ime reorder; \
 	  probe domain.graphics atlas document shaping svg; \
 	  probe domain.typography fallback; \
 	  probe domain.layout line grid list query; \
@@ -48,6 +48,7 @@ desktop:
 	target/windows
 	$(K) build --debug examples/windows.k -o target/windows-example
 	target/windows-example --smoke
+	$(K) --debug tests/input_events.k
 	$(K) --debug tests/atlas_gpu.k
 	$(K) --debug tests/refresh.k
 	$(K) --debug examples/counter.k -- --smoke
