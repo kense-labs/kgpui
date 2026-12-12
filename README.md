@@ -1,0 +1,59 @@
+# kgpui
+
+kgpui is an experimental GUI library written in K. It provides an application runtime, layout, input dispatch, scene construction, text editing and a desktop adapter. The package has no Rust GPUI dependency. The desktop adapter uses the K toolchain's `gfx` and `ui` packages, which use native platform code. The library itself declares no foreign functions.
+
+## Run the counter
+
+With the K compiler installed, run the following from this checkout.
+
+```sh
+k examples/counter.k
+```
+
+Click **Increment**, press Space to activate the focused button or press R to reset. The [example](examples/counter.k) shows how to own the host, retain the scene across clean frames, publish button semantics and release textures before closing the device. It uses one graphics context per process.
+
+## Use the library
+
+```k
+import kgpui from "github.com/kense-labs/kgpui@main";
+
+fn main() {
+    var tree = kgpui::Tree { .. };
+    let root = tree.add(-1, 1, kgpui::Style { .. });
+    let button = tree.add(root, 2, kgpui::Style { basis: 48, .. });
+    tree.interact(button, true, true);
+    tree.layout(kgpui::Rect { 0, 0, 320, 144 });
+    var state = kgpui::State { .. };
+    let click = kgpui::Input { x: 30, y: 24, down: true, up: true, .. };
+    assert(kgpui::dispatch(state, tree.targets, click) == 2);
+}
+```
+
+Use a commit SHA in place of `main` for reproducible builds. A sibling checkout can be imported with `import kgpui from "../kgpui";`. Import `kgpui.desktop`, `kgpui.background` or `kgpui.browser` explicitly for desktop presentation, worker queues or the scene command stream.
+
+## Capabilities and limits
+
+- [Runtime](runtime.k), [windows](app.k) and [jobs](executor.k) use generation-checked handles, subscriptions, timers and cancellable work. The [worker pool](background.k) delivers typed results to live views.
+- [Layout](layout.k) includes flex, grid, absolute positioning, container queries and scroll clipping. [Lists](list.k) support variable row heights. The tests cover selected layout behavior. Intrinsic sizing cycles still need broader validation.
+- [Editing](editor.k) tracks grapheme boundaries and UTF-16 offsets. [Bidirectional ordering](reorder.k) and [line breaking](linebreak.k) use Unicode 17 data. The width-based text path cannot reproduce every contextual glyph or font fallback. Host shaping can supply visual edges.
+- [Scenes](scene.k) include shapes, paths, textures and text. [SVG](svg_draw.k) supports basic geometry, transforms, fills, strokes, linear gradients and local clipping. Clip silhouettes are unioned at 16 samples per pixel, then intersected with enclosing clips. External references, general CSS, filters, text in SVG and recursive use chains are unsupported.
+- [Semantics](semantics.k) builds an owned tree with hit testing, focus and revision-checked text actions. Assistive technology still needs a platform adapter. The browser module serializes commands and requires a host to display them.
+
+This is an initial independent implementation. Full Rust GPUI behavior, system menus, native accessibility integration, multiple physical windows and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
+
+## Verify
+
+Tested with K v0.1.0 on macOS. The core tests use Make and gzip. The desktop tests require a graphics device. Formal models require a JDK and a local TLA+ tools JAR.
+
+```sh
+make test
+make desktop
+make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar
+make bench
+```
+
+The [tests](tests) include Unicode conformance data, known PNG samples, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
+
+## License
+
+[MIT](LICENSE). Unicode-derived data and conformance fixtures are covered by the [Unicode License](UNICODE-LICENSE.txt).
