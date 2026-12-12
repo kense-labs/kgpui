@@ -4,7 +4,7 @@ import ui;
 import math;
 import dictionary;
 
-// Increment revision whenever the font bytes or face order change.
+// Increment revision whenever the font bytes, variation coordinates or face order change.
 struct Fonts { faces: const kgpui::TrueTypeFace[:], revision: i64, scale: i64 = 1, default_size: f32 = 14 }
 struct Tile { page: i64, region: kgpui::Rect, offset: kgpui::Rect }
 struct GlyphDraw { tile: Tile, x: i64, y: i64 }

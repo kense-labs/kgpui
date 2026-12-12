@@ -5,7 +5,7 @@ namespace kgpui;
 struct CffIndex { count: i64, offsets: i64, width: i64, base: i64, end: i64 }
 struct CffFont {
     chars:     CffIndex, globals: CffIndex, fonts: CffIndex, locals: CffIndex,
-    select_at: i64, store: i64, wide: bool,
+    select_at: i64, store: i64, wide: bool, initial: i64,
 }
 fn cff_uint(s: const u8[:], at: i64, width: i64) -> i64 {
     if at < 0 || width < 1 || width > 4 || at > s.len - width { return -1; }
@@ -47,7 +47,7 @@ fn cff_integer(s: const u8[:], p: i64, dict: bool) -> i64, i64 {
     if dict && b == 29 && p + 5 <= s.len { return tt_signed(tt32(s, p + 1), 4294967296), p + 5; }
     return 0, -1;
 }
-struct CffDict { chars: i64, fonts: i64, select_at: i64, private_at: i64, size: i64, subrs: i64, store: i64 }
+struct CffDict { chars: i64, fonts: i64, select_at: i64, private_at: i64, size: i64, subrs: i64, store: i64, initial: i64 }
 fn cff_dict(s: const u8[:], d: CffDict&) -> bool {
     var p = 0;
     var last = 0;
@@ -79,7 +79,7 @@ fn cff_dict(s: const u8[:], d: CffDict&) -> bool {
             op = 256 + (s[p] as i64);
             p++;
         }
-        if op == 17 || op == 18 || op == 19 || op == 24 || op == 292 || op == 293 {
+        if op == 17 || op == 18 || op == 19 || op == 22 || op == 24 || op == 292 || op == 293 {
             if count == 0 || last < 0 { return false; }
             if op == 17 { d.chars = last; }
             if op == 18 {
@@ -88,6 +88,7 @@ fn cff_dict(s: const u8[:], d: CffDict&) -> bool {
                 d.size = prev;
             }
             if op == 19 { d.subrs = last; }
+            if op == 22 { d.initial = last; }
             if op == 24 { d.store = last; }
             if op == 292 { d.fonts = last; }
             if op == 293 { d.select_at = last; }
@@ -96,11 +97,12 @@ fn cff_dict(s: const u8[:], d: CffDict&) -> bool {
     }
     count == 0
 }
-fn cff_local(s: const u8[:], d: CffDict, wide: bool) -> CffIndex {
+fn cff_local(s: const u8[:], d: CffDict, wide: bool, initial: i64&) -> CffIndex {
     if d.size == 0 { return CffIndex { .. }; }
     let end = d.private_at + d.size;
     var private_dict = CffDict { .. };
     if end > s.len || !cff_dict(s[d.private_at..end], private_dict) { return CffIndex { end: -1, .. }; }
+    if wide { initial = private_dict.initial; }
     if private_dict.subrs == 0 { return CffIndex { .. }; }
     cff_index(s, d.private_at + private_dict.subrs, wide)
 }
@@ -133,7 +135,7 @@ fn cff_open(s: const u8[:], count: i64, font: CffFont&) -> bool {
         font.select_at = d.select_at;
         if font.fonts.count < 1 || (font.fonts.count > 1 && d.select_at == 0) || d.select_at >= s.len { return false; }
     } else {
-        font.locals = cff_local(s, d, wide);
+        font.locals = cff_local(s, d, wide, font.initial);
         if font.locals.end < 0 { return false; }
     }
     true
