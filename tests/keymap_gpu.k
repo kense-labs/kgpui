@@ -56,6 +56,32 @@ fn main() {
     let other = [gfx::Event { kind: gfx::EVENT_KEY, scancode: gfx::scancode("R") as i32, down: true, .. }];
     assert(desktop::keymap_events(app, w, router, map, stack, tree, host.state, host.pointer, host.actions, other, true, host.routes, replay, 2800, 9, fallback));
     assert(host.actions.len == 1 && host.actions[0] == 99);
+    host.state.focus = 2;
+    assert(tree.attach_listener(kgpui::EventListener { owner: child, id: 51, kind: kgpui::EventKind.KeyDown, phase: kgpui::Phase.Bubble, .. }));
+    assert(tree.attach_listener(kgpui::EventListener { owner: child, id: 52, kind: kgpui::EventKind.KeyUp, phase: kgpui::Phase.Bubble, .. }));
+    assert(tree.attach_listener(kgpui::EventListener { owner: child, id: 53, kind: kgpui::EventKind.Click, phase: kgpui::Phase.Bubble, .. }));
+    for i in 9 {
+        let key = if i == 1 || i == 3 { "C" } else if i == 4 { "R" } else if i == 5 { "Return" } else { "K" };
+        if i != 7 { assert(gfx::inject_key(key, true) && gfx::inject_key(key, false)); }
+        let now = if i >= 7 { 5000 } else { 3000 + i * 10 };
+        if i == 7 { assert(app.poll_timer(now).action == 9); }
+        let ok = host.begin_mapped_frame(tree, app, w, router, map, stack, replay, now, 9, fallback) { id, e =>
+            assert(e.current == 2 && e.code == gfx::scancode(key));
+            kgpui::EventReply { action: id, prevent: id == 51 && (i == 1 || i == 8), .. }
+        };
+        assert(ok && replay.len == 0 && host.state.focus == 2);
+        if i == 0 || i == 2 || i == 6 {
+            assert(router.prefix.len == 1 && app.timers.len == 1 && host.actions == [51, 52]);
+        } else {
+            assert(router.prefix.len == 0 && app.timers.len == 0);
+            if i == 1 || i == 8 { assert(host.actions == [51, 52]); }
+            if i == 3 { assert(host.actions == [51, 22, 52]); }
+            if i == 4 { assert(host.actions == [51, 99, 52]); }
+            if i == 5 { assert(host.actions == [51, 53, 2, 52]); }
+            if i == 7 { assert(host.actions == [11]); }
+        }
+        assert(host.finish_frame(scene, images));
+    }
     app.shutdown();
     print("Native key sequence, scoped dispatch, timeout wake and blur passed");
 }

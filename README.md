@@ -301,6 +301,8 @@ Use one [KeyRouter](application/key_router.k) per window with a persistent map a
 
 For a desktop host use [begin_keymap_frame](tests/keymap_gpu.k) and pump frames on timer wakes as well as input. Commands arrive in `host.actions`. Unhandled current strokes follow the ordinary binding and focus path. The replay buffer holds delayed unbound strokes for the current batch. Text and IME events remain separate. For interleaved raw strokes and actions use the ordered application API.
 
+Use [`host.begin_mapped_frame`](tests/keymap_gpu.k) or [`surface.begin_mapped_frame`](tests/windows.k) when elements and contextual shortcuts share a window. Keep a separate `KeyRouter` and replay buffer per window. Each key down finishes an expired sequence, invokes the focused element's capture and bubble listeners, then tries the keymap. A pending or matched sequence consumes the stroke. Unmatched strokes continue to bindings, Tab traversal or activation. Returning `prevent` cancels the pending sequence and suppresses the default for that stroke. Returning `stop` alone ends propagation and keeps shortcut processing enabled. Key releases still reach listeners. Pump a frame at the timer deadline even when there are no new strokes.
+
 ## Clipboard and focused fields
 
 The desktop editor and native surfaces use the owning graphics context for Ctrl/Cmd+C, X and V. A cut deletes the selection only after a successful write. A paste creates one undo step. The text channel accepts UTF-8 up to 16 MiB without embedded NULs. Empty or failed reads leave the editor and destination buffer unchanged. The gfx backend exposes plain text only.

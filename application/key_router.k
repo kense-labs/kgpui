@@ -94,3 +94,48 @@ fn route_key<G>(app: App<G>&, router: KeyRouter&, owner: Entity<Window>, focus: 
         app.reset_keys(router);
     }
 }
+
+fn flush_keys(delivered: const KeyDelivery[:], replay: Key[>..<]&, actions: i64[>..<]&) {
+    for result in delivered {
+        if result.action == 0 { replay.push(result.key); } else { actions.push(result.action); }
+    }
+}
+fn flush_expired_keys<G>(app: App<G>&, router: KeyRouter&, owner: Entity<Window>, focus: i64, map: Keymap&, contexts: KeyContexts&, now_ms: i64, replay: Key[>..<]&, actions: i64[>..<]&) {
+    var delivered: KeyDelivery[>..<] = [];
+    if app.expire_keys(router, owner, focus, map, contexts, now_ms, delivered) {
+        flush_keys(delivered, replay, actions);
+    }
+}
+fn route_mapped<G, F>(batch: InputBatch&, tree: Tree&, state: State&, input: WindowInput, bindings: const Binding[:], actions: i64[>..<]&,
+    app: App<G>&, owner: Entity<Window>, router: KeyRouter&, map: Keymap&, contexts: KeyContexts&, replay: Key[>..<]&, now_ms: i64, wake_action: i64) -> bool {
+    if batch.blurred { return false; }
+    match input {
+        Blur => { app.reset_keys(router); },
+        Key k => {
+            if k.down {
+                if router.prefix.len > 0 && now_ms >= router.deadline {
+                    app.flush_expired_keys(router, owner, state.focus, map, contexts, now_ms, replay, actions);
+                }
+                let e = batch.input_signal(tree, state, input);
+                let prevented = batch.deliver_input(tree, actions, e) { signal => F(signal) };
+                if prevented {
+                    app.reset_keys(router);
+                    return true;
+                }
+                var delivered: KeyDelivery[>..<] = [];
+                var handled = app.route_key(router, owner, state.focus, map, contexts, Key { k.code, k.modifiers }, now_ms, wake_action, delivered);
+                // Only the last unbound stroke still belongs to this event.
+                // Replay earlier strokes without invoking the listener twice.
+                if handled && router.prefix.len == 0 && delivered.len > 0 && delivered[delivered.len - 1].action == 0 {
+                    let fallback = delivered.pop();
+                    handled = false;
+                }
+                flush_keys(delivered, replay, actions);
+                if handled { batch.changed = true; return true; }
+                return batch.complete_input(tree, state, input, bindings, actions, e, false) { signal => F(signal) };
+            }
+        },
+        _ => {},
+    }
+    batch.route_input(tree, state, input, bindings, actions) { signal => F(signal) }
+}

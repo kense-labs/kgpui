@@ -110,9 +110,7 @@ fn route_listeners<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer
         let stage: StreamStep = step; match stage {
             Before => {
                 if i == events.len {
-                    let old = current;
-                    let refresh = kgpui::dispatch(current, tree.targets, kgpui::Input { x: batch.cursor.x, y: batch.cursor.y, .. });
-                    batch.transitions(tree, output, old, current) { signal => F(signal) };
+                    batch.refresh_transitions(tree, current, output) { signal => F(signal) };
                 }
                 false
             },
@@ -458,6 +456,15 @@ fn begin_keymap_frame<G>(host: Host&, tree: kgpui::Tree&, app: kgpui::App<G>&, o
     let changed = keymap_events(app, owner, router, map, contexts, tree, host.state, host.pointer, host.actions, events, focused, host.routes, replay, now_ms, wake_action, bindings);
     host.finish_input(tree, events, focused, changed)
 }
+fn begin_mapped_frame<G, F>(host: Host&, tree: kgpui::Tree&, app: kgpui::App<G>&, owner: kgpui::Entity<kgpui::Window>, router: kgpui::KeyRouter&, map: kgpui::Keymap&, contexts: kgpui::KeyContexts&, replay: kgpui::Key[>..<]&, now_ms: i64, wake_action: i64, bindings: const kgpui::Binding[:] = []) -> bool {
+    if !host.opened || host.active || tree.nodes.len == 0 || now_ms < 0 || wake_action <= 0 || !kgpui::valid(app.entries, owner) || !gfx::frame() { return false; }
+    let events = gfx::events();
+    let focused = host.prepare_input(tree);
+    let changed = keymap_listeners(app, owner, router, map, contexts, tree, host.state, host.pointer, host.actions, events, focused, host.routes, replay, now_ms, wake_action, bindings) { signal =>
+        tree.dispatch_listeners(signal, host.actions) { listener, event => F(listener, event) }
+    };
+    host.finish_input(tree, events, focused, changed)
+}
 fn finish_input(host: Host&, tree: kgpui::Tree&, events: const gfx::Event[:], focused: bool, changed: bool) -> bool {
     let shape = host.cursor.cursor_frame(tree, host.pointer, events, host.routes, focused);
     let applied = host.update_cursor(shape);
@@ -579,32 +586,30 @@ fn is_cursor_visible(host: Host&) -> bool { host.opened && gfx::cursor_visible()
 fn keymap_events<G>(app: kgpui::App<G>&, owner: kgpui::Entity<kgpui::Window>, router: kgpui::KeyRouter&, map: kgpui::Keymap&, contexts: kgpui::KeyContexts&,
     tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&,
     replay: kgpui::Key[>..<]&, now_ms: i64, wake_action: i64, bindings: const kgpui::Binding[:] = [], commands: const CommandAt[:] = []) -> bool {
+    keymap_listeners(app, owner, router, map, contexts, tree, state, pointer, actions, events, focused, routes, replay, now_ms, wake_action, bindings, commands) { signal =>
+        kgpui::EventReply { .. }
+    }
+}
+fn keymap_listeners<G, F>(app: kgpui::App<G>&, owner: kgpui::Entity<kgpui::Window>, router: kgpui::KeyRouter&, map: kgpui::Keymap&, contexts: kgpui::KeyContexts&,
+    tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&,
+    replay: kgpui::Key[>..<]&, now_ms: i64, wake_action: i64, bindings: const kgpui::Binding[:] = [], commands: const CommandAt[:] = []) -> bool {
     replay.clear();
-    if !focused { app.reset_keys(router); }
-    var delivered: kgpui::KeyDelivery[>..<] = [];
-    let changed = route_filtered(tree, state, pointer, actions, bindings, events, focused, routes, commands) { i, focus, output =>
-        var consumed = false;
-        delivered.clear();
-        if i == events.len {
-            let expired = app.expire_keys(router, owner, focus, map, contexts, now_ms, delivered);
-        } else {
-            let event = events[i];
-            if event.kind == gfx::EVENT_FOCUS_LOST { app.reset_keys(router); }
-            else if event.kind == gfx::EVENT_KEY && event.down {
-                let key = kgpui::Key { event.scancode, event.mods };
-                consumed = app.route_key(router, owner, focus, map, contexts, key, now_ms, wake_action, delivered);
-                if consumed && router.prefix.len == 0 && delivered.len > 0 && delivered[delivered.len - 1].action == 0 {
-                    let fallback = delivered.pop();
-                    consumed = false;
+    let changed = route_stream(tree, state, pointer, actions, events, focused, routes, commands) { i, batch, current, output, step =>
+        let stage: StreamStep = step; match stage {
+            Before => {
+                if i == events.len || (events[i].kind == gfx::EVENT_KEY && events[i].down) {
+                    // Finish earlier strokes before marking the editor route for this key.
+                    app.flush_expired_keys(router, owner, current.focus, map, contexts, now_ms, replay, output);
+                } else {
+                    let valid = app.check_keys(router, owner, current.focus, map, contexts);
                 }
-            } else {
-                let valid = app.check_keys(router, owner, focus, map, contexts);
-            }
+                if i == events.len {
+                    batch.refresh_transitions(tree, current, output) { signal => F(signal) };
+                }
+                false
+            },
+            Deliver d => batch.route_mapped(tree, current, d.input, bindings, output, app, owner, router, map, contexts, replay, now_ms, wake_action) { signal => F(signal) },
         }
-        for result in delivered {
-            if result.action == 0 { replay.push(result.key); } else { output.push(result.action); }
-        }
-        consumed
     };
     changed || replay.len > 0
 }
