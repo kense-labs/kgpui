@@ -4,6 +4,7 @@ namespace kgpui;
 // device units and platform key identifiers before calling the use case.
 enum WindowInput {
     Pointer { x: f32, y: f32, down: bool, up: bool },
+    Auxiliary { x: f32, y: f32, button: PointerButton, down: bool },
     Wheel { delta: f32 },
     Key { code: i64, modifiers: i64, down: bool, repeat: bool, tab: bool, reverse: bool, activate: bool },
     Blur,
@@ -24,6 +25,7 @@ fn route(batch: InputBatch&, tree: Tree&, state: State&, event: WindowInput, bin
             input.down = p.down;
             input.up = p.up;
         },
+        Auxiliary p => { batch.cursor = Point { p.x, p.y }; },
         Wheel w => {
             let moved = tree.scroll_at(batch.cursor.x, batch.cursor.y, w.delta);
             batch.changed = batch.changed || moved;

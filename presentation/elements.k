@@ -5,14 +5,15 @@ import math;
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
-    id:         i64, style: Style, content: Size,
-    background: QuadBackground, hover_fill: Rgba, pressed_fill: Rgba, disabled_fill: Rgba,
-    has_hover:  bool, has_pressed: bool, has_disabled: bool,
-    corners:    CornerRadii, border: Rgba, widths: BorderWidths, stroke: BorderStyle = BorderStyle.Solid,
-    ink:        Color, own_ink: bool, size: f32, left: bool, ellipsis: bool,
-    action:     i64, focusable: bool, disabled: bool, busy: bool, hidden: bool,
-    cursor:     CursorStyle = CursorStyle.Inherit, role: Role = Role.Group, checked: i64 = -1,
-    ring:       Color, ring_width: f32,
+    id:             i64, style: Style, content: Size,
+    background:     QuadBackground, hover_fill: Rgba, pressed_fill: Rgba, disabled_fill: Rgba,
+    pointer_target: bool, has_within: bool, within_fill: Rgba,
+    has_hover:      bool, has_pressed: bool, has_disabled: bool,
+    corners:        CornerRadii, border: Rgba, widths: BorderWidths, stroke: BorderStyle = BorderStyle.Solid,
+    ink:            Color, own_ink: bool, size: f32, left: bool, ellipsis: bool,
+    action:         i64, focusable: bool, disabled: bool, busy: bool, hidden: bool,
+    cursor:         CursorStyle = CursorStyle.Inherit, role: Role = Role.Group, checked: i64 = -1,
+    ring:           Color, ring_width: f32,
 }
 fn div(id: i64, style: Style = Style { .. }) -> Element { Element { id: id, style: style, .. } }
 fn row(e: Element, gap: f32 = 0) -> Element { var out = e; out.style.flow = Flow.Row; out.style.gap = gap; out }
@@ -30,6 +31,9 @@ fn hover(e: Element, fill: Rgba) -> Element { var out = e; out.hover_fill = fill
 fn pressed(e: Element, fill: Rgba) -> Element { var out = e; out.pressed_fill = fill; out.has_pressed = true; out }
 fn when_disabled(e: Element, fill: Rgba) -> Element { var out = e; out.disabled_fill = fill; out.has_disabled = true; out }
 fn focus_ring(e: Element, ink: Color, width: f32 = 2) -> Element { var out = e; out.ring = ink; out.ring_width = width; out }
+fn track_focus(e: Element) -> Element { var out = e; out.focusable = true; out }
+fn track_pointer(e: Element) -> Element { var out = e; out.pointer_target = true; out }
+fn focus_within(e: Element, fill: Rgba) -> Element { var out = e; out.has_within = true; out.within_fill = fill; out }
 fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
     var out = e; out.action = if action > 0 { action } else { -1 }; out.focusable = focusable;
     if out.role == Role.Group { out.role = Role.Button; }
@@ -51,7 +55,7 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     for n in [e.size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
         if n < 0 || n > 1000000 || !is_finite(n) { ui.failed = true; return -1; }
     }
-    for alpha in [e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha] {
+    for alpha in [e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha] {
         if !(alpha >= 0 && alpha <= 1) { ui.failed = true; return -1; }
     }
     let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
@@ -103,7 +107,7 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
             draft.nodes[index].hidden = e.hidden;
             draft.nodes[index].content = e.content;
             draft.nodes[index].cursor_style = e.cursor;
-            if e.action > 0 || e.focusable || e.has_hover {
+            if e.action > 0 || e.focusable || e.has_hover || e.pointer_target || e.has_pressed {
                 let enabled = !e.disabled && !e.busy;
                 draft.interact(index, e.focusable && enabled, enabled);
             }
@@ -137,11 +141,12 @@ fn element_action(ui: Elements&, tree: Tree&, id: i64) -> i64 {
     if e.id != id { return 0; }
     e.action
 }
-fn element_fill(e: Element, state: State) -> QuadBackground {
+fn element_fill(e: Element, state: State, within: bool = false) -> QuadBackground {
     if e.disabled || e.busy {
         if e.has_disabled { return solid_background(e.disabled_fill); }
     } else if e.has_pressed && state.capture == e.id && state.hover == e.id { return solid_background(e.pressed_fill); }
     else if e.has_hover && state.hover == e.id { return solid_background(e.hover_fill); }
+    else if e.has_within && within { return solid_background(e.within_fill); }
     e.background
 }
 fn matches_tree(ui: Elements&, tree: Tree&) -> bool {
@@ -190,7 +195,10 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
         if visible.w <= 0 || visible.h <= 0 { continue; }
         let record = ui.records[i];
         let e = record.element;
-        let fill = e.element_fill(state);
+        var visual = state;
+        if e.has_hover && state.hover != 0 && tree.contains_target(e.id, state.hover) { visual.hover = e.id; }
+        let within = e.has_within && state.focus != 0 && tree.contains_target(e.id, state.focus);
+        let fill = e.element_fill(visual, within);
         if !fill.is_transparent() || !e.border.is_transparent() {
             let q = PaintQuad { box, e.corners, fill, e.widths, e.border, e.stroke };
             if !scene.paint_quad(n.mask, q, e.id, scale) { return false; }
