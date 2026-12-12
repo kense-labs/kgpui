@@ -1,10 +1,10 @@
 K ?= k
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = assets clip document editor events executor grid inspect interaction kgpui list path position query recycle semantics shutdown svg text touch unicode visual
+TESTS = assets clip document editor events executor grid inspect interaction kgpui list path position query recycle routing semantics shutdown svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
-.PHONY: test check desktop formal bench
+.PHONY: test check boundaries desktop formal bench
 test: check
 	@mkdir -p target
 	@set -e; for test in $(TESTS); do echo "$$test"; $(K) --debug tests/$$test.k; done
@@ -21,9 +21,25 @@ test: check
 	$(K) --debug tests/png.k < target/png.txt > target/actual.txt
 	cmp target/expected.txt target/actual.txt
 
-check:
+check: boundaries
 	$(K) format --check .
-	@! grep -En '^extern |^import .* from ' *.k
+
+boundaries:
+	$(K) --debug verification/layers.k -- *.k $$(find domain application presentation infrastructure -name '*.k' -type f)
+	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	  mkdir "$$work/kgpui"; \
+	  cp -R domain application presentation domain.k application.k presentation.k tests "$$work/kgpui"; \
+	  cd "$$work/kgpui"; \
+	  probe() { entry=$$1; shift; printf 'namespace kgpui;\nimport %s;\n' "$$entry" >kgpui.k; \
+	    for test in "$$@"; do $(K) check "tests/$$test.k"; done; }; \
+	  probe domain.state events; \
+	  probe domain.editing unicode editor reorder; \
+	  probe domain.graphics document svg; \
+	  probe domain.layout line grid list query; \
+	  probe domain.interaction position touch; \
+	  probe domain recycle; \
+	  probe application executor shutdown semantics interaction routing; \
+	  probe presentation assets text visual bidi inspect path
 
 desktop:
 	$(K) --debug tests/refresh.k
