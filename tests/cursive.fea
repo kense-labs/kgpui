@@ -1,0 +1,69 @@
+# Original geometric glyphs cloned from hebrew.ttf. arch = beh, ring =
+# lam, pair = alef, dot = kasra, acute = fatha. The positional variants
+# use distinct glyph IDs to expose wrong substitutions and ordering.
+languagesystem arab dflt;
+markClass acute <anchor 0 0> @Vowels;
+markClass dot <anchor 0 0> @Vowels;
+feature rlig {
+    lookupflag IgnoreMarks;
+    sub lam.init alef.fina by la;
+    sub lam.medi alef.fina by la.fina;
+} rlig;
+feature fina {
+    sub arch by beh.fina;
+    sub ring by lam.fina;
+    sub pair by alef.fina;
+} fina;
+feature init {
+    sub arch by beh.init;
+    sub ring by lam.init;
+} init;
+feature medi {
+    sub arch by beh.medi;
+    sub ring by lam.medi;
+} medi;
+feature rclt {
+    lookupflag IgnoreMarks;
+    sub beh.init' lam.medi by beh.alt;
+} rclt;
+feature liga {
+    sub beh.alt by beh.init dot;
+} liga;
+feature curs {
+ lookupflag RightToLeft IgnoreMarks;
+ pos cursive beh.init <anchor NULL> <anchor 100 200>;
+ pos cursive beh.medi <anchor 800 50> <anchor -50 150>;
+ pos cursive beh.fina <anchor 950 80> <anchor NULL>;
+} curs;
+feature mark {
+    pos base beh.init <anchor 200 600> mark @Vowels;
+    pos ligature la <anchor 700 900> mark @Vowels ligComponent <anchor 300 400> mark @Vowels;
+    pos ligature la.fina <anchor 600 800> mark @Vowels ligComponent <anchor 100 200> mark @Vowels;
+} mark;
+lookup LamConnect useExtension {
+    lookupflag IgnoreMarks;
+    pos cursive lam.init <anchor NULL> <anchor 100 200>;
+    pos cursive lam.medi <anchor 800 50> <anchor -50 150>;
+    pos cursive lam.fina <anchor 950 80> <anchor NULL>;
+} LamConnect;
+feature curs { lookup LamConnect; } curs;
+feature curs {
+    script latn;
+    language dflt;
+    pos cursive arch <anchor NULL> <anchor 850 150>;
+    pos cursive pair <anchor 100 30> <anchor 900 200>;
+    pos cursive ring <anchor 50 60> <anchor NULL>;
+} curs;
+lookup ExtraSpace {
+    pos pair <0 0 61 0>;
+} ExtraSpace;
+feature kern {
+    script latn;
+    language dflt;
+    pos ring pair' lookup ExtraSpace arch;
+} kern;
+markClass shadda <anchor 0 0> @Top;
+feature mkmk {
+    lookupflag MarkAttachmentType [shadda acute];
+    pos mark shadda <anchor 10 180> mark @Vowels;
+} mkmk;

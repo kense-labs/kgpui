@@ -43,6 +43,20 @@ fn main() {
     assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == 6);
     let rendered = gfx::read_pixels(gfx::screen());
     assert(rendered[..20000] == rendered[20000..]);
+    let connected, loaded = kgpui::truetype(embed_file("cursive.ttf"));
+    assert(loaded && host.begin_frame(tree, []));
+    let chain = [connected];
+    let connected_fonts = desktop::Fonts { faces: chain, revision: 3, .. };
+    scene.reset();
+    scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+    scene.label(first, first, kgpui::gray(255), "ببب", 40, true, false, true);
+    scene.label(second, second, kgpui::gray(255), "OAB", 40, true);
+    assert(host.finish_frame(scene, images, 0, connected_fonts));
+    let joined = gfx::read_pixels(gfx::screen());
+    assert(images.glyphs.fallbacks == 0 && joined[..20000] != joined[20000..]);
+    var covered = 0;
+    for i in 5000 { if joined[4 * i] != 0 { covered++; } }
+    assert(covered > 50);
     scene.reset();
     scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
     scene.label(first, first, kgpui::gray(255), "OA", 40, true);

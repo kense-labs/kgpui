@@ -85,7 +85,7 @@ fn ot_plan(s: const u8[:], substitutions: bool, active: i64[:], script_tag: cons
         if i != 0 && mask == ALL_FORMS {
             if substitutions {
                 if tag != "liga" && tag != "clig" && tag != "rlig" && tag != "calt" && tag != "ccmp" && !(script_tag == "arab" && (tag == "rclt" || tag == "locl")) { continue; }
-            } else if tag != "kern" && tag != "mark" && tag != "mkmk" { continue; }
+            } else if tag != "kern" && tag != "mark" && tag != "mkmk" && tag != "curs" { continue; }
         }
         let feature = ot_child(features, p + 4);
         if feature.len < 4 || 4 + 2 * tt16(feature, 2) > feature.len { return false; }
@@ -389,7 +389,6 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool, script_tag:
         return true;
     }
     let list = ot_child(table, 8);
-    let classes = ot_child(face.definitions, 4);
     var active = [0; 1024];
     if !ot_plan(table, substitutions, active, script_tag, stage) || list.len < 2 { return false; }
     if substitutions && script_tag == "arab" && stage == 1 {
@@ -401,14 +400,18 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool, script_tag:
         if active[i] == 0 { continue; }
         let lookup = ot_item(list, i);
         if lookup.len < 6 || 6 + 2 * tt16(lookup, 4) > lookup.len { return false; }
-        let flags = tt16(lookup, 2);
         var kind = tt16(lookup, 0);
         if !substitutions && kind == 9 {
             let wrapper = ot_child(lookup, 6);
             if wrapper.len >= 8 { kind = tt16(wrapper, 2); }
         }
+        let rtl = script_tag == "arab" || script_tag == "hebr";
+        if !substitutions && kind == 3 {
+            if !position_cursive(face.definitions, lookup, run.glyphs, rtl, budget) { return false; }
+            continue;
+        }
         if !substitutions && (kind == 4 || kind == 5 || kind == 6) {
-            if !position_marks(face.definitions, lookup, run.glyphs, budget) { return false; }
+            if !position_marks(face.definitions, lookup, run.glyphs, rtl, budget) { return false; }
             continue;
         }
         var at = 0;
@@ -421,24 +424,7 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool, script_tag:
                 at += max(1, step);
                 continue;
             }
-            if flags != 0 && flags != 8 { break; }
-            if flags == 8 && ot_index(classes, run.glyphs[at].id, true) == 3 { at++; continue; }
-            var next = at + 1;
-            while flags == 8 && next < run.glyphs.len && ot_index(classes, run.glyphs[next].id, true) == 3 { next++; }
-            if next == run.glyphs.len { break; }
-            var step = 0;
-            for j in tt16(lookup, 4) {
-                budget--;
-                if budget < 0 { return false; }
-                var s = ot_child(lookup, 6 + j * 2);
-                if tt16(lookup, 0) == 9 && s.len >= 8 && tt16(s, 0) == 1 && tt16(s, 2) == 2 {
-                    let offset = tt32(s, 4);
-                    if offset < 8 || offset >= s.len { continue; }
-                    s = s[offset..];
-                } else if tt16(lookup, 0) != 2 { continue; }
-                step = ot_pair(s, run.glyphs, at, next);
-                if step > 0 { break; }
-            }
+            let step = ot_adjust(face.definitions, list, lookup, run, at, budget, 0);
             at += max(1, step);
         }
     }
@@ -472,6 +458,7 @@ fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_ta
         run.glyphs.push(PositionedGlyph { id: id, start: at, end: at + n, form: form, .. });
         at += n;
     }
+    if arabic { reorder_shadda(run.glyphs, text); }
     // Composition precedes positional forms, required ligatures and contextual alternates.
     let stages = if arabic { 4 } else { 1 };
     for stage in stages { if !face.ot_apply(run, true, script_tag, stage) { return false; } }

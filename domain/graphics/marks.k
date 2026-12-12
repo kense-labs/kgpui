@@ -43,9 +43,9 @@ fn attach_mark(s: const u8[:], parent: PositionedGlyph, mark: PositionedGlyph&, 
     mark.attached = true;
     true
 }
-fn position_marks(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyph[:], budget: i64&) -> bool {
+fn position_marks(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyph[:], rtl: bool, budget: i64&) -> bool {
     let flags = tt16(lookup, 2);
-    if flags != 0 && flags != 16 { return true; }
+    if flags != 0 && flags != 16 && (flags & 255) != 0 { return true; }
     let n = tt16(lookup, 4);
     var filter = gdef[..0];
     if flags == 16 {
@@ -64,7 +64,7 @@ fn position_marks(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyp
         if budget < 0 { return false; }
         let id = glyphs[at].id;
         let mark = ot_index(classes, id, true) == 3;
-        if mark && (flags == 0 || ot_index(filter, id) >= 0) {
+        if mark && (flags == 0 || (flags == 16 && ot_index(filter, id) >= 0) || (flags >= 256 && !lookup_ignores(gdef, lookup, id))) {
             for j in n {
                 budget--;
                 if budget < 0 { return false; }
@@ -84,7 +84,8 @@ fn position_marks(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyp
                 if attach_mark(s, anchor, glyphs[at], distance, kind == 5) { break; }
             }
             previous = at;
-            previous_x = pen;
+            // An unanchored RTL mark shares its base origin in visual order.
+            previous_x = if rtl && !glyphs[at].attached && glyphs[at].advance == 0 { base_x } else { pen };
         } else if !mark {
             base = at;
             base_x = pen;
