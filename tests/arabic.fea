@@ -1,0 +1,36 @@
+# Original geometric glyphs cloned from hebrew.ttf. arch = beh, ring =
+# lam, pair = alef, dot = kasra, acute = fatha. The positional variants
+# use distinct glyph IDs to expose wrong substitutions and ordering.
+languagesystem arab dflt;
+markClass acute <anchor 0 0> @Vowels;
+markClass dot <anchor 0 0> @Vowels;
+feature rlig {
+    lookupflag IgnoreMarks;
+    sub lam.init alef.fina by la;
+    sub lam.medi alef.fina by la.fina;
+} rlig;
+feature fina {
+    sub arch by beh.fina;
+    sub ring by lam.fina;
+    sub pair by alef.fina;
+} fina;
+feature init {
+    sub arch by beh.init;
+    sub ring by lam.init;
+} init;
+feature medi {
+    sub arch by beh.medi;
+    sub ring by lam.medi;
+} medi;
+feature rclt {
+    lookupflag IgnoreMarks;
+    sub beh.init' lam.medi by beh.alt;
+} rclt;
+feature liga {
+    sub beh.alt by beh.init dot;
+} liga;
+feature mark {
+    pos base beh.init <anchor 200 600> mark @Vowels;
+    pos ligature la <anchor 700 900> mark @Vowels ligComponent <anchor 300 400> mark @Vowels;
+    pos ligature la.fina <anchor 600 800> mark @Vowels ligComponent <anchor 100 200> mark @Vowels;
+} mark;

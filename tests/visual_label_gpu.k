@@ -31,6 +31,18 @@ fn main() {
         for i in 5000 { if pixels[4 * i] != 0 { ink++; } }
         assert(ink > 50);
     }
+    let arabic, ready = kgpui::truetype(embed_file("arabic.ttf"));
+    assert(ready && host.begin_frame(tree, []));
+    let group = [arabic];
+    let arabic_fonts = desktop::Fonts { faces: group, revision: 2, .. };
+    scene.reset();
+    scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+    scene.label(first, first, kgpui::gray(255), "ببب", 40, true, false, true);
+    scene.label(second, second, kgpui::gray(255), "OAB", 40, true);
+    assert(host.finish_frame(scene, images, 0, arabic_fonts));
+    assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == 6);
+    let rendered = gfx::read_pixels(gfx::screen());
+    assert(rendered[..20000] == rendered[20000..]);
     scene.reset();
     scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
     scene.label(first, first, kgpui::gray(255), "OA", 40, true);
