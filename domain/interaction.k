@@ -8,3 +8,4 @@ import domain.interaction.dispatch;
 import domain.interaction.menu;
 import domain.interaction.file_drop;
 import domain.interaction.animation;
+import domain.interaction.keymap;

@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -58,9 +58,9 @@ boundaries:
 	  probe domain.graphics pnm tiff tiff_cases bitmap bitmap_cases webp webp_cases orientation gif gif_cases jpeg jpeg_cases apng cff atlas document shaping svg; \
 	  probe domain.typography devanagari equivalence fallback visual_label arabic cursive collection variation gvar mapped; \
 	  probe domain.layout line grid list query; \
-	  probe domain.interaction animation spring position touch; \
+	  probe domain.interaction keymap animation spring position touch; \
 	  probe domain recycle; \
-	  probe application animation_player spring_player clipboard_image image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
+	  probe application key_router animation_player spring_player clipboard_image image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
 	  probe presentation render_image quad box_shadow stamp assets font label text visual bidi inspect path
 
 macos:
@@ -110,6 +110,7 @@ desktop:
 	target/windows
 	$(K) build --debug examples/windows.k -o target/windows-example
 	target/windows-example --smoke
+	$(K) --debug tests/keymap_gpu.k
 	$(K) --debug tests/input_events.k
 	$(K) --debug tests/cursor_gpu.k
 	$(K) --debug tests/tiff_gpu.k

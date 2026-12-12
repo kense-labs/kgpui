@@ -29,6 +29,11 @@ fn apply_mark(editor: kgpui::Editor&, mark: Mark, bytes: const u8[:]) -> bool {
 }
 struct EditRoute { target: i64, blur: i64, keyboard_action: bool }
 fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:] = []) -> bool {
+    route_filtered(tree, state, pointer, actions, bindings, events, focused, routes, commands) { i, focus, output => false }
+}
+// Deliver shortcuts before default traversal and activation. The last
+// callback also runs on empty batches, so a timer wake can expire a prefix.
+fn route_filtered<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:]) -> bool {
     routes.clear();
     routes.resize(events.len, EditRoute { .. });
     var batch = kgpui::begin_input(state, kgpui::Point { pointer.x, pointer.y }, actions);
@@ -49,10 +54,16 @@ fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&,
                 if commands[next].id > 0 { actions.push(commands[next].id); }
                 next++;
             }
+            let handled = F(i, state.focus, &actions);
             if i == events.len { break; }
             let e = events[i];
             let focus = state.focus;
             let before = actions.len;
+            if handled && e.kind == gfx::EVENT_KEY {
+                routes[i].keyboard_action = true;
+                batch.changed = true;
+                continue;
+            }
             if e.kind == gfx::EVENT_FOCUS_LOST {
                 batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions);
             } else if e.kind == gfx::EVENT_MOUSE_BUTTON || e.kind == gfx::EVENT_MOUSE_MOTION {
@@ -384,7 +395,7 @@ fn begin_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:
     if !host.opened || host.active || tree.nodes.len == 0 || !gfx::frame() { return false; }
     host.route_frame(tree, bindings, gfx::events())
 }
-fn route_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:], events: const gfx::Event[:]) -> bool {
+fn prepare_input(host: Host&, tree: kgpui::Tree&) -> bool {
     ui::input_from_gfx(host.ctx);
     let dim = gfx::screen_size();
     if dim.x != host.viewport.w || dim.y != host.viewport.h {
@@ -392,8 +403,21 @@ fn route_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:
         host.dirty = true;
     }
     if host.dirty && !host.visibility.suspended() { tree.layout(host.viewport); }
-    let focused = gfx::focused() && !host.visibility.suspended();
+    gfx::focused() && !host.visibility.suspended()
+}
+fn route_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:], events: const gfx::Event[:]) -> bool {
+    let focused = host.prepare_input(tree);
     let changed = route_with_edits(tree, host.state, host.pointer, host.actions, bindings, events, focused, host.routes);
+    host.finish_input(tree, events, focused, changed)
+}
+fn begin_keymap_frame<G>(host: Host&, tree: kgpui::Tree&, app: kgpui::App<G>&, owner: kgpui::Entity<kgpui::Window>, router: kgpui::KeyRouter&, map: kgpui::Keymap&, contexts: kgpui::KeyContexts&, replay: kgpui::Key[>..<]&, now_ms: i64, wake_action: i64, bindings: const kgpui::Binding[:] = []) -> bool {
+    if !host.opened || host.active || tree.nodes.len == 0 || now_ms < 0 || wake_action <= 0 || !kgpui::valid(app.entries, owner) || !gfx::frame() { return false; }
+    let events = gfx::events();
+    let focused = host.prepare_input(tree);
+    let changed = keymap_events(app, owner, router, map, contexts, tree, host.state, host.pointer, host.actions, events, focused, host.routes, replay, now_ms, wake_action, bindings);
+    host.finish_input(tree, events, focused, changed)
+}
+fn finish_input(host: Host&, tree: kgpui::Tree&, events: const gfx::Event[:], focused: bool, changed: bool) -> bool {
     let shape = host.cursor.cursor_frame(tree, host.pointer, events, host.routes, focused);
     let applied = host.update_cursor(shape);
     host.dirty = changed || host.dirty;
@@ -497,3 +521,36 @@ fn hide_cursor_until_mouse_moves(host: Host&) -> bool {
     host.update_cursor(max(0, host.cursor.applied))
 }
 fn is_cursor_visible(host: Host&) -> bool { host.opened && gfx::cursor_visible() }
+
+fn keymap_events<G>(app: kgpui::App<G>&, owner: kgpui::Entity<kgpui::Window>, router: kgpui::KeyRouter&, map: kgpui::Keymap&, contexts: kgpui::KeyContexts&,
+    tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&,
+    replay: kgpui::Key[>..<]&, now_ms: i64, wake_action: i64, bindings: const kgpui::Binding[:] = [], commands: const CommandAt[:] = []) -> bool {
+    replay.clear();
+    if !focused { app.reset_keys(router); }
+    var delivered: kgpui::KeyDelivery[>..<] = [];
+    let changed = route_filtered(tree, state, pointer, actions, bindings, events, focused, routes, commands) { i, focus, output =>
+        var consumed = false;
+        delivered.clear();
+        if i == events.len {
+            let expired = app.expire_keys(router, owner, focus, map, contexts, now_ms, delivered);
+        } else {
+            let event = events[i];
+            if event.kind == gfx::EVENT_FOCUS_LOST { app.reset_keys(router); }
+            else if event.kind == gfx::EVENT_KEY && event.down {
+                let key = kgpui::Key { event.scancode, event.mods };
+                consumed = app.route_key(router, owner, focus, map, contexts, key, now_ms, wake_action, delivered);
+                if consumed && router.prefix.len == 0 && delivered.len > 0 && delivered[delivered.len - 1].action == 0 {
+                    let fallback = delivered.pop();
+                    consumed = false;
+                }
+            } else {
+                let valid = app.check_keys(router, owner, focus, map, contexts);
+            }
+        }
+        for result in delivered {
+            if result.action == 0 { replay.push(result.key); } else { output.push(result.action); }
+        }
+        consumed
+    };
+    changed || replay.len > 0
+}

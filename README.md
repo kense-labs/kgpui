@@ -206,6 +206,16 @@ Set `host.cursor.policy.mode` or `surface.cursor.policy.mode` to `kgpui::CursorH
 
 Use `kgpui::css_cursor(style)` for CSS names. The graphics toolkit approximates grab, link, copy and context menus with a pointer, grabbing with move, vertical text with text, and column or row resize with axis resize.
 
+## Contextual keyboard shortcuts
+
+Build a [Keymap](domain/interaction/keymap.k) with `map.bind_keys(keys, action, context)`. Each key contains a physical code and its modifiers. Push contexts from the outermost scope to the focused element with `stack.push_context("Workspace")` and `stack.push_context("Editor mode=full")`. A key's first definition in a layer wins. An example predicate is `Workspace > Editor && mode == full && !Popup`. Predicates support parentheses, equality, inequality, conjunction, disjunction and descendants. Negation tests the whole current context stack. A descendant's right operand sees the suffix below its first matching ancestor.
+
+Call `map.matches_for(stack, input, matches)` for ordered exact matches and prefix status. Deeper contexts win, then later declarations. An empty predicate matches at the deepest level. Use `BindingMode.Disable` to block lower-ranked commands of equal or weaker source precedence, or `BindingMode.Unbind` to suppress one action. Lower source numbers are stronger. Use `map.possible_next(stack, prefix, offers)` to list enabled continuations. Limits are 64 strokes per binding, 4 KiB and 128 syntax nodes per predicate, 48 nested parser calls and a 131,072-visit evaluation budget. Invalid registrations leave the keymap unchanged.
+
+Use one [KeyRouter](application/key_router.k) per window with a persistent map and stack. A pending chord owns a single timer with a default timeout of one second. Call `app.pause_keys` and `app.resume_keys` to preserve the remaining timeout. On a mismatch, the router resolves the longest complete prefix and retries the new key. `app.route_key` and `app.expire_keys` append ordered deliveries. An action of zero passes the physical stroke to the caller. Changing focus, owner, map version or stack version discards a pending chord. Call `app.reset_keys` on blur or before replacing the map or stack object.
+
+For a desktop host use [begin_keymap_frame](tests/keymap_gpu.k) and pump frames on timer wakes as well as input. Commands arrive in `host.actions`. Unhandled current strokes follow the ordinary binding and focus path. The replay buffer holds delayed unbound strokes for the current batch. Text and IME events remain separate. For interleaved raw strokes and actions use the ordered application API.
+
 ## Clipboard and focused fields
 
 The desktop editor and native surfaces use the owning graphics context for Ctrl/Cmd+C, X and V. A cut deletes the selection only after a successful write. A paste creates one undo step. The text channel accepts UTF-8 up to 16 MiB without embedded NULs. Empty or failed reads leave the editor and destination buffer unchanged. The gfx backend exposes plain text only.
