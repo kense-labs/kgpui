@@ -15,15 +15,24 @@ fn anchor_point(s: const u8[:]) -> i64, i64, bool {
     return tt_signed(tt16(s, 2), 65536), tt_signed(tt16(s, 4), 65536), true;
 }
 // MarkBasePos and MarkMarkPos share the same coverage and anchor matrix.
-fn attach_mark(s: const u8[:], parent: PositionedGlyph, mark: PositionedGlyph&, distance: i64) -> bool {
+fn attach_mark(s: const u8[:], parent: PositionedGlyph, mark: PositionedGlyph&, distance: i64, ligature: bool = false) -> bool {
     if s.len < 12 || tt16(s, 0) != 1 { return false; }
     let index = ot_index(ot_child(s, 2), mark.id);
-    let row = ot_index(ot_child(s, 4), parent.id);
+    var row = ot_index(ot_child(s, 4), parent.id);
     if index < 0 || row < 0 { return false; }
     let columns = tt16(s, 6);
     let marks = ot_child(s, 8);
-    let anchors = ot_child(s, 10);
+    var anchors = ot_child(s, 10);
     if marks.len < 6 + 4 * index || index >= tt16(marks, 0) || anchors.len < 2 || row >= tt16(anchors, 0) { return false; }
+    if ligature {
+        // MarkLigPos inserts a per-ligature table. A mark skipped by
+        // GSUB belongs to its original component, a trailing mark to the last.
+        anchors = ot_item(anchors, row);
+        if anchors.len < 2 { return false; }
+        let count = tt16(anchors, 0);
+        if count == 0 || mark.component > count { return false; }
+        row = if mark.component > 0 { mark.component - 1 } else { count - 1 };
+    }
     let column = tt16(marks, 2 + 4 * index);
     if column >= columns { return false; }
     let mx, my, valid = anchor_point(ot_child(marks, 4 + 4 * index));
@@ -67,12 +76,12 @@ fn position_marks(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyp
                     kind = tt16(s, 2);
                     s = s[offset..];
                 }
-                if kind != 4 && kind != 6 { continue; }
-                let parent = if kind == 4 { base } else { previous };
-                let distance = pen - (if kind == 4 { base_x } else { previous_x });
+                if kind != 4 && kind != 5 && kind != 6 { continue; }
+                let parent = if kind != 6 { base } else { previous };
+                let distance = pen - (if kind != 6 { base_x } else { previous_x });
                 if parent < 0 { continue; }
                 let anchor = glyphs[parent];
-                if attach_mark(s, anchor, glyphs[at], distance) { break; }
+                if attach_mark(s, anchor, glyphs[at], distance, kind == 5) { break; }
             }
             previous = at;
             previous_x = pen;

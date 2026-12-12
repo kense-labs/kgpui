@@ -27,15 +27,17 @@ fn visual_stop(layout: LabelLayout&, offset: i64, x: f32) {
 // Each group owns whole graphemes. Marks keep their base-relative offsets
 // when the surrounding groups move into visual order.
 struct LabelGroup { first: i64, end: i64, from: i64, to: i64, pen: f32, width: f32 }
-fn visual_span(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, text: const u8[:], edges: const i64[:], odd: bool) -> bool {
+fn visual_span(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, text: const u8[:], edges: const i64[:], odd: bool, forms: const i64[:]) -> bool {
     var shown:  u8[>..<]  = [];
     var mirror: u8[>..<]  = [];
     var source: i64[>..<] = [];
     source.push(edges[0]);
     var hebrew = false;
+    var arabic = false;
     for i in 0..edges.len - 1 {
         let cluster = text[edges[i]..edges[i + 1]];
         let cp, n = utf8_decode(cluster, 0);
+        if arabic_letter(cp) && bidi_type(cp) == BC_AL { arabic = true; }
         if cp >= 0x590 && cp <= 0x5ff { hebrew = true; }
         if odd && mirrored_cluster(cluster, mirror) && covering_face([face], mirror) == 0 {
             shown.append(mirror);
@@ -49,7 +51,12 @@ fn visual_span(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, 
         }
     }
     var run = LabelLayout { .. };
-    if !run.append_label_run(face, index, size, shown, 0, if hebrew { "hebr" } else { "latn" }, odd) { return false; }
+    var masks: i64[>..<] = [];
+    if arabic {
+        for i in shown.len { masks.push(forms[source[i]]); }
+    }
+    let script = if arabic { "arab" } else if hebrew { "hebr" } else { "latn" };
+    if !run.append_label_run(face, index, size, shown, 0, script, odd, masks) { return false; }
     layout.ascent = max(layout.ascent, run.ascent);
     layout.descent = min(layout.descent, run.descent);
     var groups: LabelGroup[>..<] = [];
@@ -110,9 +117,12 @@ fn compose_visual(layout: LabelLayout&, faces: const TrueTypeFace[:], text: cons
     var units:    BidiUnit[>..<] = [];
     var levels:   i64[>..<]      = [];
     var selected: i64[>..<]      = [];
+    var scripts:  i64[>..<]      = [];
+    var forms:    i64[>..<]      = [];
     for i in 0..edges.len - 1 {
         levels.push(-1);
         selected.push(-1);
+        scripts.push(0);
         var at = edges[i];
         while at < edges[i + 1] {
             let cp, n = utf8_decode(text, at);
@@ -123,6 +133,7 @@ fn compose_visual(layout: LabelLayout&, faces: const TrueTypeFace[:], text: cons
     let resolved = bidi_levels(units, base);
     reset_line(units, resolved);
     var mirror: u8[>..<] = [];
+    var features = [0; 64];
     for unit in units {
         let i = unit.cluster;
         if unit.level < 0 || levels[i] >= 0 { continue; }
@@ -130,11 +141,24 @@ fn compose_visual(layout: LabelLayout&, faces: const TrueTypeFace[:], text: cons
         let cluster = text[edges[i]..edges[i + 1]];
         let cp, n = utf8_decode(cluster, 0);
         if unit.raw >= BC_LRI || cp == 0x200e || cp == 0x200f || cp == 0x61c { continue; }
-        // Leave joining scripts to a host until contextual forms can be
-        // selected. Drawing disconnected Arabic letters would lose shaping.
-        if unit.raw == BC_AL { return false; }
+        if unit.raw == BC_AL {
+            if !arabic_letter(cp) { return false; }
+            if forms.len == 0 && !arabic_forms(text[..layout.visible], forms) { return false; }
+            scripts[i] = 2;
+        } else if cp >= 0x590 && cp <= 0x5ff { scripts[i] = 1; }
         if unit.level % 2 == 1 && mirrored_cluster(cluster, mirror) { selected[i] = covering_face(faces, mirror); }
-        if selected[i] < 0 { selected[i] = covering_face(faces, cluster); }
+        if scripts[i] == 2 {
+            let mask = forms[edges[i]];
+            for j in faces.len {
+                if covering_face(faces[j..j + 1], cluster, true) < 0 { continue; }
+                if mask > FORM_ISOL {
+                    if features[j] == 0 { features[j] = faces[j].supported_forms(); }
+                    if (features[j] & mask) == 0 { continue; }
+                }
+                selected[i] = j;
+                break;
+            }
+        } else if selected[i] < 0 { selected[i] = covering_face(faces, cluster); }
         if selected[i] < 0 { return false; }
     }
     var order: i64[>..<] = [];
@@ -148,11 +172,15 @@ fn compose_visual(layout: LabelLayout&, faces: const TrueTypeFace[:], text: cons
         if index < 0 { continue; }
         let step = if odd { -1 } else { 1 };
         var last = i;
+        var script = scripts[i];
         while at < order.len && order[at] == last + step && levels[order[at]] == levels[i] && selected[order[at]] == index {
+            let next = scripts[order[at]];
+            if script != 0 && next != 0 && script != next { break; }
+            if next != 0 { script = next; }
             last = order[at];
             at++;
         }
-        if !layout.visual_span(faces[index], index, size, text, edges[min(i, last)..max(i, last) + 2], odd) { return false; }
+        if !layout.visual_span(faces[index], index, size, text, edges[min(i, last)..max(i, last) + 2], odd, forms) { return false; }
     }
     if layout.stops.len == 0 { layout.visual_stop(0, layout.width); }
     if layout.truncated && base == 0 && !layout.visual_ellipsis(faces, size, text.len) { return false; }

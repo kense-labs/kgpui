@@ -13,21 +13,21 @@ root struct LabelLayout {
     width:  f32, ascent: f32, descent: f32, visible: i64, truncated: bool,
 }
 
-fn covering_face(faces: const TrueTypeFace[:], cluster: const u8[:]) -> i64 {
+fn covering_face(faces: const TrueTypeFace[:], cluster: const u8[:], joining: bool = false) -> i64 {
     for i in faces.len {
         var at = 0;
         while at < cluster.len {
             let cp, n = utf8_decode(cluster, at);
-            if faces[i].glyph_id(cp) == 0 { break; }
+            if !(joining && (cp == 0x200c || cp == 0x200d)) && faces[i].glyph_id(cp) == 0 { break; }
             at += n;
         }
         if at == cluster.len { return i; }
     }
     -1
 }
-fn append_label_run(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, text: const u8[:], base: i64, script_tag: const u8[:] = "latn", odd: bool = false) -> bool {
+fn append_label_run(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, text: const u8[:], base: i64, script_tag: const u8[:] = "latn", odd: bool = false, forms: const i64[:] = []) -> bool {
     var run = GlyphRun { .. };
-    if !face.shape_script(text, run, script_tag) { return false; }
+    if !face.shape_script(text, run, script_tag, forms) { return false; }
     let unit = size / face.units;
     layout.ascent = max(layout.ascent, face.ascent * unit);
     layout.descent = min(layout.descent, face.descent * unit);

@@ -13,3 +13,5 @@ import domain.graphics.truetype;
 import domain.graphics.opentype;
 import domain.graphics.marks;
 import domain.graphics.atlas;
+import domain.graphics.joining_data;
+import domain.graphics.arabic;
