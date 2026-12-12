@@ -24,6 +24,8 @@ test: check
 	gzip -dc tests/png_expected.gz > target/expected.txt
 	$(K) --debug tests/png.k < target/png.txt > target/actual.txt
 	cmp target/expected.txt target/actual.txt
+	gzip -dc tests/orientation.gz > target/orientation.txt
+	$(K) --debug tests/orientation.k < target/orientation.txt
 	gzip -dc tests/gif_cases.gz > target/gif.txt
 	$(K) --debug tests/gif_cases.k < target/gif.txt
 	gzip -dc tests/jpeg_cases.gz > target/jpeg.txt
@@ -45,7 +47,7 @@ boundaries:
 	  probe domain.state events; \
 	  probe domain.shared normalize normalization; \
 	  probe domain.editing unicode editor ime reorder; \
-	  probe domain.graphics gif gif_cases jpeg jpeg_cases apng cff atlas document shaping svg; \
+	  probe domain.graphics orientation gif gif_cases jpeg jpeg_cases apng cff atlas document shaping svg; \
 	  probe domain.typography devanagari equivalence fallback visual_label arabic cursive collection variation gvar mapped; \
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \

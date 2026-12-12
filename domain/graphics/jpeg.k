@@ -109,7 +109,7 @@ fn jpeg_codes(f: JpegFrame&, s: const u8[:]) -> bool {
     at != 0
 }
 
-fn decode_jpeg(out: u8[>..<]&, data: const u8[:]) -> i64, i64, bool {
+fn read_jpeg(out: u8[>..<]&, data: const u8[:], orientation: i64&) -> i64, i64, bool {
     if data.len < 4 || data.len > 67108864 || data[0] != 255 || data[1] != 216 { return 0, 0, false; }
     var f = JpegFrame { .. };
     var coeff: i32[>..<] = [];
@@ -147,13 +147,21 @@ fn decode_jpeg(out: u8[>..<]&, data: const u8[:]) -> i64, i64, bool {
             if !f.jpeg_scan(s, data, at, coeff, budget) { break; }
         } else if tag >= 224 && tag <= 239 {
             if tag == 224 && s.len >= 5 && s[..4] == "JFIF" && s[4] == 0 { f.jfif = true; }
+            if tag == 225 && s.len >= 6 && s[..4] == "Exif" && s[4] == 0 && s[5] == 0 {
+                orientation = exif_orientation(s[6..]);
+            }
             if tag == 238 && s.len >= 12 && s[..5] == "Adobe" { f.adobe = s[11]; }
         } else if tag != 254 { break; }
     }
     return 0, 0, false;
 }
+fn decode_jpeg(out: u8[>..<]&, data: const u8[:]) -> i64, i64, bool {
+    var orientation = 1;
+    read_jpeg(out, data, orientation)
+}
 fn decode_render_jpeg(image: RenderImage&, data: const u8[:]) -> bool {
     var pixels: u8[>..<] = [];
-    let w, h, ok = decode_jpeg(pixels, data);
-    ok && image.set_rgba(w, h, pixels)
+    var orientation = 1;
+    let w, h, ok = read_jpeg(pixels, data, orientation);
+    ok && image.set_oriented(w, h, pixels, orientation)
 }
