@@ -55,3 +55,15 @@ fn end_input(batch: InputBatch, tree: Tree&, state: State&, actions: const i64[:
     batch.changed || actions.len > 0 || before.focus != state.focus || before.hover != state.hover ||
         before.capture != state.capture || before.keyboard != state.keyboard
 }
+
+enum CursorHideMode { Never, OnTyping, OnTypingAndAction }
+enum CursorSignal { Motion, Blur, Typing, KeyboardAction }
+struct CursorPolicy { mode: CursorHideMode = CursorHideMode.Never, hidden: bool }
+fn observe_cursor(policy: CursorPolicy&, signal: CursorSignal) {
+    match signal {
+        Motion => { policy.hidden = false; },
+        Blur => { policy.hidden = false; },
+        Typing => { match policy.mode { Never => {}, _ => { policy.hidden = true; } } },
+        KeyboardAction => { match policy.mode { OnTypingAndAction => { policy.hidden = true; }, _ => {} } },
+    }
+}

@@ -20,10 +20,13 @@ fn main() {
     let root = one.add(-1, 1, kgpui::Style { .. });
     let child = one.add(root, 10, kgpui::Style { basis: 80, .. });
     one.interact(child, true, true);
+    one.nodes[child].cursor_style = kgpui::CursorStyle.PointingHand;
     var two = kgpui::Tree { .. };
     let second = two.add(-1, 2, kgpui::Style { .. });
     let button = two.add(second, 20, kgpui::Style { basis: 80, .. });
     two.interact(button, true, true);
+    two.nodes[button].cursor_style = kgpui::CursorStyle.IBeam;
+    b.cursor.policy.mode = kgpui::CursorHideMode.OnTypingAndAction;
     let field = two.add(second, 22, kgpui::Style { basis: 40, .. });
     two.interact(field, true, true);
     var scene = kgpui::Scene { .. };
@@ -38,6 +41,9 @@ fn main() {
     assert(b.inject_key("R"));
     assert(a.begin_frame(app, one, bindings));
     assert(b.begin_frame(app, two, bindings));
+    assert(a.cursor.applied == gfx::CURSOR_POINTER && b.cursor.applied == gfx::CURSOR_TEXT);
+    assert(a.is_cursor_visible() && !b.is_cursor_visible());
+    assert(a.hide_cursor_until_mouse_moves() && !a.is_cursor_visible());
     scene.draw(a.viewport, a.viewport, kgpui::gray(30), kgpui::Paint.Fill { 0 });
     assert(scene.image_asset(a.viewport, kgpui::Rect { 20, 20, 16, 16 }, asset, kgpui::Fit.Fill));
     scene.label(a.viewport, kgpui::Rect { 50, 20, 20, 20 }, kgpui::gray(255), "O", 20, true);
@@ -57,8 +63,10 @@ fn main() {
     assert(p[4000] == 30 && q[4000] == 200);
     assert(a.set_title("First updated") && b.text_input(true) && b.text_input(false));
     assert(!b.finish_frame(app, scene));
+    assert(a.inject_click(33, 31));
     assert(a.begin_frame(app, one, bindings));
     assert(!a.begin_frame(app, one, bindings));
+    assert(a.is_cursor_visible() && !b.is_cursor_visible());
     assert(a.finish_frame(app, scene, false));
     var cached: u8[>..] = [];
     assert(a.read_pixels(cached) && cached == p);
@@ -71,6 +79,7 @@ fn main() {
     assert(b.begin_frame(app, two, bindings));
     assert(b.finish_frame(app, scene, false));
     assert(a.open(app, 1, "Replacement", 140, 90, true));
+    assert(a.is_cursor_visible() && a.cursor.applied == -1);
     assert(a.owner.slot == first.slot && a.owner.generation != first.generation);
     assert(!app.request_frame(first));
     assert(a.begin_frame(app, one, bindings));

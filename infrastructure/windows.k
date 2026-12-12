@@ -20,6 +20,8 @@ let UPLOAD:   u8 = 10;
 let UNLOAD:   u8 = 11;
 
 let TYPE_TEXT: u8 = 12;
+let CURSOR:    u8 = 13;
+let VISIBLE:   u8 = 14;
 
 // One process owns each graphics context. A dedicated loopback connection
 // carries length-prefixed frames. Only the child receives the launch nonce.
@@ -62,6 +64,7 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
+    cursor:   desktop::CursorState,
     process:  i64, fd: i64, owner: kgpui::Entity<kgpui::Window>,
     viewport: kgpui::Rect, pointer: desktop::Pointer, focused: bool, drawing: bool,
     hidden:   bool, cached: bool, scale: f32,
@@ -96,6 +99,7 @@ fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], widt
         reap(process);
         return false;
     }
+    s.cursor = desktop::CursorState { .. };
     s.process = process;
     s.fd = fd;
     s.owner = app.open_window(root);
@@ -175,6 +179,8 @@ fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings
         return false;
     }
     let changed = desktop::route_with_edits(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes);
+    let shape = s.cursor.cursor_frame(tree, s.pointer, s.events, s.routes, s.focused);
+    let applied = s.update_cursor(shape);
     if resized || changed || !s.cached { let redraw = app.request_frame(s.owner); }
     s.drawing = true;
     true
@@ -201,6 +207,25 @@ fn read_pixels(s: Surface&, pixels: u8[>..]&) -> bool {
     let command = [READBACK];
     if !s.cached || s.drawing || pixels.len != 0 { return false; }
     send_packet(s.fd, command) && receive(s.fd, pixels) && pixels.len == (s.viewport.w as i64) * (s.viewport.h as i64) * 4
+}
+fn update_cursor(s: Surface&, shape: i64) -> bool {
+    if s.process == 0 || shape < 0 || shape > 255 { return false; }
+    let hidden = s.cursor.policy.hidden;
+    if s.cursor.applied == shape && s.cursor.hidden == hidden { return true; }
+    let command = [CURSOR, shape as u8, if hidden { 1 } else { 0 }];
+    if !s.acknowledge(command) { s.cursor.applied = -1; return false; }
+    s.cursor.applied = shape;
+    s.cursor.hidden = hidden;
+    true
+}
+fn hide_cursor_until_mouse_moves(s: Surface&) -> bool {
+    if s.process == 0 || !s.focused { return false; }
+    s.cursor.policy.hidden = true;
+    s.update_cursor(max(0, s.cursor.applied))
+}
+fn is_cursor_visible(s: Surface&) -> bool {
+    let command = [VISIBLE];
+    s.process > 0 && s.acknowledge(command)
 }
 fn set_title(s: Surface&, title: const u8[:]) -> bool {
     if title.len > 4096 || !kgpui::valid_utf8(title) { return false; }
@@ -373,6 +398,15 @@ fn run_child(fonts: desktop::Fonts) {
             if !gfx::inject_focus(true) || !gfx::inject_text(packet[1..]) { return; }
         } else if kind == KEY && hidden {
             if !gfx::inject_focus(true) || !gfx::inject_key(packet[1..], true) || !gfx::inject_key(packet[1..], false) { return; }
+        } else if kind == CURSOR && packet.len == 3 {
+            let ok = desktop::apply_cursor(packet[1], packet[2] != 0);
+            let response = [if ok { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
+        } else if kind == VISIBLE && packet.len == 1 {
+            let response = [if gfx::cursor_visible() { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
         } else if kind == TITLE { gfx::set_title(packet[1..]); }
         else if kind == INPUT && packet.len == 2 { gfx::text_input(packet[1] != 0); }
         else if kind == READBACK && cached && !pending {

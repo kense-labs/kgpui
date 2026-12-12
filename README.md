@@ -64,6 +64,14 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, native accessibility integration, OS-level drag between windows and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
+## System cursors
+
+Set `tree.nodes[button].cursor_style = kgpui::CursorStyle.PointingHand` on a hit target registered with `tree.interact`. The frontmost clipped target inherits its nearest explicit ancestor style. Disabled targets still block lower controls. Set `tree.window_cursor` for a window-wide override and restore `Inherit` to follow hit testing again. The desktop host and each native surface resolve styles on every input frame, including cached frames.
+
+Set `host.cursor.policy.mode` or `surface.cursor.policy.mode` to `kgpui::CursorHideMode.OnTyping` for committed text, or `OnTypingAndAction` to include keyboard actions. The default is `Never`. Both hosts expose `hide_cursor_until_mouse_moves()` and `is_cursor_visible()`. Motion, mouse buttons and focus loss restore visibility.
+
+Use `kgpui::css_cursor(style)` for CSS names. The graphics toolkit approximates grab, link, copy and context menus with a pointer, grabbing with move, vertical text with text, and column or row resize with axis resize.
+
 ## Platform text input
 
 The [editor input API](domain/editing/ime.k) uses directed UTF-16 ranges. Call `replace_and_mark(text, selected, range)` with a selection relative to the incoming text and a replacement range in the visible document. Omitted replacements target the previous mark or current selection. `preview(display)` exposes the provisional text and selection to layout. Use `underline_marked_text` with the measured preview to decorate the mark, and `bounds_for_range` or `character_index_for_point` with the same origin for candidate placement and hit testing. `unmark_text()` accepts the preview. `commit_composition(text)` substitutes the final text. Cancellation leaves history intact.
