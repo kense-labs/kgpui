@@ -26,7 +26,7 @@ Import `kgpui.windows` and call `if windows::serve() { return; }` at the start o
 
 Keep one `windows::Surface` and one tree per window. Pass the tree root ID to `open` and defer `close`. Pair every successful `begin_frame` with `finish_frame`. A clean frame can replay the child's retained scene. If encoding fails, retry with a smaller scene or close the surface. The transport caps packets at 64 MiB, scenes at 131,072 commands and 1,048,576 path points. Upload process-local RGBA assets with `surface.upload_asset` before referencing their keys. [Integration tests](tests/windows.k) cover independent GPU readback, asset updates, stale owners and unexpected child exit.
 
-The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. Cross-process drag, cross-process composition updates and occlusion reporting still require work. The optional AppKit menu bar belongs to the process that installs it. Tests exercise hidden native windows on macOS.
+The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. Cross-process drag and occlusion reporting still require work. The optional AppKit menu bar belongs to the process that installs it. Tests exercise hidden native windows on macOS.
 
 ## Use the library
 
@@ -126,7 +126,13 @@ Import `kgpui.macos_ime` with K v0.4.1 and an SDL3-backed gfx build that exposes
 2. Call `input.edit_frame(host, focus_id, editor)` once per field, including fields that may have lost focus. An empty preedit cancels the mark. Commits still use the ordinary editor history.
 3. Measure the preview, draw its mark and pass the caret rectangle in viewport pixels to `input.candidate_area(host, caret)`. Finish with `host.finish_frame(scene, images)`.
 
-The [hidden-window test](tests/ime_macos.k) injects events through SDL3, reads back the input area and checks the rendered underline. The adapter handles one window in the current process. It cannot recover replacement ranges omitted by SDL. If focus is lost or the event streams disagree, the adapter drops the pending marks and preserves the graphics events. The `synchronized` field reports whether merging succeeded.
+The [hidden-window test](tests/ime_macos.k) injects events through SDL3, reads back the input area and checks the rendered underline. Each input adapter handles one window in its own process. It cannot recover replacement ranges omitted by SDL. If focus is lost or the event streams disagree, the adapter drops the pending marks and preserves the graphics events. The `synchronized` field reports whether merging succeeded.
+
+### Multiwindow preedit on macOS
+
+Import `kgpui.macos_windows` and call `macos_windows::serve()` at program startup. Enable `surface.text_input(true)` for each native window. In each frame use `surface.edit_frame(app, focus_id, editor)` for each field, including fields that just lost focus. The parent keeps the preview, UTF-16 selection and undo history. During the frame call `surface.candidate_area(app, focus_id, caret)` with the measured caret in viewport pixels. The request succeeds only for the focused field of the active native window with preedit enabled. Disabling text input queues cancellation for the next frame.
+
+The [two-window test](tests/window_ime.k) uses `inject_preedit(text, cursor, length)` on hidden native windows. The two optional offsets count Unicode scalars. The portable child and headless fallback still deliver committed text and decline native candidate positioning. The same fallback applies if the SDL3 symbols are unavailable.
 
 ## Desktop glyph atlas
 

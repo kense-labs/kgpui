@@ -18,6 +18,15 @@ fn route_events(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, act
 // A native command occurs between two graphics input batches.
 struct CommandAt { before: i64, id: i64 }
 let PREEDIT: i32 = -1;
+struct Mark { before: i64, start: i64, end: i64, cursor: i32, length: i32 }
+fn apply_mark(editor: kgpui::Editor&, mark: Mark, bytes: const u8[:]) -> bool {
+    if mark.start == mark.end {
+        let changed = editor.composing;
+        editor.cancel_composition();
+        return changed;
+    }
+    editor.compose_scalars(bytes[mark.start..mark.end], mark.cursor, mark.length)
+}
 struct EditRoute { target: i64, blur: i64, keyboard_action: bool }
 fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:] = []) -> bool {
     routes.clear();

@@ -4,16 +4,16 @@ import gfx;
 import math;
 import ffi;
 
-struct Mark { before: i64, start: i64, end: i64, cursor: i32, length: i32 }
 root struct Input {
+    injected:     u8[>..<],
     frame_id:     u64,
     window:       u64, check: u64, remove: u64, dimensions: u64, area: u64,
-    synchronized: bool, events: gfx::Event[>..<], marks: Mark[>..<], bytes: u8[>..<],
+    synchronized: bool, events: gfx::Event[>..<], marks: desktop::Mark[>..<], bytes: u8[>..<],
 }
-var active_window: u32        = 0;
-var pending:       Mark[>..<] = [];
-var payload:       u8[>..<]   = [];
-var anchors:       i32[>..<]  = [];
+var active_window: u32                 = 0;
+var pending:       desktop::Mark[>..<] = [];
+var payload:       u8[>..<]            = [];
+var anchors:       i32[>..<]           = [];
 var overflow = false;
 
 fn symbol(name: const u8[:]) -> u64 {
@@ -55,10 +55,13 @@ fn observe(event: u64) {
     if payload.len + text.len > 1048576 { overflow = true; return; }
     let start = payload.len;
     payload.append(text);
-    pending.push(Mark { anchors.len, start, payload.len, ffi::load_i32(event + 32), ffi::load_i32(event + 36) });
+    pending.push(desktop::Mark { anchors.len, start, payload.len, ffi::load_i32(event + 32), ffi::load_i32(event + 36) });
 }
 fn open(input: Input&, host: desktop::Host&) -> bool {
-    if !host.opened || input.window != 0 || active_window != 0 { return false; }
+    host.opened && input.open_window_input()
+}
+fn open_window_input(input: Input&) -> bool {
+    if input.window != 0 || active_window != 0 { return false; }
     let check = symbol("SDL_IsMainThread");
     let add = symbol("SDL_AddEventWatch");
     let list = symbol("SDL_GetWindows");
@@ -91,6 +94,7 @@ fn close(input: Input&) {
     unwatch(input.remove, c_fn_ptr(text_watch), input.check);
     active_window = 0;
     input.window = 0;
+    input.injected.clear();
     input.frame_id = 0;
     reset_pending();
     input.events.clear();
@@ -99,13 +103,16 @@ fn close(input: Input&) {
     gfx::text_input(false);
 }
 fn candidate_area(input: Input&, host: desktop::Host&, caret: kgpui::Rect) -> bool {
-    if input.window == 0 || !host.active || host.viewport.w <= 0 || host.viewport.h <= 0 { return false; }
+    host.active && input.position_area(host.viewport, caret)
+}
+fn position_area(input: Input&, viewport: kgpui::Rect, caret: kgpui::Rect) -> bool {
+    if input.window == 0 || viewport.w <= 0 || viewport.h <= 0 { return false; }
     let rect = ffi::alloc(16);
     if rect == 0 { return false; }
     defer ffi::free(rect);
     if window_size(input.dimensions, input.window, rect, rect + 4) == 0 { return false; }
-    let x = ffi::load_i32(rect) / host.viewport.w;
-    let y = ffi::load_i32(rect + 4) / host.viewport.h;
+    let x = ffi::load_i32(rect) / viewport.w;
+    let y = ffi::load_i32(rect + 4) / viewport.h;
     if x <= 0 || y <= 0 || caret.w < 0 || caret.h <= 0 { return false; }
     let values = [caret.x * x, caret.y * y, caret.w * x, caret.h * y];
     for i in values.len {
@@ -120,6 +127,7 @@ fn candidate_area(input: Input&, host: desktop::Host&, caret: kgpui::Rect) -> bo
 // boundaries before routing. A dropped anchor must never retarget a mark.
 fn collect(input: Input&, events: const gfx::Event[:]) -> bool {
     defer reset_pending();
+    input.injected.clear();
     input.events.clear();
     input.bytes.clear();
     input.marks.clear();
@@ -175,13 +183,8 @@ fn edit_frame(input: Input&, host: desktop::Host&, target: i64, editor: kgpui::E
         if e.kind == desktop::PREEDIT {
             host.routes[i].target = 0;
             let mark = input.marks[e.codepoint];
-            if mark.start == mark.end {
-                changed = changed || editor.composing;
-                editor.cancel_composition();
-            } else {
-                let updated = editor.compose_scalars(input.bytes[mark.start..mark.end], mark.cursor, mark.length);
-                changed = changed || updated;
-            }
+            let updated = desktop::apply_mark(editor, mark, input.bytes);
+            changed = changed || updated;
             i++;
         } else {
             let first = i;
@@ -196,4 +199,25 @@ fn edit_frame(input: Input&, host: desktop::Host&, target: i64, editor: kgpui::E
     if editor.composing && host.state.focus != target { editor.cancel_composition(); changed = true; }
     host.dirty = host.dirty || changed;
     changed
+}
+
+// Used by the hidden-window test hook. SDL copies the event structure,
+// while the text buffer must live until the next poll completes.
+fn queue_mark(input: Input&, text: const u8[:], start: i32, length: i32) -> bool {
+    if input.window == 0 || input.injected.len != 0 { return false; }
+    let push = symbol("SDL_PushEvent");
+    if push == 0 { return false; }
+    let p = ffi::alloc(128);
+    if p == 0 { return false; }
+    defer ffi::free(p);
+    for i in 16 { ffi::store_u64(p + (i * 8) as u64, 0); }
+    input.injected.append(text);
+    input.injected.push(0);
+    ffi::store_u32(p, 0x302);
+    ffi::store_u32(p + 16, active_window);
+    ffi::store_u64(p + 24, ffi::slice_ptr(input.injected));
+    ffi::store_i32(p + 32, start);
+    ffi::store_i32(p + 36, length);
+    if push_event(push, p) == 0 { input.injected.clear(); return false; }
+    true
 }

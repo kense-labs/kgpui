@@ -66,6 +66,7 @@ fn main() {
     assert(p[4 * (22 * w + 52)] == 255 && p[4 * (28 * w + 58)] == 30);
     assert(p[4000] == 30 && q[4000] == 200);
     assert(a.set_title("First updated") && b.text_input(true) && b.text_input(false));
+    assert(!b.inject_preedit("unsupported"));
     assert(!b.finish_frame(app, scene));
     assert(a.inject_click(33, 31));
     assert(a.begin_frame(app, one, bindings));

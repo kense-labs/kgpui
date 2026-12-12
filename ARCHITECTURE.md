@@ -12,6 +12,7 @@ The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) compos
 flowchart TD
   macWindows[AppKit window entry] --> windows[Native window processes]
   macWindows --> macos
+  macWindows --> ime
   ime[macOS input adapter] --> desktop
   windows --> desktop
   desktop[Desktop] --> app[Application]
@@ -63,6 +64,8 @@ The [editing domain](domain/editing/ime.k) tracks a provisional splice against t
 ## Composition input
 
 The optional [macOS input adapter](infrastructure/macos/input.k) copies transient SDL3 preedit text on the main thread. It records each update against preceding key, button and text events. Before routing a frame, it checks the graphics event kinds and merges matching streams. A batch holds at most 4,096 updates, 1 MiB of provisional UTF-8 and 65,536 event markers. A mismatch or overflow cancels composition. Focus routing and consumption use the desktop host. The editor owns scalar conversion, UTF-16 selection, preview and undo. The [bounded model](verification/Preedit.tla) compares merged events and their target fields with direct delivery for streams of up to five events.
+
+The [native child host](infrastructure/macos/window_host.k) installs one input adapter per process. The [window input codec](infrastructure/window_input.k) appends marks from successive polls, assigning each a unique index in the frame. The event sequence determines which field owns each mark. The parent checks dense indices, UTF-8, scalar ranges and the same mark and byte bounds as the child before routing. Only the native child holds window pointers. Candidate placement travels back to that child during the drawing phase. The [transport model](verification/MarkTransport.tla) checks event order, index continuity and isolation when a window is replaced.
 
 ## Menu ownership
 

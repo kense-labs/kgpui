@@ -1,6 +1,7 @@
 namespace macos_ime;
 
 // SDL3 on 64-bit macOS, resolved from the executable that owns gfx.
+extern ptr fn push_event(fp: u64, event: u64) -> u8;
 extern ptr fn main_thread(fp: u64) -> u8;
 extern ptr fn windows_list(fp: u64, count: u64) -> u64;
 extern ptr fn window_id(fp: u64, window: u64) -> u32;

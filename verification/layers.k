@@ -12,8 +12,9 @@ fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if file == "infrastructure/macos/input.k" { return dep == "gfx" || dep == "ffi"; }
     if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu" || dep == "infrastructure.macos.dock"; }
     if file == "infrastructure/macos/runtime.k" || file == "infrastructure/macos/pasteboard.k" || file == "infrastructure/macos/menu.k" || file == "infrastructure/macos/dock.k" { return dep == "ffi"; }
-    if file == "macos_windows.k" { return dep == "windows" || dep == "macos" || dep == "infrastructure.macos.window_menus"; }
-    if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire" || dep == "infrastructure.window_menu"; }
+    if file == "macos_windows.k" { return dep == "windows" || dep == "macos" || dep == "infrastructure.macos.window_host" || dep == "macos_ime"; }
+    if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire" || dep == "infrastructure.window_menu" || dep == "infrastructure.window_input"; }
+    if file == "infrastructure/window_input.k" || file == "infrastructure/macos/window_host.k" { return dep == "gfx"; }
     if file == "infrastructure/windows.k" { return dep == "os" || dep == "net" || dep == "gfx" || dep == "ui"; }
     if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop" || dep == "infrastructure.glyphs"; }
     if file == "browser.k" { return dep == "presentation" || dep == "infrastructure.browser"; }
@@ -43,6 +44,7 @@ fn word(c: u8) -> bool {
 // nested comments. Keep strings opaque so a path in a from clause fails.
 fn input_declaration(src: const u8[:]) -> i64 {
     for signature in [
+        "extern ptr fn push_event(fp: u64, event: u64) -> u8;",
         "extern ptr fn main_thread(fp: u64) -> u8;",
         "extern ptr fn windows_list(fp: u64, count: u64) -> u64;",
         "extern ptr fn window_id(fp: u64, window: u64) -> u32;",
