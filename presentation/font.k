@@ -21,7 +21,7 @@ fn rasterize_label_fonts(scene: Scene&, index: i64, faces: const TrueTypeFace[:]
             if !(size > 0 && size <= 4096) { return false; }
             var layout = LabelLayout { .. };
             let limit: f32 = if t.ellipsis { r.w * scale } else { -1.0 };
-            if !layout.layout_label(faces, text, size, limit, if t.rtl { Direction.Rtl } else { Direction.Ltr }) { return false; }
+            if !layout.layout_weighted(faces, text, size, t.weight, limit, if t.rtl { Direction.Rtl } else { Direction.Ltr }) { return false; }
             if !bitmap.label_mask(layout, faces, size, r, scale, t.left) { return false; }
         },
         _ => { return false; },
@@ -30,6 +30,7 @@ fn rasterize_label_fonts(scene: Scene&, index: i64, faces: const TrueTypeFace[:]
     if !scene.image_rgba(cmd.clip, r, key, version, bitmap.width, bitmap.height, bitmap.rgba) { return false; }
     let image = scene.commands.pop();
     scene.commands[index] = image;
+    scene.commands[index].opacity = cmd.opacity;
     true
 }
 
