@@ -6,7 +6,7 @@ import os;
 import std;
 import binary;
 
-let CHILD = "--kgpui-window-v3";
+let CHILD = "--kgpui-window-v4";
 let BEGIN:    u8 = 1;
 let DRAW:     u8 = 2;
 let REPLAY:   u8 = 3;
@@ -67,6 +67,8 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
+    ax_version: i64, ax_generation: i64,
+    ax_events:  kgpui::AccessibleRequest[>..<], ax_edits: kgpui::AccessibleRequest[>..<], ax_bytes: u8[>..<],
     marks:      desktop::Mark[>..<], mark_bytes: u8[>..<],
     menu_route: kgpui::MenuRoute, menu_map: i64[>..<], menu_events: desktop::CommandAt[>..<], menu_opened: bool, menu_version: i64,
     next_route: i64,
@@ -126,6 +128,9 @@ fn close<G>(s: Surface&, app: kgpui::App<G>&) {
     s.process = 0;
     s.drawing = false;
     s.cached = false;
+    s.discard_requests();
+    s.ax_version = 0;
+    s.ax_generation = 0;
     s.events.clear();
     s.marks.clear();
     s.mark_bytes.clear();
@@ -198,7 +203,7 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
         previous = before;
         s.menu_events.push(desktop::CommandAt { before, slot });
     }
-    s.read_marks(c)
+    s.read_marks(c) && s.read_accessibility(c)
 }
 fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
     if s.process <= 0 || s.drawing || tree.nodes.len == 0 { return false; }
@@ -214,11 +219,12 @@ fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings
     }
     s.next_route = 0;
     s.resolve_menus(app);
+    if !s.focused || !kgpui::same_window(s.owner, app.active) { s.discard_requests(); }
     let changed = desktop::route_with_edits(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes, s.menu_events);
     s.menu_events.clear();
     let shape = s.cursor.cursor_frame(tree, s.pointer, s.events, s.routes, s.focused);
     let applied = s.update_cursor(shape);
-    if resized || changed || s.menu_opened || !s.cached { let redraw = app.request_frame(s.owner); }
+    if resized || changed || s.ax_events.len != 0 || s.menu_opened || !s.cached { let redraw = app.request_frame(s.owner); }
     s.drawing = true;
     true
 }
@@ -431,7 +437,7 @@ fn report(fd: i64, batch: InputBatch&, generation: i64, opened: bool, menus: con
     for e in batch.events { write_event(reply, e); }
     for command in menus { put(reply, command.before); put(reply, command.id); }
     batch.write_marks(reply);
-    send_packet(fd, reply)
+    batch.write_accessibility(reply) && send_packet(fd, reply)
 }
 fn display(ctx: ui::Context, images: desktop::Images&, scene: kgpui::Scene&, fonts: desktop::Fonts) {
     let size = gfx::screen_size();
@@ -464,6 +470,7 @@ fn run_child<F>(fonts: desktop::Fonts) {
     var has_menu = false;
     var will_open = false;
     var commands: desktop::CommandAt[>..<] = [];
+    defer { if batch.accessible { let removed = F(REMOVE_AX, bar, 0, menu_events, batch); } }
     defer { if has_menu { let removed = F(REMOVE_MENU, bar, -1, menu_events, batch); } }
     defer { if native_input { let stopped = F(INPUT, bar, 0, menu_events, batch); } }
     let ctx = ui::create(14);
@@ -502,6 +509,7 @@ fn run_child<F>(fonts: desktop::Fonts) {
                 let response = [if performed { 1 as u8 } else { 0 as u8 }];
                 if !send_packet(fd, response) { return; }
             } else {
+                if batch.accessible && !F(POLL_AX, bar, 0, menu_events, batch) { return; }
                 if !report(fd, batch, generation, will_open, commands) { return; }
                 batch.reset_batch();
                 commands.clear();
@@ -511,6 +519,20 @@ fn run_child<F>(fonts: desktop::Fonts) {
             continue;
         }
         let ack = [1 as u8];
+        if kind == PUBLISH_AX || kind == REMOVE_AX || kind == PERFORM_AX {
+            var ok = false;
+            if kind == PUBLISH_AX || (kind == PERFORM_AX && hidden && batch.accessible) || (kind == REMOVE_AX && batch.accessible && packet.len == 1) {
+                batch.ax_packet.clear();
+                batch.ax_packet.append(packet[1..]);
+                ok = F(kind, bar, 0, menu_events, batch);
+                batch.ax_packet.clear();
+                if ok && kind == PUBLISH_AX { batch.accessible = true; batch.ax_version++; }
+                if ok && kind == REMOVE_AX { batch.accessible = false; }
+            }
+            let response = [if ok { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
+        }
         if kind == INSTALL_MENU || kind == REMOVE_MENU {
             var ok = false;
             if kind == INSTALL_MENU {

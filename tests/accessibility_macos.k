@@ -78,6 +78,10 @@ fn main() {
     publish(s, editor, bounds);
     assert(host.drain(s, state, actions) == 0 && host.install(s, bounds, view));
     assert(!press(toggle) && actions.len == 1);
+    let fresh = macos::get(macos::get(host.root, "accessibilityChildren"), "lastObject");
+    macos::ax_set_range(api.msg, fresh, macos::selector("setAccessibilitySelectedTextRange:"), macos::AXRange { 0, 1 });
+    assert(host.drain(s, state, actions) == 1 && host.edit_field(s, 9, editor));
+    assert(editor.selection.anchor == 0 && editor.selection.cursor == 1 && editor.text == "a👩‍💻b");
     host.close();
     assert(macos::get(macos::get(view, "accessibilityChildren"), "firstObject") == prior);
     assert(host.install(s, bounds, view));

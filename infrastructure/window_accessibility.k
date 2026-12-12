@@ -1,0 +1,187 @@
+namespace windows;
+import std;
+import binary;
+import math;
+
+let PUBLISH_AX: u8 = 25;
+let REMOVE_AX:  u8 = 26;
+let PERFORM_AX: u8 = 27;
+let POLL_AX:    u8 = 28;
+let MAX_AX_NODES = 16384;
+let MAX_AX_TEXT = 16777216;
+let MAX_AX_EVENTS = 4096;
+let MAX_AX_EDITS = 1048576;
+fn role_code(role: kgpui::Role) -> u8 {
+    match role {
+        Window => 0, Group => 1, Button => 2, Switch => 3, CheckBox => 4, TextField => 5,
+        TextArea => 6, Label => 7, List => 8, ListItem => 9, Link => 10, Dialog => 11,
+    }
+}
+fn action_code(kind: kgpui::AccessibleAction) -> u8 {
+    match kind { Press => 0, Focus => 1, Value => 2, Select => 3 }
+}
+// Keep editor revisions and semantic generations in the parent. The
+// child only needs an installation number and presentation data.
+fn encode_accessibility(s: kgpui::Semantics&, out: u8[>..]&) -> bool {
+    if s.generation <= 0 || s.nodes.len == 0 || s.nodes.len > MAX_AX_NODES || s.bytes.len > MAX_AX_TEXT || s.focus < 0 { return false; }
+    binary::write_i64le(out, s.focus);
+    put(out, s.nodes.len);
+    var offset = 0;
+    for i in s.nodes.len {
+        let n = s.nodes[i];
+        if n.name != offset || n.value < n.name || n.end < n.value || n.end > s.bytes.len ||
+            n.parent < -1 || n.parent >= i || n.checked < -1 || n.checked > 1 || n.id <= 0 ||
+            min(n.anchor, n.cursor) < 0 || max(n.anchor, n.cursor) > MAX_AX_TEXT { return false; }
+        binary::write_i64le(out, n.id);
+        put(out, n.parent + 1);
+        out.push(role_code(n.role));
+        out.push((if n.enabled { 1 } else { 0 }) + (if n.focusable { 2 } else { 0 }) + (if n.busy { 4 } else { 0 }));
+        out.push((n.checked + 1) as u8);
+        put_rect(out, n.bounds);
+        put(out, n.anchor);
+        put(out, n.cursor);
+        put(out, n.value - n.name);
+        put(out, n.end - n.value);
+        out.append(s.bytes[n.name..n.end]);
+        offset = n.end;
+    }
+    offset == s.bytes.len
+}
+// Decode into a fresh snapshot, then publish it atomically through AppKit.
+fn decode_accessibility(data: const u8[:], version: i64, draft: kgpui::Semantics&) -> bool {
+    var c = Cursor { bytes: data, .. };
+    let focus = c.long();
+    let count = c.number();
+    if c.failed || focus < 0 || version <= 0 || count == 0 || count > MAX_AX_NODES || data.len < 12 + 47 * count ||
+        data.len > 12 + 47 * count + MAX_AX_TEXT { return false; }
+    let roles = [kgpui::Role.Window, kgpui::Role.Group, kgpui::Role.Button, kgpui::Role.Switch, kgpui::Role.CheckBox, kgpui::Role.TextField,
+                 kgpui::Role.TextArea, kgpui::Role.Label, kgpui::Role.List, kgpui::Role.ListItem, kgpui::Role.Link, kgpui::Role.Dialog];
+    draft.begin_semantics(focus);
+    draft.generation = version;
+    var depths: i64[>..] = [];
+    for i in count {
+        let id = c.long();
+        let parent = c.number() - 1;
+        let role = c.byte();
+        let flags = c.byte();
+        let checked = c.byte();
+        let bounds = c.read_rect();
+        let anchor = c.number();
+        let cursor = c.number();
+        let label_size = c.number();
+        let value_size = c.number();
+        let label = c.take(label_size);
+        let value = c.take(value_size);
+        if c.failed || parent >= i || role >= roles.len || flags > 7 || checked > 2 ||
+            max(anchor, cursor) > kgpui::utf16_length(value) { return false; }
+        let depth = if parent < 0 { 1 } else { depths[parent] + 1 };
+        if depth > 128 { return false; }
+        depths.push(depth);
+        let node = kgpui::SemanticNode { id: id, parent: parent, role: roles[role], bounds: bounds,
+            enabled: (flags & 1) != 0, focusable: (flags & 2) != 0, busy: (flags & 4) != 0,
+            checked: (checked as i64) - 1, anchor: anchor, cursor: cursor, .. };
+        if draft.add_semantic(node, label, value) != i { return false; }
+    }
+    c.done()
+}
+fn write_request(event: kgpui::AccessibleRequest, bytes: const u8[:], out: u8[>..]&) -> bool {
+    if event.target.id <= 0 || event.start < 0 || event.end < event.start || event.end > bytes.len { return false; }
+    binary::write_i64le(out, event.target.id);
+    out.push(action_code(event.kind));
+    if event.kind == kgpui::AccessibleAction.Select {
+        if event.range.anchor < 0 || event.range.cursor < event.range.anchor || event.range.cursor > 0x7fffffff { return false; }
+        put(out, event.range.anchor);
+        put(out, event.range.cursor);
+    } else if event.kind == kgpui::AccessibleAction.Value {
+        if event.end - event.start > MAX_AX_EDITS { return false; }
+        put(out, event.end - event.start);
+        out.append(bytes[event.start..event.end]);
+    }
+    true
+}
+fn read_request(c: Cursor&, generation: i64, bytes: u8[>..<]&) -> kgpui::AccessibleRequest {
+    let id = c.long();
+    let code = c.byte();
+    let kinds = [kgpui::AccessibleAction.Press, kgpui::AccessibleAction.Focus, kgpui::AccessibleAction.Value, kgpui::AccessibleAction.Select];
+    if c.failed || id <= 0 || code >= kinds.len { c.failed = true; return kgpui::AccessibleRequest { .. }; }
+    let start = bytes.len;
+    var range = kgpui::Utf16Range { .. };
+    if code == 3 {
+        range.anchor = c.number();
+        range.cursor = c.number();
+        if range.cursor < range.anchor || range.cursor > 0x7fffffff { c.failed = true; }
+    } else if code == 2 {
+        let size = c.number();
+        let text = c.take(size);
+        if c.failed || size > MAX_AX_EDITS - start || !kgpui::valid_utf8(text) { c.failed = true; }
+        else { bytes.append(text); }
+    }
+    kgpui::AccessibleRequest { kgpui::SemanticTarget { generation, id }, kinds[code], start, bytes.len, range }
+}
+fn write_accessibility(batch: InputBatch&, reply: u8[>..]&) -> bool {
+    if !batch.accessible { return batch.ax_events.len == 0; }
+    if batch.ax_events.len > MAX_AX_EVENTS || batch.ax_bytes.len > MAX_AX_EDITS { return false; }
+    binary::write_i64le(reply, batch.ax_version);
+    put(reply, batch.ax_events.len);
+    for event in batch.ax_events {
+        if event.target.generation != batch.ax_version || !write_request(event, batch.ax_bytes, reply) { return false; }
+    }
+    true
+}
+fn discard_requests(s: Surface&) {
+    s.ax_events.clear();
+    s.ax_edits.clear();
+    s.ax_bytes.clear();
+}
+fn read_accessibility(s: Surface&, c: Cursor&) -> bool {
+    s.discard_requests();
+    if s.ax_generation <= 0 { return c.done(); }
+    let version = c.long();
+    let count = c.number();
+    if c.failed || version <= 0 || count > MAX_AX_EVENTS { return false; }
+    for i in count {
+        let event = c.read_request(s.ax_generation, s.ax_bytes);
+        if c.failed { s.discard_requests(); return false; }
+        s.ax_events.push(event);
+    }
+    if version != s.ax_version || s.ax_generation <= 0 || !c.done() { s.discard_requests(); }
+    c.done()
+}
+fn publish_accessibility<G>(s: Surface&, app: kgpui::App<G>&, snapshot: kgpui::Semantics&) -> bool {
+    if s.process <= 0 || app.stopped || !kgpui::valid(app.entries, s.owner) || s.ax_version >= 0x7fffffffffffffff { return false; }
+    var data: u8[>..] = [];
+    data.push(PUBLISH_AX);
+    if !encode_accessibility(snapshot, data) || !s.acknowledge(data) { return false; }
+    s.discard_requests();
+    s.ax_version++;
+    s.ax_generation = snapshot.generation;
+    true
+}
+fn remove_accessibility<G>(s: Surface&, app: kgpui::App<G>&) -> bool {
+    if s.process <= 0 || s.ax_generation == 0 || !kgpui::valid(app.entries, s.owner) || !s.acknowledge([REMOVE_AX]) { return false; }
+    s.ax_generation = 0;
+    s.discard_requests();
+    true
+}
+fn active_accessibility<G>(s: Surface&, app: kgpui::App<G>&, snapshot: kgpui::Semantics&) -> bool {
+    s.drawing && s.focused && !app.stopped && app.drawable_window(s.owner) && kgpui::same_window(app.active, s.owner) &&
+        s.ax_generation > 0 && s.ax_generation == snapshot.generation
+}
+fn drain_accessibility<G>(s: Surface&, app: kgpui::App<G>&, snapshot: kgpui::Semantics&) -> i64 {
+    if !s.active_accessibility(app, snapshot) { s.discard_requests(); return 0; }
+    let count = snapshot.dispatch_accessible(app.entries[s.owner.slot].value.input, s.actions, s.ax_events, s.ax_edits);
+    s.ax_events.clear();
+    if count > 0 { let redraw = app.request_frame(s.owner); }
+    count
+}
+fn edit_accessible_field<G>(s: Surface&, app: kgpui::App<G>&, snapshot: kgpui::Semantics&, id: i64, editor: kgpui::Editor&) -> bool {
+    if !s.active_accessibility(app, snapshot) { s.discard_requests(); return false; }
+    snapshot.apply_accessible_edits(id, editor, s.ax_edits, s.ax_bytes)
+}
+fn inject_accessibility(s: Surface&, id: i64, kind: kgpui::AccessibleAction, value: const u8[:] = "", range: kgpui::Utf16Range = kgpui::Utf16Range { .. }) -> bool {
+    if !s.hidden || s.process <= 0 || s.ax_generation <= 0 || !kgpui::valid_utf8(value) { return false; }
+    var data: u8[>..] = [];
+    data.push(PERFORM_AX);
+    let event = kgpui::AccessibleRequest { kgpui::SemanticTarget { s.ax_version, id }, kind, 0, value.len, range };
+    write_request(event, value, data) && s.acknowledge(data)
+}

@@ -70,7 +70,18 @@ Import `kgpui.macos` with K v0.4.1 on Apple Silicon. Use one `macos::Accessibili
 
 After `host.begin_frame`, call `bridge.drain(snapshot, host.state, host.actions)` before changing the snapshot. This applies focus and press requests and stages text changes. Call `bridge.edit_field(snapshot, id, editor)` for each published editor before the next drain. Rebuild and install a fresh snapshot after changes to layout, focus, enabled state or text. Replacing the tree discards outstanding requests. Close the bridge before closing the desktop window. It restores the previous children if it still owns the subtree.
 
-The [native tests](tests/accessibility_macos.k) exercise AppKit selectors, UTF-16 selection, undo and stale requests. The [desktop test](tests/accessibility_gpu.k) discovers a button from the native window, checks screen coordinates, invokes its press action and reads back the changed pixels. These in-process tests do not exercise VoiceOver or the multi-process window protocol.
+The [native tests](tests/accessibility_macos.k) exercise AppKit selectors, UTF-16 selection, undo and stale requests. The [desktop test](tests/accessibility_gpu.k) discovers a button from the native window, checks screen coordinates, invokes its press action and reads back the changed pixels. These tests invoke the AppKit API directly. VoiceOver interaction still needs separate testing.
+
+### Accessibility in multiple windows
+
+Use `kgpui.macos_windows` and enter `macos_windows::serve()` before opening the windows. Keep a separate semantic snapshot for each surface.
+
+1. Call `surface.publish_accessibility(app, snapshot)` after layout. Use `begin_semantics` for every new snapshot. Publish up to 16,384 nodes, 128 levels and 16 MiB of UTF-8 labels and values.
+2. After `surface.begin_frame`, call `surface.drain_accessibility(app, snapshot)` before republishing. The child returns requests in the frame report. The parent appends accepted presses to `surface.actions` and applies focus to the window input state.
+3. Call `surface.edit_accessible_field(app, snapshot, id, editor)` for each editor in that frame. A replacement and its selection form one undo entry. Only the active, focused window can deliver requests. Rebuild the snapshot after changes.
+4. Use `surface.remove_accessibility(app)` to restore the previous tree while the window remains open. The default portable child declines publication and continues serving frames.
+
+The [two-window test](tests/window_accessibility.k) invokes native selectors in hidden child windows, including identical control IDs in both trees, revision changes, failed publications and replacement of a window in a reused slot.
 
 ## Application menus
 
