@@ -441,7 +441,9 @@ fn prepare_input(host: Host&, tree: kgpui::Tree&) -> bool {
         host.viewport = kgpui::Rect { 0, 0, dim.x, dim.y };
         host.dirty = true;
     }
-    if host.dirty && !host.visibility.suspended() { tree.layout(host.viewport); }
+    if !host.visibility.suspended() {
+        host.dirty = kgpui::prepare_layout(tree, host.viewport, host.dirty);
+    }
     gfx::focused() && !host.visibility.suspended()
 }
 fn route_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:], events: const gfx::Event[:]) -> bool {
