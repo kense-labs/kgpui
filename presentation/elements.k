@@ -16,8 +16,10 @@ struct Element {
     action:            i64, focusable: bool, disabled: bool, busy: bool, hidden: bool,
     cursor:            CursorStyle = CursorStyle.Inherit, role: Role = Role.Group, checked: i64 = -1,
     ring:              Color, ring_width: f32,
+    alpha:             f32 = 1,
 }
 fn div(id: i64, style: Style = Style { .. }) -> Element { Element { id: id, style: style, .. } }
+fn opacity(e: Element, factor: f32) -> Element { var out = e; out.alpha = factor; out }
 fn row(e: Element, gap: f32 = 0) -> Element { var out = e; out.style.flow = Flow.Row; out.style.gap = gap; out }
 fn column(e: Element, gap: f32 = 0) -> Element { var out = e; out.style.flow = Flow.Column; out.style.gap = gap; out }
 fn padding(e: Element, x: f32, y: f32) -> Element { var out = e; out.style.inset_x = x; out.style.inset_y = y; out }
@@ -88,13 +90,14 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     for n in [e.size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
         if n < 0 || n > 1000000 || !is_finite(n) { ui.failed = true; return -1; }
     }
-    for alpha in [e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha] {
+    for alpha in [e.alpha, e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha] {
         if !(alpha >= 0 && alpha <= 1) { ui.failed = true; return -1; }
     }
     let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
     if !valid || e.size > 512 { ui.failed = true; return -1; }
     if parent >= 0 {
         let p = ui.records[parent].element;
+        e.alpha *= p.alpha;
         if !e.own_ink { e.ink = p.ink; }
         if e.size == 0 { e.size = p.size; }
         e.disabled = e.disabled || p.disabled || p.busy;
@@ -229,6 +232,7 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
         if visible.w <= 0 || visible.h <= 0 { continue; }
         let record = ui.records[i];
         let e = record.element;
+        let start = scene.commands.len;
         var visual = state;
         if e.has_hover && state.hover != 0 && tree.contains_target(e.id, state.hover) { visual.hover = e.id; }
         let within = e.has_within && state.focus != 0 && tree.contains_target(e.id, state.focus);
@@ -249,6 +253,10 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
         if n.active && state.keyboard && e.id == state.focus && e.ring_width > 0 {
             let w = e.ring_width;
             scene.draw(n.mask, Rect { box.x - w, box.y - w, box.w + 2 * w, box.h + 2 * w }, e.ring, Paint.Stroke { e.corners.top_left + w, w });
+        }
+        // Include custom paint and focus rings. Never mutate cached image pixels.
+        if e.alpha != 1 {
+            for j in start..scene.commands.len { scene.commands[j].opacity *= e.alpha; }
         }
     }
     true

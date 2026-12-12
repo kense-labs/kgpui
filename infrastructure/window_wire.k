@@ -71,6 +71,11 @@ fn encode_scene(scene: kgpui::Scene&, out: u8[>..]&) -> bool {
         put_rect(out, cmd.clip);
         put_rect(out, cmd.rect);
         put_ink(out, cmd.ink);
+        if cmd.opacity != 1 {
+            if !(cmd.opacity >= 0 && cmd.opacity < 1) { return false; }
+            out.push(255);
+            binary::write_f32le(out, cmd.opacity);
+        }
         match cmd.paint {
             Fill f => { out.push(1); binary::write_f32le(out, f.radius); },
             Stroke s => { out.push(2); binary::write_f32le(out, s.radius); binary::write_f32le(out, s.width); },
@@ -133,7 +138,13 @@ fn decode_scene(data: const u8[:], scene: kgpui::Scene&) -> bool {
         let clip = c.read_rect();
         let rect = c.read_rect();
         let color = c.read_ink();
-        let kind = c.byte();
+        var kind = c.byte();
+        var opacity: f32 = 1;
+        if kind == 255 {
+            opacity = c.scalar();
+            if c.failed || opacity < 0 || opacity >= 1 { return false; }
+            kind = c.byte();
+        }
         var paint = kgpui::Paint.Ellipse;
         if kind == 1 { paint = kgpui::Paint.Fill { c.scalar() }; }
         else if kind == 2 {
@@ -171,7 +182,7 @@ fn decode_scene(data: const u8[:], scene: kgpui::Scene&) -> bool {
             paint = kgpui::Paint.Asset { key, version };
         } else if kind != 3 { return false; }
         if c.failed { return false; }
-        commands.push(kgpui::Command { clip, rect, color, paint });
+        commands.push(kgpui::Command { clip, rect, color, paint, opacity });
     }
     if !c.done() { return false; }
     scene.reset();

@@ -128,7 +128,7 @@ fn begin_event_frame<F>(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::
     host.finish_input(tree, events, focused, changed)
 }
 
-fn color(c: kgpui::Color) -> ui::Color { ui::rgb(c.r, c.g, c.b) }
+fn color(c: kgpui::Color, opacity: f32 = 1) -> ui::Color { ui::rgba(c.r, c.g, c.b, (kgpui::color_unit(opacity) * 255 + 0.5) as! i64) }
 fn box(r: kgpui::Rect) -> ui::Rect { ui::rect(r.x, r.y, r.w, r.h) }
 struct Texture { handle: gfx::Texture, version: i64, width: i64, height: i64, frame: i64 }
 root struct Images {
@@ -187,7 +187,7 @@ fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images:
     let font = ui::font(ctx);
     for c in scene.commands {
         let r = c.rect;
-        let ink = color(c.ink);
+        let ink = color(c.ink, c.opacity);
         ui::push_scissor(ctx, box(c.clip));
         match c.paint {
             Fill f => ui::fill_rect(ctx, box(r), f.radius, ink),
@@ -195,7 +195,7 @@ fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images:
             Ellipse => ui::fill_circle(ctx, box(r), ink),
             Line l => ui::stroke_line(ctx, r.x, r.y, r.x + r.w, r.y + r.h, l.width, ink),
             Gradient g => {
-                let end = color(g.end);
+                let end = color(g.end, c.opacity);
                 if g.vertical { ui::fill_rect_multi_color(ctx, box(r), ink, ink, end, end); }
                 else { ui::fill_rect_multi_color(ctx, box(r), ink, end, end, ink); }
             },

@@ -18,7 +18,8 @@ fn present(scene: kgpui::Scene&) {
         let c = cmd.clip;
         let r = cmd.rect;
         let ink = cmd.ink;
-        let prefix = str(c.x, " ", c.y, " ", c.w, " ", c.h, " ", r.x, " ", r.y, " ", r.w, " ", r.h, " ", ink.r, " ", ink.g, " ", ink.b, " ");
+        let alpha: u8[>..] = if cmd.opacity == 1 { "" } else { str("opacity ", cmd.opacity, " ") };
+        let prefix = str(alpha, c.x, " ", c.y, " ", c.w, " ", c.h, " ", r.x, " ", r.y, " ", r.w, " ", r.h, " ", ink.r, " ", ink.g, " ", ink.b, " ");
         match cmd.paint {
             Fill f => print(prefix, "fill ", f.radius),
             Stroke s => print(prefix, "stroke ", s.radius, " ", s.width),
