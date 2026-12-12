@@ -1,0 +1,266 @@
+namespace macos;
+import ffi;
+import dictionary;
+import math;
+import std;
+
+enum AXKind { Press, Focus, Value, Select }
+struct AXItem { object: u64, node: kgpui::SemanticNode }
+struct AXEvent { target: kgpui::SemanticTarget, kind: AXKind, start: i64, end: i64, range: AXRange }
+root struct AccessibilityHost {
+    view:  u64, previous: u64, root: u64, generation: i64,
+    edits: AXEvent[>..<], bytes: u8[>..<],
+}
+// One graphics window per process. Native callbacks only copy data. The
+// application checks the original snapshot again when consuming a request.
+var ax_type:       u64          = 0;
+var ax_imp:        u64          = 0;
+var ax_notify:     u64          = 0;
+var ax_root:       u64          = 0;
+var ax_generation: i64          = 0;
+var ax_items:      AXItem[>..<] = [];
+var ax_indices = dictionary<u64, i64> {};
+var ax_events: AXEvent[>..<] = [];
+var ax_bytes:  u8[>..<]      = [];
+
+fn ax_base(cmd: u64) -> u64 { send0(ax_imp, cls("NSAccessibilityElement"), cmd) }
+fn ensure_ax_type() -> bool {
+    if ax_type != 0 { return true; }
+    let lib = ffi::dlopen("/usr/lib/libobjc.A.dylib");
+    if lib == 0 { return false; }
+    defer ffi::dlclose(lib);
+    let alloc = ffi::dlsym(lib, "objc_allocateClassPair");
+    let register = ffi::dlsym(lib, "objc_registerClassPair");
+    let add = ffi::dlsym(lib, "class_addMethod");
+    let dispose = ffi::dlsym(lib, "objc_disposeClassPair");
+    ax_imp = ffi::dlsym(lib, "class_getMethodImplementation");
+    ax_notify = ffi::dlsym(system.app, "NSAccessibilityPostNotification");
+    if alloc == 0 || register == 0 || add == 0 || dispose == 0 || ax_imp == 0 || ax_notify == 0 { return false; }
+    let t = allocate_class(alloc, cls("NSAccessibilityElement"), ffi::slice_ptr("KGPUIAccessibilityV1\0"), 0);
+    if t == 0 { return false; }
+    if add_method(add, t, selector("accessibilityPerformPress"), c_fn_ptr(ax_press), ffi::slice_ptr("B@:\0")) == 0 ||
+        add_method(add, t, selector("setAccessibilityFocused:"), c_fn_ptr(ax_focus), ffi::slice_ptr("v@:B\0")) == 0 ||
+        add_method(add, t, selector("setAccessibilityValue:"), c_fn_ptr(ax_value), ffi::slice_ptr("v@:@\0")) == 0 ||
+        add_method(add, t, selector("setAccessibilitySelectedTextRange:"), c_fn_ptr(ax_select), ffi::slice_ptr("v@:{_NSRange=QQ}\0")) == 0 ||
+        add_method(add, t, selector("isAccessibilitySelectorAllowed:"), c_fn_ptr(ax_allowed), ffi::slice_ptr("B@::\0")) == 0 {
+        class_operation(dispose, t);
+        return false;
+    }
+    class_operation(register, t);
+    ax_type = t;
+    true
+}
+fn ax_role(role: kgpui::Role) -> u64 {
+    match role {
+        Window => string("AXWindow"), Group => string("AXGroup"), Button => string("AXButton"),
+        Switch => string("AXCheckBox"), CheckBox => string("AXCheckBox"), TextField => string("AXTextField"),
+        TextArea => string("AXTextArea"), Label => string("AXStaticText"), List => string("AXList"),
+        ListItem => string("AXRow"), Link => string("AXLink"), Dialog => string("AXGroup"),
+    }
+}
+fn ax_accepts(node: kgpui::SemanticNode, kind: AXKind) -> bool {
+    if !node.enabled || node.busy { return false; }
+    match kind {
+        Press => kgpui::pressable(node.role),
+        Focus => node.focusable,
+        _ => kgpui::editable(node.role),
+    }
+}
+fn ax_index(obj: u64) -> i64 {
+    if !ax_indices.contains(obj) { return -1; }
+    ax_indices.get_or_insert(obj, -1)
+}
+fn allow_accessibility(obj: u64, cmd: u64, requested: u64) -> bool {
+    let i = ax_index(obj);
+    if requested == selector("accessibilityPerformPress") { return i >= 0 && ax_accepts(ax_items[i].node, AXKind.Press); }
+    if requested == selector("setAccessibilityFocused:") { return i >= 0 && ax_accepts(ax_items[i].node, AXKind.Focus); }
+    if requested == selector("setAccessibilityValue:") || requested == selector("setAccessibilitySelectedTextRange:") {
+        return i >= 0 && ax_accepts(ax_items[i].node, AXKind.Value);
+    }
+    flag1(ax_base(cmd), obj, cmd, requested) != 0
+}
+fn ax_enqueue(obj: u64, kind: AXKind, value: u64, range: AXRange) -> bool {
+    let i = ax_index(obj);
+    if i < 0 || ax_events.len >= 4096 || !ax_accepts(ax_items[i].node, kind) { return false; }
+    let start = ax_bytes.len;
+    if kind == AXKind.Value {
+        if value == 0 || flag1(system.msg, value, selector("isKindOfClass:"), cls("NSString")) == 0 { return false; }
+        let size = call(value, "lengthOfBytesUsingEncoding:", 4);
+        if size > (1048576 - start) as u64 { return false; }
+        let text = ffi::bytes(get(value, "UTF8String"), size as i64);
+        if text.len != size || !kgpui::valid_utf8(text) { return false; }
+        ax_bytes.append(text);
+    }
+    if kind == AXKind.Select && (range.location > 0x7fffffff || range.length > 0x7fffffff) { return false; }
+    ax_events.push(AXEvent { kgpui::SemanticTarget { ax_generation, ax_items[i].node.id }, kind, start, ax_bytes.len, range });
+    true
+}
+fn ax_string(text: const u8[:]) -> u64 {
+    get(pair(get(cls("NSString"), "alloc"), "initWithData:encoding:", data(text), 4), "autorelease")
+}
+fn ax_frame(r: kgpui::Rect, parent: kgpui::Rect, sx: f64, sy: f64) -> AXRect {
+    AXRect { (r.x - parent.x) * sx, (parent.y + parent.h - r.y - r.h) * sy, r.w * sx, r.h * sy }
+}
+fn make_ax_item(s: kgpui::Semantics&, n: kgpui::SemanticNode, parent: u64, frame: AXRect, window: u64) -> u64 {
+    let obj = get(get(ax_type, "new"), "autorelease");
+    if obj == 0 { return 0; }
+    set_value(obj, "setAccessibilityElement:", 1);
+    set_value(obj, "setAccessibilityParent:", parent);
+    set_value(obj, "setAccessibilityWindow:", window);
+    set_value(obj, "setAccessibilityTopLevelUIElement:", window);
+    set_value(obj, "setAccessibilityRole:", ax_role(n.role));
+    if n.role == kgpui::Role.Switch { set_value(obj, "setAccessibilitySubrole:", string("AXSwitch")); }
+    if n.role == kgpui::Role.Dialog { set_value(obj, "setAccessibilitySubrole:", string("AXDialog")); }
+    set_value(obj, "setAccessibilityIdentifier:", string(str("kgpui-", n.id)));
+    let label = ax_string(s.bytes[n.name..n.value]);
+    set_value(obj, "setAccessibilityLabel:", label);
+    set_value(obj, "setAccessibilityEnabled:", if n.enabled && !n.busy { 1 } else { 0 });
+    ax_set_rect(system.msg, obj, selector("setAccessibilityFrameInParentSpace:"), frame);
+    // Call base setters during publication. The overrides only handle
+    // requests arriving later from an accessibility client.
+    let focus = selector("setAccessibilityFocused:");
+    notify1(ax_base(focus), obj, focus, if n.id == s.focus && ax_accepts(n, AXKind.Focus) { 1 } else { 0 });
+    var value = ax_string(s.bytes[n.value..n.end]);
+    if n.checked >= 0 && (n.role == kgpui::Role.Switch || n.role == kgpui::Role.CheckBox) { value = call(cls("NSNumber"), "numberWithInteger:", n.checked as u64); }
+    else if n.role == kgpui::Role.Label && n.value == n.end { value = label; }
+    let change = selector("setAccessibilityValue:");
+    notify1(ax_base(change), obj, change, value);
+    if kgpui::editable(n.role) {
+        let a = min(n.anchor, n.cursor);
+        let b = max(n.anchor, n.cursor);
+        if a < 0 || b > kgpui::utf16_length(s.bytes[n.value..n.end]) { return 0; }
+        let range = AXRange { a as u64, (b - a) as u64 };
+        let select = selector("setAccessibilitySelectedTextRange:");
+        ax_set_range(ax_base(select), obj, select, range);
+        set_value(obj, "setAccessibilitySelectedText:", ax_substring(system.msg, value, selector("substringWithRange:"), range));
+        set_value(obj, "setAccessibilityNumberOfCharacters:", get(value, "length"));
+    }
+    obj
+}
+fn attached(host: AccessibilityHost&) -> bool {
+    if host.root == 0 || host.root != ax_root { return false; }
+    let current = get(host.view, "accessibilityChildren");
+    get(current, "count") == 1 && get(current, "firstObject") == host.root
+}
+fn clear_accessibility(host: AccessibilityHost&) {
+    ax_indices.clear();
+    ax_items.clear();
+    ax_events.clear();
+    ax_bytes.clear();
+    host.edits.clear();
+    host.bytes.clear();
+    ax_generation = 0;
+    ax_root = 0;
+}
+fn install(host: AccessibilityHost&, s: kgpui::Semantics&, viewport: kgpui::Rect, view: u64 = 0) -> bool {
+    if host.root != ax_root || s.generation <= 0 || s.nodes.len == 0 || viewport.w <= 0 || viewport.h <= 0 ||
+        !is_finite(viewport.w) || !is_finite(viewport.h) || !load_appkit() { return false; }
+    let pool = pool_push(system.push);
+    defer pool_pop(system.pop, pool);
+    if flag0(system.msg, cls("NSThread"), selector("isMainThread")) == 0 || !ensure_ax_type() { return false; }
+    let content = if view != 0 { view } else { get(sdl::cocoa_window(), "contentView") };
+    if content == 0 || (host.root != 0 && (content != host.view || !host.attached())) { return false; }
+    let window = get(content, "window");
+    let bounds = ax_rect(system.msg, content, selector("bounds"));
+    if bounds.w <= 0 || bounds.h <= 0 { return false; }
+    let sx = bounds.w / viewport.w;
+    let sy = bounds.h / viewport.h;
+    var items:   AXItem[>..<] = [];
+    var focused: u64          = 0;
+    for i in s.nodes.len {
+        let n = s.nodes[i];
+        if n.parent < -1 || n.parent >= i || (i == 0) != (n.parent == -1) || n.name < 0 || n.value < n.name || n.end < n.value || n.end > s.bytes.len { return false; }
+        let parent = if i == 0 { content } else { items[n.parent].object };
+        let r = if i == 0 { viewport } else { s.nodes[n.parent].bounds };
+        let obj = make_ax_item(s, n, parent, ax_frame(n.bounds, r, sx, sy), window);
+        if obj == 0 { return false; }
+        if i > 0 { set_value(parent, "accessibilityAddChildElement:", obj); }
+        if n.id == s.focus && ax_accepts(n, AXKind.Focus) { focused = obj; }
+        items.push(AXItem { obj, n });
+    }
+    let root = items[0].object;
+    let children = call(cls("NSArray"), "arrayWithObject:", root);
+    if children == 0 { return false; }
+    if host.root == 0 {
+        host.previous = get(get(content, "accessibilityChildren"), "retain");
+        host.view = get(content, "retain");
+    }
+    let old = host.root;
+    host.clear_accessibility();
+    host.root = get(root, "retain");
+    host.generation = s.generation;
+    ax_root = root;
+    ax_generation = s.generation;
+    ax_items.append(items);
+    for i in items.len { let added = ax_indices.insert(items[i].object, i); }
+    set_value(content, "setAccessibilityChildren:", children);
+    if old != 0 {
+        ax_post(ax_notify, old, string("AXUIElementDestroyed"));
+        notify0(system.msg, old, selector("release"));
+    }
+    ax_post(ax_notify, content, string("AXLayoutChanged"));
+    if focused != 0 { ax_post(ax_notify, focused, string("AXFocusedUIElementChanged")); }
+    true
+}
+fn close(host: AccessibilityHost&) {
+    if host.root == 0 || host.root != ax_root { return; }
+    let pool = pool_push(system.push);
+    defer pool_pop(system.pop, pool);
+    let restore = host.attached();
+    host.clear_accessibility();
+    if restore { set_value(host.view, "setAccessibilityChildren:", host.previous); }
+    ax_post(ax_notify, host.root, string("AXUIElementDestroyed"));
+    notify0(system.msg, host.root, selector("release"));
+    notify0(system.msg, host.previous, selector("release"));
+    notify0(system.msg, host.view, selector("release"));
+    host.root = 0;
+    host.previous = 0;
+    host.view = 0;
+    host.generation = 0;
+}
+fn drain(host: AccessibilityHost&, s: kgpui::Semantics&, state: kgpui::State&, actions: i64[>..<]&) -> i64 {
+    if host.root == 0 || host.root != ax_root { return 0; }
+    let pool = pool_push(system.push);
+    defer pool_pop(system.pop, pool);
+    defer ax_events.clear();
+    defer ax_bytes.clear();
+    host.edits.clear();
+    host.bytes.clear();
+    if host.generation != s.generation || !host.attached() { return 0; }
+    host.bytes.append(ax_bytes);
+    var count = 0;
+    for event in ax_events {
+        match event.kind {
+            Press => {
+                let action = s.press_semantic(event.target, state);
+                if action > 0 { actions.push(action); count++; }
+            },
+            Focus => { if s.focus_semantic(event.target, state) { count++; } },
+            _ => { host.edits.push(event); count++; },
+        }
+    }
+    count
+}
+// Combine a field's replacement and selected range into one undo entry.
+fn edit_field(host: AccessibilityHost&, s: kgpui::Semantics&, id: i64, e: kgpui::Editor&) -> bool {
+    if host.root == 0 || host.root != ax_root || host.generation != s.generation || id <= 0 { return false; }
+    var value: u8[>..] = [];
+    var found = false;
+    var range = AXRange { .. };
+    for i in host.edits.len {
+        let event = host.edits[i];
+        if event.target.id != id { continue; }
+        if !found { value.append(e.text); found = true; }
+        if event.kind == AXKind.Value {
+            value.clear();
+            value.append(host.bytes[event.start..event.end]);
+            range = AXRange { kgpui::utf16_length(value) as u64, 0 };
+        } else { range = event.range; }
+        host.edits[i].target.id = 0;
+    }
+    if !found { return false; }
+    let pool = pool_push(system.push);
+    defer pool_pop(system.pop, pool);
+    if !host.attached() { return false; }
+    s.edit_semantic(kgpui::SemanticTarget { host.generation, id }, e, value, range.location as i64, (range.location + range.length) as i64)
+}
