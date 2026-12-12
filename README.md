@@ -18,6 +18,14 @@ Run `k examples/elements.k` for a [declarative counter](examples/elements.k). Bu
 
 Call `paint_elements` and `describe_elements` after layout or input changes. Both use the same declarations. Labels inherit foreground and size. Supply a separate accessible name when the visible text needs context. The default desktop measurement uses the built-in font at its fixed size. For custom typography, call `measure_elements` on the draft inside `render_elements` with a function returning logical width and height.
 
+## Routed input
+
+Use [`host.begin_event_frame(tree)`](tests/routed_gpu.k) with a callback returning `kgpui::EventReply`. A headless caller can use [`batch.route_input`](tests/routed_input.k) with the same callback. Use `track_pointer()` for a hit target and `track_focus()` for a focusable element. An ancestor can style its subtree using `hover` and `focus_within`.
+
+Filter on `kind`, `phase` and `current`. During capture the callback visits parents first. During bubbling it visits the target first. Both phases include the target. `target` stays fixed during a dispatch. On a primary drag, `hit` identifies the enabled element under the pointer while `target` follows capture. Use `tree.contains_target(panel, event.hit)` from a scope listener to detect outside presses. The new `WindowInput.Auxiliary` variant carries non-primary mouse buttons.
+
+Return `stop` to end propagation and `prevent` to cancel the default action. Set `redraw` when the view changes, or supply a positive `action` for the host queue. A prevented release still clears pointer capture. Clicks from primary releases and keyboard activation can be canceled separately. Hover and focus boundary notifications report committed changes and skip ancestors common to both paths. Apply structural updates after the input batch.
+
 ## Multiple native windows
 
 Build and run the [shared counter](examples/windows.k) from the repository root. Click either button to increment both counters, press R to reset, or close one window to continue in the other.

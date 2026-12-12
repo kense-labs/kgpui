@@ -31,9 +31,18 @@ struct EditRoute { target: i64, blur: i64, keyboard_action: bool }
 fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:] = []) -> bool {
     route_filtered(tree, state, pointer, actions, bindings, events, focused, routes, commands) { i, focus, output => false }
 }
+enum StreamStep { Before, Deliver { input: kgpui::WindowInput } }
 // Deliver shortcuts before default traversal and activation. The last
 // callback also runs on empty batches, so a timer wake can expire a prefix.
 fn route_filtered<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:]) -> bool {
+    route_stream(tree, state, pointer, actions, events, focused, routes, commands) { i, batch, current, output, step =>
+        let stage: StreamStep = step; match stage {
+            Deliver d => { batch.route(tree, current, d.input, bindings, output); false },
+            Before => F(i, current.focus, &output),
+        }
+    }
+}
+fn route_stream<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:]) -> bool {
     routes.clear();
     routes.resize(events.len, EditRoute { .. });
     var batch = kgpui::begin_input(state, kgpui::Point { pointer.x, pointer.y }, actions);
@@ -44,7 +53,7 @@ fn route_filtered<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&
             if routes.len == 0 { routes.push(EditRoute { .. }); }
             routes[0].blur = state.focus;
         }
-        batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions);
+        let ignored = F(0, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Blur });
     }
     else {
         var next = 0;
@@ -54,7 +63,7 @@ fn route_filtered<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&
                 if commands[next].id > 0 { actions.push(commands[next].id); }
                 next++;
             }
-            let handled = F(i, state.focus, &actions);
+            let handled = F(i, &batch, &state, &actions, StreamStep.Before);
             if i == events.len { break; }
             let e = events[i];
             let focus = state.focus;
@@ -64,23 +73,29 @@ fn route_filtered<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&
                 batch.changed = true;
                 continue;
             }
+            var consumed = false;
             if e.kind == gfx::EVENT_FOCUS_LOST {
-                batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions);
+                consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Blur });
             } else if e.kind == gfx::EVENT_MOUSE_BUTTON || e.kind == gfx::EVENT_MOUSE_MOTION {
                 let left = e.kind == gfx::EVENT_MOUSE_BUTTON && e.button == gfx::MOUSE_LEFT;
                 // The host can synthesize a button release before focus loss.
                 if left && !e.down && i + 1 < events.len && events[i + 1].kind == gfx::EVENT_FOCUS_LOST { continue; }
-                batch.route(tree, state, kgpui::WindowInput.Pointer { e.x, e.y, left && e.down, left && !e.down }, bindings, actions);
+                if !left && e.kind == gfx::EVENT_MOUSE_BUTTON {
+                    let button = if e.button == gfx::MOUSE_RIGHT { kgpui::PointerButton.Secondary } else if e.button == gfx::MOUSE_MIDDLE { kgpui::PointerButton.Middle } else { kgpui::PointerButton.Other };
+                    consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Auxiliary { e.x, e.y, button, e.down } });
+                } else {
+                    consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Pointer { e.x, e.y, left && e.down, left && !e.down } });
+                }
             } else if e.kind == gfx::EVENT_MOUSE_WHEEL {
-                batch.route(tree, state, kgpui::WindowInput.Wheel { -e.y * 32 }, bindings, actions);
+                consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Wheel { -e.y * 32 } });
             } else if e.kind == gfx::EVENT_KEY {
                 let activate = e.scancode == gfx::scancode("Return") || e.scancode == gfx::scancode("Space");
                 let key = kgpui::WindowInput.Key { e.scancode, e.mods, e.down, e.repeat, e.scancode == gfx::scancode("Tab"), (e.mods & gfx::MOD_SHIFT) != 0, activate };
-                batch.route(tree, state, key, bindings, actions);
+                consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { key });
             }
-            routes[i].keyboard_action = e.kind == gfx::EVENT_KEY && actions.len > before;
+            routes[i].keyboard_action = e.kind == gfx::EVENT_KEY && (consumed || actions.len > before);
             if focus != state.focus { routes[i].blur = focus; }
-            else if actions.len == before && (e.kind == gfx::EVENT_KEY || e.kind == gfx::EVENT_TEXT || e.kind == PREEDIT) {
+            else if !consumed && actions.len == before && (e.kind == gfx::EVENT_KEY || e.kind == gfx::EVENT_TEXT || e.kind == PREEDIT) {
                 routes[i].target = focus;
             }
         }
@@ -88,6 +103,29 @@ fn route_filtered<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&
     pointer.x = batch.cursor.x;
     pointer.y = batch.cursor.y;
     batch.end_input(tree, state, actions)
+}
+
+fn route_listeners<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&) -> bool {
+    route_stream(tree, state, pointer, actions, events, focused, routes, []) { i, batch, current, output, step =>
+        let stage: StreamStep = step; match stage {
+            Before => {
+                if i == events.len {
+                    let old = current;
+                    let refresh = kgpui::dispatch(current, tree.targets, kgpui::Input { x: batch.cursor.x, y: batch.cursor.y, .. });
+                    batch.transitions(tree, output, old, current) { signal => F(signal) };
+                }
+                false
+            },
+            Deliver d => batch.route_input(tree, current, d.input, bindings, output) { signal => F(signal) },
+        }
+    }
+}
+fn begin_event_frame<F>(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:] = []) -> bool {
+    if !host.opened || host.active || tree.nodes.len == 0 || !gfx::frame() { return false; }
+    let events = gfx::events();
+    let focused = host.prepare_input(tree);
+    let changed = route_listeners(tree, host.state, host.pointer, host.actions, bindings, events, focused, host.routes) { signal => F(signal) };
+    host.finish_input(tree, events, focused, changed)
 }
 
 fn color(c: kgpui::Color) -> ui::Color { ui::rgb(c.r, c.g, c.b) }

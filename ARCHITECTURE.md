@@ -178,3 +178,9 @@ The [presentation layer](presentation/elements.k) owns element values and copies
 The caller owns the tree, scene, semantics and interaction state. Keep one tree paired with each view. Use `mount_elements_with` to configure layout constraints on the draft before layout while preserving its IDs and parents. Paint callbacks run after each visible element's background and label and before its focus ring. Reserve element IDs as texture keys for quad rasterization. Check the paint return value before presenting the scene. Accessibility snapshots flatten anonymous groups, omit hidden elements and restrict interaction to the active scope.
 
 The [bounded rebuild model](verification/ElementRebuild.tla) explores two child IDs, one scroll container, eligibility changes and duplicate declarations. The [K tests](tests/elements.k) exercise the actual layout, input, paint and accessibility paths.
+
+## Input propagation
+
+[Domain routing](domain/interaction/routed.k) resolves enabled hit targets and computes the part of a path entered or left within the active modal scope. [Application routing](application/routed_input.k) delivers each physical input, applies uncanceled defaults, announces hover and focus changes, then offers a pending activation as a cancelable click. The desktop adapter translates native events and records edit destinations in order. The presentation layer reads the resulting state for nested hover and focus styles.
+
+The [release model](verification/RoutedInput.tla) checks phase order, scope isolation, independent stop and prevent flags, capture cleanup and click eligibility. The K release matrix exercises all stop positions and cancellation masks with the pointer inside or outside a three-level tree, both with and without a modal scope.
