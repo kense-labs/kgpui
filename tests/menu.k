@@ -1,0 +1,31 @@
+import kgpui from "..";
+import std;
+fn main() {
+    var bar = kgpui::MenuBar { .. };
+    assert(bar.add_menu_action(-1, "Orphan", 1) == -1 && !bar.valid_menu());
+    let root = bar.add_menu(-1, "应用");
+    assert(root == 0 && bar.add_services(root, "服务") == 1 && bar.add_services(root, "Services") == -1);
+    assert(bar.add_separator(root) == 2);
+    let nested = bar.add_menu(root, "编辑");
+    let copy = bar.add_menu_action(nested, "复制", 7, "c", kgpui::MenuOptions { role: kgpui::MenuRole.Copy, modifiers: kgpui::MENU_COMMAND, .. });
+    assert(bar.add_menu(copy, "bad") < 0 && bar.add_menu_action(root, "", 1) < 0 && bar.add_menu(-1, "a\0b") < 0);
+    assert(bar.valid_menu() && bar.menu_action(copy) == 7 && bar.menu_action(1) == 0 && bar.menu_action(-1) == 0);
+    bar.items[root].options.disabled = true;
+    assert(bar.menu_action(copy) == 0);
+    bar.items[root].options.disabled = false;
+    bar.items[nested].parent = nested;
+    assert(!bar.valid_menu() && bar.menu_action(copy) == 0);
+    bar.items[nested].parent = root;
+    var app = kgpui::App<bool> { .. };
+    let win = app.open_window(1);
+    var actions: i64[>..<] = [];
+    let route = kgpui::MenuRoute { win, 1 };
+    assert(!app.dispatch_menu(route, 2, 7, actions));
+    assert(app.dispatch_menu(route, 1, bar.menu_action(copy), actions));
+    let other = app.open_window(2);
+    assert(!app.dispatch_menu(route, 1, 7, actions));
+    assert(app.close_window(win));
+    let fresh = app.open_window(3);
+    assert(fresh.slot == win.slot && !app.dispatch_menu(route, 1, 7, actions) && actions.len == 1);
+    print("Menu hierarchy, inherited disablement and window generation checks passed");
+}

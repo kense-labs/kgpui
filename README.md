@@ -26,7 +26,7 @@ Import `kgpui.windows` and call `if windows::serve() { return; }` at the start o
 
 Keep one `windows::Surface` and one tree per window. Pass the tree root ID to `open` and defer `close`. Pair every successful `begin_frame` with `finish_frame`. A clean frame can replay the child's retained scene. If encoding fails, retry with a smaller scene or close the surface. The transport caps packets at 64 MiB, scenes at 131,072 commands and 1,048,576 path points. Upload process-local RGBA assets with `surface.upload_asset` before referencing their keys. [Integration tests](tests/windows.k) cover independent GPU readback, asset updates, stale owners and unexpected child exit.
 
-The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. Native menus, cross-process drag, composition updates and occlusion reporting still require work. Tests exercise hidden native windows on macOS.
+The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. Cross-process drag, composition updates and occlusion reporting still require work. The optional AppKit menu bar belongs to the process that installs it. Tests exercise hidden native windows on macOS.
 
 ## Use the library
 
@@ -63,6 +63,16 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 - [Semantics](domain/accessibility/semantics.k) builds an owned tree with hit testing, focus and revision-checked text actions. Assistive technology still needs a platform adapter. The browser module serializes commands and requires a host to display them.
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, native accessibility integration, OS-level drag between windows and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
+
+## Application menus
+
+Build a `kgpui::MenuBar` with `add_menu(-1, title)` for each top-level menu. Use returned indices as parents for submenus, separators, Services and actions. Each action has a positive ID. Configure checked or disabled state, editing role and shortcut modifiers with `MenuOptions`. Disabling a submenu disables its descendants. The model owns UTF-8 labels and key equivalents and accepts up to 4,096 entries.
+
+On macOS, import `kgpui.macos` and call `menus.install(bar)` on a `macos::MenuHost` on the main thread after opening the desktop host. Call `menus.drain(host.actions)` after `begin_frame` and before handling the actions. Mark the host dirty if a command needs a repaint. `take_will_open()` consumes the pending menu-open notification. For an application with window entities, pair `install_window(app, owner, bar)` with `drain_window(app, actions)`. Only the active drawable owner can receive a command.
+
+Drain before replacing the menu. A successful installation discards commands from the previous snapshot. A failed validation keeps the installed menu. Reinstall after changing labels, checkmarks, shortcuts or enabled state. Call `menus.close()` before shutting down the host to restore the previous menu. AppKit can retain the first Services menu for the process lifetime, so the adapter moves it between menu trees and restores its original parent.
+
+See [the native example](examples/menu.k). The View menu toggles the background with Command+B and resets it with Command+R. It uses the optional K v0.4.1 toolchain described below. This adapter covers the process menu bar. Dock menus and forwarding commands between window processes are still open.
 
 ## System cursors
 
