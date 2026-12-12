@@ -236,6 +236,12 @@ Use a separate positive image key for each distinct raster in a frame. Opaque sq
 
 ## Layered box shadows
 
+Use `div(7).rounded_full().shadow_sm()` for a raised pill. Use `rounded_t`, `rounded_b`, `rounded_l`, `rounded_r` or the individual corner setters such as `rounded_tl` to override only selected corners. Each radius is capped at half the shorter side after layout.
+
+The [element helpers](presentation/decoration.k) support `shadow_xs`, `shadow_sm`, `shadow_md`, `shadow_lg`, `shadow_xl`, `shadow_2xl` and `shadow_none`. Use `element.shadow(outer, inner)` for two custom layers or `element.shadow(layer)` for one. For longer stacks, call `draft.set_shadows(index, layers)` after adding the child. It copies and replaces the stack for this render. Invalid layers reject the draft.
+
+Drop shadows paint before the fill, inset shadows before content, and borders after descendants. An ancestor clip can cut through a shadow even when the element itself is outside the viewport. Decorations inherit element opacity and do not extend hit targets. The painter allocates texture keys down from the largest exact integer, skipping element IDs and images already in the scene. Use low, distinct keys for additional images in custom painters. See the [pixel tests](tests/decoration_gpu.k).
+
 Call `scene.paint_drop_shadows(mask, box, corners, layers, first_key, scale, opacity)` before drawing the background. Call `scene.paint_inset_shadows` with the same arguments afterwards. Both calls return a success flag. Use `uniform_corners(8)` or clockwise `CornerRadii` starting at the top left. Each `BoxShadow` sets an offset, blur radius (Gaussian sigma), signed spread radius, RGB ink, opacity and inset flag in logical coordinates. Positive spread expands an outer silhouette and contracts an inset hole. The legacy `scene.shadow` keeps its three box filters.
 
 Reserve consecutive positive image keys starting at `first_key`, one per input layer including skipped entries. The [renderer](presentation/box_shadow.k) derives revisions from the visible geometry and paint. Scale defaults to 1 and accepts values up to 8. Each clipped layer can cover up to 4,194,304 device pixels with sides up to 8,192. A pass can add up to 16,777,216 pixels. Invalid layers or conflicting keys reject their pass before drawing. Quads, images and shadows share up to 16 MiB of cached pixels across scene resets. Call `scene.clear_raster_cache()` or the existing `scene.clear_shadow_cache()` to discard those entries.
