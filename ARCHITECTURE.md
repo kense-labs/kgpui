@@ -25,8 +25,10 @@ The arrows indicate source dependencies. The adapters accept and return types ow
 | [Editing](domain/editing.k) | Editor, history, grapheme boundaries, visual carets and line plans | Logical indices address graphemes. UTF-16 conversion and validation happen before a replacement mutates history. |
 | [Layout](domain/layout.k) | Tree, styles, grid tracks, paragraph measurements and list heights | A node has a positive unique ID and a parent that already exists. A fitted paragraph belongs to the measured width and editor revision. |
 | [Interaction](domain/interaction.k) | Input dispatch, gestures, touch sessions, shortcuts, motion | Pointer release activates the captured target only while it remains enabled and under the pointer. |
-| [Graphics](domain/graphics.k) | Paths, masks, SVG, PNG and image fitting | Decoding or rasterizing an invalid resource leaves the last complete image intact. |
+| [Graphics](domain/graphics.k) | Paths, masks, SVG, PNG, image fitting, font outlines and Latin glyph runs | Decoding or rasterizing an invalid resource leaves the last complete image intact. |
 | [Accessibility](domain/accessibility.k) | Semantic tree, role, name, bounds and action target | A target belongs to one snapshot. Reusing the node ID in another snapshot cannot revive it. |
+
+[Glyph runs](domain/graphics/opentype.k) own font-unit metrics and source byte intervals. [Label presentation](presentation/font.k) maps these to device coordinates and scene images. The [cluster model](verification/Clusters.tla) checks bounded cursor movement and byte coverage through nested ligature merges.
 
 The contexts share value types through [domain/shared](domain/shared). Layout consumes editing metrics, interaction uses layout hit targets and accessibility reads editor selections. Graphics and state do not require editing or presentation.
 

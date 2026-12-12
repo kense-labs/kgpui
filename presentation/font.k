@@ -13,30 +13,22 @@ fn rasterize_label(scene: Scene&, index: i64, face: TrueTypeFace, key: i64, vers
         Text t => {
             if t.rtl || t.start < 0 || t.length < 1 || t.length > 4096 || t.start > scene.bytes.len - t.length { return false; }
             let text = scene.bytes[t.start..t.start + t.length];
-            if !valid_utf8(text) { return false; }
             let size = (if t.size > 0 { t.size } else { default_size }) * scale;
             if !(size > 0 && size <= 4096) { return false; }
             let unit = size / face.units;
-            var ids: i64[>..<] = [];
-            var at = 0;
-            var width: f32 = 0;
-            while at < text.len {
-                let cp, n = utf8_decode(text, at);
-                let id = face.glyph_id(cp);
-                if id == 0 { return false; }
-                ids.push(id);
-                width += face.glyph_advance(id) * unit;
-                at += n;
-            }
+            var run = GlyphRun { .. };
+            if !face.shape_latin(text, run) { return false; }
+            let width = run.width * unit;
             if t.ellipsis && width > r.w * scale { return false; }
             if !bitmap.reset(ceil(r.w * scale) as i64, ceil(r.h * scale) as i64) { return false; }
             var x: f32 = if t.left { 0.0 } else { (bitmap.width - width) / 2 };
             let baseline = (bitmap.height + (face.ascent + face.descent) * unit) / 2;
             var path = SvgPath { .. };
-            for id in ids {
-                if !face.glyph_path(id, Point { x, baseline }, size, path) { return false; }
+            for glyph in run.glyphs {
+                let origin = Point { x + glyph.dx * unit, baseline - glyph.dy * unit };
+                if !face.glyph_path(glyph.id, origin, size, path) { return false; }
                 if path.starts.len > 0 && !bitmap.fill_svg(path) { return false; }
-                x += face.glyph_advance(id) * unit;
+                x += glyph.advance * unit;
             }
         },
         _ => { return false; },

@@ -4,8 +4,9 @@ import std;
 
 // Borrow the sfnt tables. Their backing bytes must outlive the face.
 struct TrueTypeFace {
-    mapping: const u8[:], metrics: const u8[:], locations: const u8[:], outlines: const u8[:],
-    units:   i64, ascent: i64, descent: i64, count: i64, advances: i64, long_offsets: bool,
+    substitutions: const u8[:], positions: const u8[:], definitions: const u8[:],
+    mapping:       const u8[:], metrics: const u8[:], locations: const u8[:], outlines: const u8[:],
+    units:         i64, ascent: i64, descent: i64, count: i64, advances: i64, long_offsets: bool,
 }
 fn tt16(s: const u8[:], i: i64) -> i64 { binary::u16be(s, i) }
 fn tt32(s: const u8[:], i: i64) -> i64 { binary::u32be(s, i) }
@@ -46,13 +47,14 @@ fn tt_location(f: TrueTypeFace, id: i64) -> i64 {
     if f.long_offsets { tt32(f.locations, id * 4) } else { 2 * tt16(f.locations, id * 2) }
 }
 fn truetype(s: const u8[:]) -> TrueTypeFace, bool {
-    let empty = TrueTypeFace { mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], .. };
+    let empty = TrueTypeFace { substitutions: s[..0], positions: s[..0], definitions: s[..0], mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], .. };
     if s.len < 12 || tt32(s, 0) != 65536 || 12 + 16 * tt16(s, 4) > s.len { return empty, false; }
     let head = tt_table(s, "head");
     let hhea = tt_table(s, "hhea");
     let maxp = tt_table(s, "maxp");
     if head.len < 54 || hhea.len < 36 || maxp.len < 6 || tt16(head, 50) > 1 { return empty, false; }
     let f = TrueTypeFace {
+        tt_table(s, "GSUB"), tt_table(s, "GPOS"), tt_table(s, "GDEF"),
         tt_mapping(tt_table(s, "cmap")), tt_table(s, "hmtx"), tt_table(s, "loca"), tt_table(s, "glyf"),
         tt16(head, 18), tt_signed(tt16(hhea, 4), 65536), tt_signed(tt16(hhea, 6), 65536),
         tt16(maxp, 4), tt16(hhea, 34), tt16(head, 50) == 1,
