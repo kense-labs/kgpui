@@ -1,4 +1,5 @@
 namespace kgpui;
+import math;
 
 // GDEF 1.2 MarkGlyphSetsDef uses 32-bit coverage offsets.
 fn mark_filter(gdef: const u8[:], index: i64) -> const u8[:] {
@@ -10,12 +11,19 @@ fn mark_filter(gdef: const u8[:], index: i64) -> const u8[:] {
     if offset < 4 || offset >= sets.len { return empty; }
     sets[offset..]
 }
-fn anchor_point(s: const u8[:]) -> i64, i64, bool {
+fn anchor_point(gdef: const u8[:], coords: const f32[:], s: const u8[:]) -> f64, f64, bool {
     if s.len < 6 || tt16(s, 0) < 1 || tt16(s, 0) > 3 { return 0, 0, false; }
-    return tt_signed(tt16(s, 2), 65536), tt_signed(tt16(s, 4), 65536), true;
+    var x: f64 = tt_signed(tt16(s, 2), 65536);
+    var y: f64 = tt_signed(tt16(s, 4), 65536);
+    if tt16(s, 0) == 3 {
+        if s.len < 10 { return 0, 0, false; }
+        x += layout_delta(gdef, coords, s, tt16(s, 6));
+        y += layout_delta(gdef, coords, s, tt16(s, 8));
+    }
+    return x, y, true;
 }
 // MarkBasePos and MarkMarkPos share the same coverage and anchor matrix.
-fn attach_mark(s: const u8[:], parent: PositionedGlyph, mark: PositionedGlyph&, distance: i64, ligature: bool = false) -> bool {
+fn attach_mark(gdef: const u8[:], coords: const f32[:], s: const u8[:], parent: PositionedGlyph, mark: PositionedGlyph&, distance: i64, ligature: bool = false) -> bool {
     if s.len < 12 || tt16(s, 0) != 1 { return false; }
     let index = ot_index(ot_child(s, 2), mark.id);
     var row = ot_index(ot_child(s, 4), parent.id);
@@ -35,15 +43,16 @@ fn attach_mark(s: const u8[:], parent: PositionedGlyph, mark: PositionedGlyph&, 
     }
     let column = tt16(marks, 2 + 4 * index);
     if column >= columns { return false; }
-    let mx, my, valid = anchor_point(ot_child(marks, 4 + 4 * index));
-    let px, py, found = anchor_point(ot_child(anchors, 2 + 2 * (row * columns + column)));
+    let mx, my, valid = anchor_point(gdef, coords, ot_child(marks, 4 + 4 * index));
+    let px, py, found = anchor_point(gdef, coords, ot_child(anchors, 2 + 2 * (row * columns + column)));
     if !valid || !found { return false; }
-    mark.dx = parent.dx + px - mx - distance;
-    mark.dy = parent.dy + py - my;
+    // Fractional variation deltas can cancel between the two anchors.
+    mark.dx = parent.dx + (floor(px - mx + 0.5) as i64) - distance;
+    mark.dy = parent.dy + (floor(py - my + 0.5) as i64);
     mark.attached = true;
     true
 }
-fn position_marks(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyph[:], rtl: bool, budget: i64&) -> bool {
+fn position_marks(gdef: const u8[:], coords: const f32[:], lookup: const u8[:], glyphs: PositionedGlyph[:], rtl: bool, budget: i64&) -> bool {
     let flags = tt16(lookup, 2);
     if flags != 0 && flags != 16 && (flags & 255) != 0 { return true; }
     let n = tt16(lookup, 4);
@@ -81,7 +90,7 @@ fn position_marks(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyp
                 let distance = pen - (if kind != 6 { base_x } else { previous_x });
                 if parent < 0 { continue; }
                 let anchor = glyphs[parent];
-                if attach_mark(s, anchor, glyphs[at], distance, kind == 5) { break; }
+                if attach_mark(gdef, coords, s, anchor, glyphs[at], distance, kind == 5) { break; }
             }
             previous = at;
             // An unanchored RTL mark shares its base origin in visual order.

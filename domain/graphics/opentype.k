@@ -1,4 +1,5 @@
 namespace kgpui;
+import math;
 
 // Units are font design units. Clusters are half-open UTF-8 byte ranges.
 struct PositionedGlyph {
@@ -56,7 +57,7 @@ fn ot_index(s: const u8[:], id: i64, classes: bool = false) -> i64 {
 }
 
 // Select default script features, deduplicate references and preserve LookupList order.
-fn ot_plan(s: const u8[:], substitutions: bool, active: i64[:], script_tag: const u8[:] = "latn", stage: i64 = 0) -> bool {
+fn ot_plan(s: const u8[:], substitutions: bool, active: i64[:], script_tag: const u8[:] = "latn", stage: i64 = 0, coords: const f32[:] = []) -> bool {
     if s.len < 10 || tt16(s, 0) != 1 { return false; }
     let scripts = ot_child(s, 4);
     var script = ot_find(scripts, script_tag);
@@ -64,6 +65,7 @@ fn ot_plan(s: const u8[:], substitutions: bool, active: i64[:], script_tag: cons
     if script.len == 0 { return true; }
     let lang = ot_child(script, 0);
     let features = ot_child(s, 6);
+    let alternates = feature_alternates(s, coords);
     if lang.len == 0 { return true; }
     if lang.len < 6 || features.len < 2 || 6 + 2 * tt16(lang, 4) > lang.len { return false; }
     var budget = 65536;
@@ -74,7 +76,8 @@ fn ot_plan(s: const u8[:], substitutions: bool, active: i64[:], script_tag: cons
         if index >= tt16(features, 0) || p + 6 > features.len { return false; }
         let tag = features[p..p + 4];
         var mask = ALL_FORMS;
-        if script_tag == "arab" && substitutions {
+        if substitutions && (tag == "rvrn") != (stage == -1) { continue; }
+        if script_tag == "arab" && substitutions && stage != -1 {
             if tag == "isol" { mask = FORM_ISOL; }
             else if tag == "fina" { mask = FORM_FINA; }
             else if tag == "init" { mask = FORM_INIT; }
@@ -82,12 +85,12 @@ fn ot_plan(s: const u8[:], substitutions: bool, active: i64[:], script_tag: cons
             let phase = if mask != ALL_FORMS { 1 } else if tag == "rlig" { 2 } else if tag == "ccmp" || tag == "locl" || i == 0 { 0 } else { 3 };
             if stage != phase { continue; }
         }
-        if i != 0 && mask == ALL_FORMS {
+        if i != 0 && mask == ALL_FORMS && stage != -1 {
             if substitutions {
                 if tag != "liga" && tag != "clig" && tag != "rlig" && tag != "calt" && tag != "ccmp" && !(script_tag == "arab" && (tag == "rclt" || tag == "locl")) { continue; }
             } else if tag != "kern" && tag != "mark" && tag != "mkmk" && tag != "curs" { continue; }
         }
-        let feature = ot_child(features, p + 4);
+        let feature = select_feature(features, index, alternates);
         if feature.len < 4 || 4 + 2 * tt16(feature, 2) > feature.len { return false; }
         budget -= tt16(feature, 2);
         if budget < 0 { return false; }
@@ -104,14 +107,21 @@ fn ot_value_size(format: i64) -> i64 {
     for i in 8 { if (format & (1 << i)) != 0 { n += 2; } }
     n
 }
-fn ot_position(g: PositionedGlyph&, s: const u8[:], format: i64) {
+fn ot_position(g: PositionedGlyph&, s: const u8[:], format: i64, parent: const u8[:], gdef: const u8[:], coords: const f32[:]) {
     var p = 0;
-    if (format & 1) != 0 { g.dx += tt_signed(tt16(s, p), 65536); p += 2; }
-    if (format & 2) != 0 { g.dy += tt_signed(tt16(s, p), 65536); p += 2; }
-    if (format & 4) != 0 { g.advance += tt_signed(tt16(s, p), 65536); }
+    for i in 8 {
+        if (format & (1 << i)) == 0 { continue; }
+        let raw = tt16(s, p);
+        p += 2;
+        if i == 3 || i == 7 { continue; }
+        let amount = if i < 4 { tt_signed(raw, 65536) } else { floor(layout_delta(gdef, coords, parent, raw) + 0.5) as i64 };
+        if i == 0 || i == 4 { g.dx += amount; }
+        else if i == 1 || i == 5 { g.dy += amount; }
+        else { g.advance += amount; }
+    }
 }
 // Return the next cursor step, or zero to try the next subtable.
-fn ot_pair(s: const u8[:], glyphs: PositionedGlyph[:], a: i64, b: i64) -> i64 {
+fn ot_pair(gdef: const u8[:], coords: const f32[:], s: const u8[:], glyphs: PositionedGlyph[:], a: i64, b: i64) -> i64 {
     if s.len < 10 { return 0; }
     let coverage = ot_index(ot_child(s, 2), glyphs[a].id);
     if coverage < 0 { return 0; }
@@ -145,8 +155,8 @@ fn ot_pair(s: const u8[:], glyphs: PositionedGlyph[:], a: i64, b: i64) -> i64 {
         p = 16 + (left * columns + right) * stride;
     } else { return 0; }
     if p + stride > records.len { return 0; }
-    glyphs[a].ot_position(records[p..], v1);
-    glyphs[b].ot_position(records[p + first..], v2);
+    glyphs[a].ot_position(records[p..], v1, records, gdef, coords);
+    glyphs[b].ot_position(records[p + first..], v2, records, gdef, coords);
     if v2 != 0 { b - a + 1 } else { b - a }
 }
 
@@ -167,7 +177,7 @@ fn lookup_ignores(gdef: const u8[:], lookup: const u8[:], id: i64) -> bool {
     let flags = tt16(lookup, 2);
     var filter = LigatureFilter { flags, ot_child(gdef, 4), gdef[..0], ot_child(gdef, 10) };
     if flags > 1 {
-        if (flags & 224) != 0 || filter.classes.len == 0 { return true; }
+        if (flags & 224) != 0 { return true; }
         if (flags & 16) != 0 {
             let offset = 6 + 2 * tt16(lookup, 4);
             if offset + 2 > lookup.len { return true; }
@@ -381,6 +391,7 @@ recursive fn ot_substitute(gdef: const u8[:], list: const u8[:], lookup: const u
     0
 }
 fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool, script_tag: const u8[:] = "latn", stage: i64 = 0) -> bool {
+    let coords = face.variation.coords[..min(face.axis_count(), 16)];
     let table = if substitutions { face.substitutions } else { face.positions };
     if table.len == 0 {
         if substitutions && script_tag == "arab" {
@@ -390,7 +401,7 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool, script_tag:
     }
     let list = ot_child(table, 8);
     var active = [0; 1024];
-    if !ot_plan(table, substitutions, active, script_tag, stage) || list.len < 2 { return false; }
+    if !ot_plan(table, substitutions, active, script_tag, stage, coords) || list.len < 2 { return false; }
     if substitutions && script_tag == "arab" && stage == 1 {
         let available = available_forms(active);
         for g in run.glyphs { if g.form > FORM_ISOL && (available & g.form) == 0 { return false; } }
@@ -407,11 +418,11 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool, script_tag:
         }
         let rtl = script_tag == "arab" || script_tag == "hebr";
         if !substitutions && kind == 3 {
-            if !position_cursive(face.definitions, lookup, run.glyphs, rtl, budget) { return false; }
+            if !position_cursive(face.definitions, coords, lookup, run.glyphs, rtl, budget) { return false; }
             continue;
         }
         if !substitutions && (kind == 4 || kind == 5 || kind == 6) {
-            if !position_marks(face.definitions, lookup, run.glyphs, rtl, budget) { return false; }
+            if !position_marks(face.definitions, coords, lookup, run.glyphs, rtl, budget) { return false; }
             continue;
         }
         var at = 0;
@@ -424,7 +435,7 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool, script_tag:
                 at += max(1, step);
                 continue;
             }
-            let step = ot_adjust(face.definitions, list, lookup, run, at, budget, 0);
+            let step = ot_adjust(face.definitions, coords, list, lookup, run, at, budget, 0);
             at += max(1, step);
         }
     }
@@ -452,6 +463,13 @@ fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_ta
             if end < 0 { return false; }
             if end > at { at = end; continue; }
         }
+        if !arabic && at + n < text.len && text[at + n] >= 128 {
+            let glyph, finish = face.composed_glyph(text, cp, at + n);
+            if glyph == 0 { return false; }
+            run.glyphs.push(PositionedGlyph { id: glyph, start: at, end: finish, .. });
+            at = finish;
+            continue;
+        }
         let control = arabic && (cp == 0x200c || cp == 0x200d);
         let id = if control { face.count } else { face.glyph_id(cp) };
         if id == 0 { return false; }
@@ -459,6 +477,8 @@ fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_ta
         at += n;
     }
     if arabic { reorder_shadda(run.glyphs, text); }
+    // Required variation alternates precede script-specific substitution.
+    if face.variation.axes.len > 0 && !face.ot_apply(run, true, script_tag, -1) { return false; }
     // Composition precedes positional forms, required ligatures and contextual alternates.
     let stages = if arabic { 4 } else { 1 };
     for stage in stages { if !face.ot_apply(run, true, script_tag, stage) { return false; } }
@@ -471,8 +491,18 @@ fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_ta
         }
         run.glyphs.resize(keep, PositionedGlyph { .. });
     }
-    for i in run.glyphs.len { run.glyphs[i].advance = face.glyph_advance(run.glyphs[i].id); }
+    let classes = ot_child(face.definitions, 4);
+    for i in run.glyphs.len {
+        let id = run.glyphs[i].id;
+        run.glyphs[i].advance = if ot_index(classes, id, true) == 3 { 0 } else { face.glyph_advance(id) };
+    }
     if !face.ot_apply(run, false, script_tag) { return false; }
+    let tracking = face.font_tracking();
+    if tracking != 0 {
+        for i in run.glyphs.len {
+            if run.glyphs[i].advance != 0 { run.glyphs[i].advance += tracking; }
+        }
+    }
     out.glyphs.clear();
     out.glyphs.append(run.glyphs);
     out.width = 0;

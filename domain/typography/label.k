@@ -18,6 +18,12 @@ fn covering_face(faces: const TrueTypeFace[:], cluster: const u8[:], joining: bo
         var at = 0;
         while at < cluster.len {
             let cp, n = utf8_decode(cluster, at);
+            if !joining && at + n < cluster.len && cluster[at + n] >= 128 {
+                let glyph, finish = faces[i].composed_glyph(cluster, cp, at + n);
+                if glyph == 0 { break; }
+                at = finish;
+                continue;
+            }
             if !(joining && (cp == 0x200c || cp == 0x200d)) && faces[i].glyph_id(cp) == 0 { break; }
             at += n;
         }

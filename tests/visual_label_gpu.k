@@ -145,11 +145,28 @@ fn main() {
         assert(one == (if pass == 0 { 480 } else { 768 }) && two == 2 * one);
         assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == (if pass == 2 { 0 } else { 2 }));
     }
+    let coupled, found = kgpui::truetype(embed_file("mapped.ttf"));
+    assert(found);
+    for pass in 2 {
+        let setting = kgpui::AxisSetting { "wdth", if pass == 0 { 100 } else { 150 } };
+        let mapped, applied = coupled.font_instance([kgpui::AxisSetting { "wght", 550 }, setting]);
+        assert(applied && host.begin_frame(tree, []));
+        let selected_faces = [mapped];
+        let alternate = desktop::Fonts { faces: selected_faces, revision: 11 + pass, .. };
+        scene.reset();
+        scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+        scene.label(first, first, kgpui::gray(255), "A", 40, true, false, true);
+        scene.label(second, second, kgpui::gray(255), "C", 40, true, false, true);
+        assert(host.finish_frame(scene, images, 0, alternate));
+        let pixels = gfx::read_pixels(gfx::screen());
+        assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == 2 - pass);
+        assert((pixels[..20000] == pixels[20000..]) == (pass == 1));
+    }
     scene.reset();
     scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
     scene.label(first, first, kgpui::gray(255), "OA", 40, true);
     assert(scene.rasterize_label(0, font, 1, 1));
     assert(scene.rasterize_label(1, font, 2, 1));
     assert(scene.bytes[..6] == "אבOA" && scene.bytes[6..20006] == scene.bytes[20006..]);
-    print("Variable TrueType and CFF2, RTL atlas, warm reuse, GPU pixels, bitmap equivalence and semantic bytes passed");
+    print("Coupled axes, variable TrueType and CFF2, RTL atlas, warm reuse, GPU pixels, bitmap equivalence and semantic bytes passed");
 }
