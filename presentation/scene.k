@@ -15,7 +15,7 @@ enum Paint {
     Gradient { end: Color, vertical: bool },
     Asset { key: i64, version: i64 },
     Image { key: i64, version: i64, width: i64, height: i64, start: i64 },
-    Text { start: i64, length: i64, size: f32, left: bool, ellipsis: bool, rtl: bool },
+    Text { start: i64, length: i64, size: f32, left: bool, ellipsis: bool, rtl: bool, weight: i64 = 0 },
 }
 struct Command { clip: Rect, rect: Rect, ink: Color, paint: Paint, opacity: f32 = 1 }
 struct ButtonInfo {
@@ -37,10 +37,10 @@ fn reset(scene: Scene&) {
 fn draw(scene: Scene&, mask: Rect, r: Rect, ink: Color, paint: Paint) {
     if mask.w > 0 && mask.h > 0 { scene.commands.push(Command { mask, r, ink, paint }); }
 }
-fn label(scene: Scene&, mask: Rect, r: Rect, ink: Color, text: const u8[:], size: f32 = 0, left: bool = false, ellipsis: bool = false, rtl: bool = false) {
+fn label(scene: Scene&, mask: Rect, r: Rect, ink: Color, text: const u8[:], size: f32 = 0, left: bool = false, ellipsis: bool = false, rtl: bool = false, weight: i64 = 0) {
     let start = scene.bytes.len;
     scene.bytes.append(text);
-    scene.draw(mask, r, ink, Paint.Text { start, text.len, if size > 0 && size <= 512 { size } else { 0 }, left, ellipsis, rtl });
+    scene.draw(mask, r, ink, Paint.Text { start, text.len, if size > 0 && size <= 512 { size } else { 0 }, left, ellipsis, rtl, weight });
 }
 fn surface(scene: Scene&, n: Node, face: Face, text: const u8[:], ring: Color) {
     let r = n.bounds;

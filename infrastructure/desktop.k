@@ -610,14 +610,18 @@ fn keymap_events<G>(app: kgpui::App<G>&, owner: kgpui::Entity<kgpui::Window>, ro
 }
 
 // Measure with the same built-in font used by the default presenter.
-fn render_view<F>(host: Host&, tree: kgpui::Tree&, elements: kgpui::Elements&) -> bool {
+fn render_view<F>(host: Host&, tree: kgpui::Tree&, elements: kgpui::Elements&, fonts: Fonts = Fonts { faces: [], .. }) -> bool {
     if !host.opened { return false; }
     let dim = gfx::screen_size();
     let viewport = kgpui::Rect { 0, 0, dim.x, dim.y };
     let font = ui::font(host.ctx);
     let ok = elements.render_elements(tree, host.state, viewport) { draft =>
         F(&draft);
-        let measured = draft.measure_elements() { text, size => kgpui::Size { ui::text_width(font, text), 20 } };
+        if fonts.faces.len > 0 {
+            let measured = draft.measure_fonts(fonts.faces, fonts.default_size, fonts.scale);
+        } else {
+            let measured = draft.measure_elements() { text, size => kgpui::Size { ui::text_width(font, text), 20 } };
+        }
     };
     if ok {
         host.dirty = true;

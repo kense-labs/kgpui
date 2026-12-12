@@ -17,6 +17,7 @@ struct Element {
     cursor:            CursorStyle = CursorStyle.Inherit, role: Role = Role.Group, checked: i64 = -1,
     ring:              Color, ring_width: f32,
     alpha:             f32 = 1,
+    ink_alpha:         f32 = 1, weight: i64, leading: f32,
 }
 fn div(id: i64, style: Style = Style { .. }) -> Element { Element { id: id, style: style, .. } }
 fn opacity(e: Element, factor: f32) -> Element { var out = e; out.alpha = factor; out }
@@ -30,7 +31,13 @@ fn rounded(e: Element, radius: f32) -> Element { var out = e; out.corners = unif
 fn outline(e: Element, ink: Rgba, width: f32, style: BorderStyle = BorderStyle.Solid) -> Element {
     var out = e; out.border = ink; out.widths = uniform_border(width); out.stroke = style; out
 }
-fn foreground(e: Element, ink: Color, size: f32 = 0) -> Element { var out = e; out.ink = ink; out.own_ink = true; out.size = size; out }
+fn font_weight(e: Element, weight: i64) -> Element { var out = e; out.weight = if weight > 0 { weight } else { -1 }; out }
+fn line_height(e: Element, pixels: f32) -> Element { var out = e; out.leading = if pixels > 0 { pixels } else { -1 }; out }
+fn text_size(e: Element, pixels: f32) -> Element { var out = e; out.size = if pixels > 0 { pixels } else { -1 }; out }
+fn text_color(e: Element, ink: Rgba) -> Element { var out = e; out.ink = ink.ink; out.ink_alpha = ink.alpha; out.own_ink = true; out }
+fn text_color(e: Element, ink: Color) -> Element { e.text_color(rgba(ink)) }
+fn text_color(e: Element, ink: Hsla) -> Element { e.text_color(ink.to_rgb()) }
+fn foreground(e: Element, ink: Color, size: f32 = 0) -> Element { var out = e; out.ink = ink; out.ink_alpha = 1; out.own_ink = true; out.size = size; out }
 fn hover(e: Element, fill: Rgba) -> Element { var out = e; out.hover_fill = fill; out.has_hover = true; out }
 fn pressed(e: Element, fill: Rgba) -> Element { var out = e; out.pressed_fill = fill; out.has_pressed = true; out }
 fn when_disabled(e: Element, fill: Rgba) -> Element { var out = e; out.disabled_fill = fill; out.has_disabled = true; out }
@@ -87,18 +94,20 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
         e.checked < -1 || e.checked > 1 || !valid_utf8(text) || !valid_utf8(name) {
         ui.failed = true; return -1;
     }
-    for n in [e.size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
+    for n in [e.leading, e.size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
         if n < 0 || n > 1000000 || !is_finite(n) { ui.failed = true; return -1; }
     }
-    for alpha in [e.alpha, e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha] {
+    for alpha in [e.ink_alpha, e.alpha, e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha] {
         if !(alpha >= 0 && alpha <= 1) { ui.failed = true; return -1; }
     }
     let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
-    if !valid || e.size > 512 { ui.failed = true; return -1; }
+    if !valid || e.size > 512 || e.weight < 0 || e.weight > 1000 { ui.failed = true; return -1; }
     if parent >= 0 {
         let p = ui.records[parent].element;
         e.alpha *= p.alpha;
-        if !e.own_ink { e.ink = p.ink; }
+        if !e.own_ink { e.ink = p.ink; e.ink_alpha = p.ink_alpha; }
+        if e.weight == 0 { e.weight = p.weight; }
+        if e.leading == 0 { e.leading = p.leading; }
         if e.size == 0 { e.size = p.size; }
         e.disabled = e.disabled || p.disabled || p.busy;
     } else if e.role == Role.Group { e.role = Role.Window; }
@@ -115,16 +124,65 @@ fn container<F>(ui: Elements&, parent: i64, element: Element, name: const u8[:] 
     if index >= 0 { F(&ui, index); }
     index
 }
+// CRLF is one separator. A trailing break leaves a final empty row.
+fn label_row(text: const u8[:], start: i64) -> i64, i64 {
+    var i = start;
+    while i < text.len {
+        if text[i] == 13 && i + 1 < text.len && text[i + 1] == 10 { return i, i + 2; }
+        if text[i] == 10 || text[i] == 13 { return i, i + 1; }
+        if text[i] == 0xe2 && i + 2 < text.len && text[i + 1] == 0x80 && (text[i + 2] == 0xa8 || text[i + 2] == 0xa9) { return i, i + 3; }
+        i++;
+    }
+    return i, i + 1;
+}
+fn label_rows(text: const u8[:]) -> i64 {
+    var start = 0;
+    var rows = 0;
+    while start <= text.len {
+        let end, next = label_row(text, start);
+        rows++;
+        start = next;
+    }
+    rows
+}
 fn measure_elements<F>(ui: Elements&) -> bool {
+    ui.measure_styled() { text, e => F(text, e.size) }
+}
+fn measure_fonts(ui: Elements&, faces: const TrueTypeFace[:], default_size: f32 = 14, scale: i64 = 1) -> bool {
+    ui.measure_styled() { text, e =>
+        let size = if e.size > 0 { e.size } else { default_size };
+        var layout = LabelLayout { .. };
+        if scale < 1 || scale > 8 || !(size > 0 && size <= 512) { Size { -1, -1 } }
+        else if text.len == 0 { Size { 0, size } }
+        else if !layout.layout_weighted(faces, text, size * scale, e.weight, -1, if e.style.rtl { Direction.Rtl } else { Direction.Ltr }) { Size { -1, -1 } }
+        else { Size { layout.width / scale, (layout.ascent - layout.descent) / scale } }
+    }
+}
+fn measure_styled<F>(ui: Elements&) -> bool {
     if ui.failed { return false; }
     for i in ui.records.len {
         let record = ui.records[i];
-        let content = record.element.content;
+        let e = record.element;
+        let content = e.content;
         if record.name == record.text || (content.width > 0 && content.height > 0) { continue; }
-        let size = F(ui.bytes[record.text..record.name], record.element.size);
-        if !(size.width >= 0 && size.width <= 1000000 && size.height >= 0 && size.height <= 1000000) { ui.failed = true; return false; }
-        if content.width == 0 { ui.records[i].element.content.width = size.width; }
-        if content.height == 0 { ui.records[i].element.content.height = size.height; }
+        let text = ui.bytes[record.text..record.name];
+        var width:  f32 = 0;
+        var height: f32 = 0;
+        var start = 0;
+        var rows = 0;
+        while start <= text.len {
+            let end, next = label_row(text, start);
+            let size = F(text[start..end], e);
+            if !(size.width >= 0 && size.width <= 1000000 && size.height >= 0 && size.height <= 1000000) { ui.failed = true; return false; }
+            width = max(width, size.width);
+            height = max(height, size.height);
+            rows++;
+            start = next;
+        }
+        if e.leading > 0 { height = e.leading; }
+        if height * rows > 1000000 { ui.failed = true; return false; }
+        if content.width == 0 { ui.records[i].element.content.width = width; }
+        if content.height == 0 { ui.records[i].element.content.height = height * rows; }
     }
     true
 }
@@ -143,6 +201,7 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
             draft.nodes[index].tab = e.tab;
             draft.nodes[index].hidden = e.hidden;
             draft.nodes[index].content = e.content;
+            if record.name > record.text && e.content.height == 0 && e.leading > 0 { draft.nodes[index].content.height = e.leading * label_rows(ui.bytes[record.text..record.name]); }
             draft.nodes[index].cursor_style = e.cursor;
             if e.action > 0 || e.focusable || e.has_hover || e.pointer_target || e.has_pressed {
                 let enabled = !e.disabled && !e.busy;
@@ -246,7 +305,20 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
             let y = n.style.inset_y;
             let text_box = Rect { box.x + x, box.y + y, box.w - 2 * x, box.h - 2 * y };
             if text_box.w > 0 && text_box.h > 0 {
-                scene.label(visible, text_box, e.ink, ui.bytes[record.text..record.name], e.size, e.left, e.ellipsis, n.style.rtl);
+                let text = ui.bytes[record.text..record.name];
+                let rows = label_rows(text);
+                let height = if e.leading > 0 { e.leading } else { text_box.h / rows };
+                let top = text_box.y + (text_box.h - height * rows) / 2;
+                var offset = 0;
+                for row in rows {
+                    let end, next = label_row(text, offset);
+                    let line = Rect { text_box.x, top + height * row, text_box.w, height };
+                    if end > offset {
+                        scene.label(visible, line, e.ink, text[offset..end], e.size, e.left, e.ellipsis, n.style.rtl, e.weight);
+                        scene.commands[scene.commands.len - 1].opacity = e.ink_alpha;
+                    }
+                    offset = next;
+                }
             }
         }
         if !F(&scene, i, n) { return false; }

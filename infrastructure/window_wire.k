@@ -98,7 +98,10 @@ fn encode_scene(scene: kgpui::Scene&, out: u8[>..]&) -> bool {
                 if t.left { flags |= 1; }
                 if t.ellipsis { flags |= 2; }
                 if t.rtl { flags |= 4; }
+                if t.weight < 0 || t.weight > 1000 { return false; }
+                if t.weight > 0 { flags |= 8; }
                 out.push(flags);
+                if t.weight > 0 { put(out, t.weight); }
             },
             Image im => {
                 out.push(8);
@@ -165,8 +168,10 @@ fn decode_scene(data: const u8[:], scene: kgpui::Scene&) -> bool {
             let len = c.number();
             let size = c.scalar();
             let flags = c.byte();
-            if start + len > length || flags > 7 { return false; }
-            paint = kgpui::Paint.Text { start, len, size, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0 };
+            if start + len > length || flags > 15 { return false; }
+            let weight = if (flags & 8) != 0 { c.number() } else { 0 };
+            if weight > 1000 || ((flags & 8) != 0 && weight == 0) { return false; }
+            paint = kgpui::Paint.Text { start, len, size, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, weight };
         } else if kind == 8 {
             let key = c.long();
             let version = c.long();
