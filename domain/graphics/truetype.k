@@ -8,6 +8,7 @@ struct TrueTypeFace {
     mapping:       const u8[:], metrics: const u8[:], locations: const u8[:], outlines: const u8[:],
     names:         const u8[:], weight: i64, italic: bool, width_class: i64,
     units:         i64, ascent: i64, descent: i64, count: i64, advances: i64, long_offsets: bool, cff: CffFont, variation: FontVariation,
+    tracking:      const u8[:], point_size: f32,
 }
 fn tt16(s: const u8[:], i: i64) -> i64 { binary::u16be(s, i) }
 fn tt32(s: const u8[:], i: i64) -> i64 { binary::u32be(s, i) }
@@ -51,7 +52,7 @@ fn tt_location(f: TrueTypeFace, id: i64) -> i64 {
 }
 fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
     let no_axes = FontVariation { axes: s[..0], mapping: s[..0], advances: s[..0], metrics: s[..0], glyphs: s[..0], .. };
-    let empty = TrueTypeFace { substitutions: s[..0], positions: s[..0], definitions: s[..0], mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], names: s[..0], variation: no_axes, .. };
+    let empty = TrueTypeFace { substitutions: s[..0], positions: s[..0], definitions: s[..0], mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], names: s[..0], variation: no_axes, tracking: s[..0], .. };
     let dir = font_directory(s, index);
     if dir < 0 { return empty, false; }
     let head = tt_table(s, dir, "head");
@@ -90,7 +91,7 @@ fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
         tt_mapping(tt_table(s, dir, "cmap")), tt_table(s, dir, "hmtx"), tt_table(s, dir, "loca"), outlines,
         tt_table(s, dir, "name"), weight, italic, width,
         tt16(head, 18), ascent, descent,
-        tt16(maxp, 4), tt16(hhea, 34), tt16(head, 50) == 1, cff, variation,
+        tt16(maxp, 4), tt16(hhea, 34), tt16(head, 50) == 1, cff, variation, tt_table(s, dir, "trak"), 12,
     };
     let stride = if f.long_offsets { 4 } else { 2 };
     if f.units < 16 || f.units > 16384 || f.mapping.len == 0 || f.outlines.len == 0 ||

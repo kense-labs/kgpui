@@ -33,12 +33,15 @@ fn axis_unit(s: const u8[:], p: i64) -> f32 {
 fn remap_axes(v: FontVariation&) -> bool {
     let s = v.mapping;
     if s.len == 0 { return true; }
-    if s.len < 8 || tt32(s, 0) != 65536 || tt16(s, 6) != v.count { return false; }
+    if s.len < 8 || tt16(s, 6) != v.count { return false; }
+    let version = tt32(s, 0);
+    if version != 65536 && version != 131072 { return false; }
     var p = 8;
     for i in v.count {
         if p + 2 > s.len { return false; }
         let n = tt16(s, p);
         p += 2;
+        if n == 0 && version == 131072 { continue; }
         if n < 3 || p + 4 * n > s.len { return false; }
         let value = v.coords[i];
         var x: f32 = -1;
@@ -59,6 +62,23 @@ fn remap_axes(v: FontVariation&) -> bool {
             y = b;
         }
         if !zero || x != 1 || y != 1 { return false; }
+    }
+    if version == 65536 { return true; }
+    if p + 8 > s.len { return false; }
+    let map = tt32(s, p);
+    let store = tt32(s, p + 4);
+    if store == 0 { return map == 0; }
+    if store < p + 8 || (map != 0 && map < p + 8) { return false; }
+    // All axes read one immutable post-segment location. Updating the
+    // input in place would make later axes depend on declaration order.
+    let location = v.coords;
+    for i in v.count {
+        let outer, inner = delta_index(s, map, i);
+        if outer == 65535 && inner == 65535 { continue; }
+        let delta, ok = checked_delta(s, store, outer, inner, location[..v.count]);
+        if !ok { return false; }
+        let base = floor(location[i] * 16384 + 0.5);
+        v.coords[i] = clamp(base + delta, -16384.0, 16384.0) / 16384;
     }
     true
 }

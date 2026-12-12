@@ -1,8 +1,9 @@
 namespace kgpui;
+import math;
 
 // CursivePos connects the previous exit to the current entry in logical
 // order. Lookup direction chooses the baseline end independently of bidi.
-fn cursive_anchor(s: const u8[:], id: i64, exit_anchor: bool) -> i64, i64, bool {
+fn cursive_anchor(gdef: const u8[:], coords: const f32[:], s: const u8[:], id: i64, exit_anchor: bool) -> i64, i64, bool {
     if s.len < 6 || tt16(s, 0) != 1 { return 0, 0, false; }
     let count = tt16(s, 4);
     let end = 6 + count * 4;
@@ -11,9 +12,10 @@ fn cursive_anchor(s: const u8[:], id: i64, exit_anchor: bool) -> i64, i64, bool 
     if index < 0 || index >= count { return 0, 0, false; }
     let field = 6 + index * 4 + (if exit_anchor { 2 } else { 0 });
     if tt16(s, field) < end { return 0, 0, false; }
-    anchor_point(ot_child(s, field))
+    let x, y, ok = anchor_point(gdef, coords, ot_child(s, field));
+    return floor(x + 0.5) as i64, floor(y + 0.5) as i64, ok;
 }
-fn position_cursive(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyph[:], rtl: bool, budget: i64&) -> bool {
+fn position_cursive(gdef: const u8[:], coords: const f32[:], lookup: const u8[:], glyphs: PositionedGlyph[:], rtl: bool, budget: i64&) -> bool {
     // Walk away from the fixed end. Each vertical delta is resolved once,
     // even for a long connected word with intervening filtered marks.
     let reverse = (tt16(lookup, 2) & 1) != 0;
@@ -37,9 +39,9 @@ fn position_cursive(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGl
                 if offset < 8 || offset >= s.len { continue; }
                 s = s[offset..];
             }
-            let x, y, found = cursive_anchor(s, glyphs[a].id, true);
+            let x, y, found = cursive_anchor(gdef, coords, s, glyphs[a].id, true);
             if !found { continue; }
-            let u, v, valid = cursive_anchor(s, glyphs[b].id, false);
+            let u, v, valid = cursive_anchor(gdef, coords, s, glyphs[b].id, false);
             if !valid { continue; }
             if rtl {
                 glyphs[b].advance = u + glyphs[b].dx;
@@ -58,7 +60,7 @@ fn position_cursive(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGl
     true
 }
 
-recursive fn ot_adjust(gdef: const u8[:], list: const u8[:], lookup: const u8[:], run: GlyphRun&, at: i64, budget: i64&, depth: i64) -> i64 {
+recursive fn ot_adjust(gdef: const u8[:], coords: const f32[:], list: const u8[:], lookup: const u8[:], run: GlyphRun&, at: i64, budget: i64&, depth: i64) -> i64 {
     if depth >= 8 || lookup.len < 6 || at < 0 || at >= run.glyphs.len { return 0; }
     if lookup_ignores(gdef, lookup, run.glyphs[at].id) { return 0; }
     for i in tt16(lookup, 4) {
@@ -91,7 +93,7 @@ recursive fn ot_adjust(gdef: const u8[:], list: const u8[:], lookup: const u8[:]
                 }
                 if index >= end { continue; }
                 let nested = ot_item(list, tt16(records, 2 + 4 * j));
-                ot_adjust(gdef, list, nested, run, index, budget, depth + 1);
+                ot_adjust(gdef, coords, list, nested, run, index, budget, depth + 1);
             }
             return max(1, end - at);
         }
@@ -106,7 +108,7 @@ recursive fn ot_adjust(gdef: const u8[:], list: const u8[:], lookup: const u8[:]
                 p = 8 + index * size;
             } else if tt16(s, 0) != 1 { continue; }
             if p + size > s.len { continue; }
-            run.glyphs[at].ot_position(s[p..], format);
+            run.glyphs[at].ot_position(s[p..], format, s, gdef, coords);
             return 1;
         }
         if kind == 2 {
@@ -117,7 +119,7 @@ recursive fn ot_adjust(gdef: const u8[:], list: const u8[:], lookup: const u8[:]
                 next++;
             }
             if next == run.glyphs.len { return 0; }
-            let step = ot_pair(s, run.glyphs, at, next);
+            let step = ot_pair(gdef, coords, s, run.glyphs, at, next);
             if step > 0 { return step; }
         }
     }

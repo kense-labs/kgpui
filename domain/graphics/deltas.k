@@ -34,46 +34,60 @@ fn region_factor(s: const u8[:], set: DeltaSet, row: i64, coordinates: const f32
     }
     scalar
 }
-fn item_delta(s: const u8[:], store: i64, outer: i64, inner: i64, coordinates: const f32[:]) -> i64 {
+fn raw_delta(s: const u8[:], store: i64, outer: i64, inner: i64, coordinates: const f32[:]) -> f64, bool {
     let set = delta_set(s, store, outer);
-    if set.count <= 0 || set.count > 1024 || inner < 0 || inner >= tt16(s, set.data) { return 0; }
+    if set.count < 0 || set.count > 1024 || inner < 0 || inner >= tt16(s, set.data) { return 0, false; }
     let format = tt16(s, set.data + 2);
     let words = format & 32767;
-    if words > set.count { return 0; }
+    if words > set.count { return 0, false; }
     let unit = if format >= 32768 { 2 } else { 1 };
     let stride = unit * (set.count + words);
     var p = set.data + 6 + 2 * set.count + inner * stride;
-    if p + stride > s.len { return 0; }
+    if p + stride > s.len { return 0, false; }
     var sum: f64 = 0;
     for i in set.count {
         let factor = region_factor(s, set, i, coordinates);
-        if factor < 0 { return 0; }
+        if factor < 0 { return 0, false; }
         let width = if i < words { 2 * unit } else { unit };
         let value = tt_signed(cff_uint(s, p, width), 1 << (8 * width));
         sum += value * factor;
         p += width;
     }
-    floor(sum + 0.5) as i64
+    return sum, true;
 }
-fn advance_delta(v: FontVariation, id: i64) -> i64 {
-    let s = v.advances;
-    if !v.active || s.len < 20 || tt32(s, 0) != 65536 || id < 0 { return 0; }
-    let map = tt32(s, 8);
+fn checked_delta(s: const u8[:], store: i64, outer: i64, inner: i64, coordinates: const f32[:]) -> i64, bool {
+    let sum, ok = raw_delta(s, store, outer, inner, coordinates);
+    return floor(sum + 0.5) as i64, ok;
+}
+fn item_delta(s: const u8[:], store: i64, outer: i64, inner: i64, coordinates: const f32[:]) -> i64 {
+    let value, ok = checked_delta(s, store, outer, inner, coordinates);
+    value
+}
+fn delta_index(s: const u8[:], map: i64, id: i64) -> i64, i64 {
+    if map < 0 || id < 0 { return -1, -1; }
     var outer = 0;
     var inner = id;
     if map != 0 {
-        if map + 4 > s.len || s[map] > 1 { return 0; }
+        if map + 4 > s.len || s[map] > 1 { return -1, -1; }
         let format = s[map + 1] as i64;
         let width = 1 + ((format >> 4) & 3);
         let bits = (format & 15) + 1;
         let size = if s[map] == 0 { 2 } else { 4 };
         let n = cff_uint(s, map + 2, size);
-        if n < 1 || bits > 8 * width || format >= 64 { return 0; }
+        if n < 1 || map + 2 + size + n * width > s.len || bits > 8 * width || format >= 64 { return -1, -1; }
         let entry = cff_uint(s, map + 2 + size + width * min(id, n - 1), width);
-        if entry < 0 { return 0; }
+        if entry < 0 { return -1, -1; }
         outer = entry >> bits;
         inner = entry & ((1 << bits) - 1);
     }
+    return outer, inner;
+}
+fn advance_delta(v: FontVariation, id: i64) -> i64 {
+    let s = v.advances;
+    if !v.active || s.len < 20 || tt32(s, 0) != 65536 || id < 0 { return 0; }
+    let map = tt32(s, 8);
+    let outer, inner = delta_index(s, map, id);
+    if outer < 0 { return 0; }
     item_delta(s, tt32(s, 4), outer, inner, v.coords[..v.count])
 }
 fn metric_delta(v: FontVariation, tag: const u8[:]) -> i64 {

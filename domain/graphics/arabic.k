@@ -105,7 +105,7 @@ fn available_forms(active: const i64[:]) -> i64 {
 }
 fn supported_forms(face: TrueTypeFace) -> i64 {
     var active = [0; 1024];
-    if !ot_plan(face.substitutions, true, active, "arab", 1) { return FORM_ISOL; }
+    if !ot_plan(face.substitutions, true, active, "arab", 1, face.variation.coords[..min(face.axis_count(), 16)]) { return FORM_ISOL; }
     available_forms(active)
 }
 
