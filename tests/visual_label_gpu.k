@@ -1,0 +1,41 @@
+import kgpui from "..";
+import kgpui.desktop;
+import gfx;
+import std;
+fn main() {
+    let font, ok = kgpui::truetype(embed_file("hebrew.ttf"));
+    assert(ok);
+    let faces = [font];
+    let fonts = desktop::Fonts { faces: faces, revision: 1, .. };
+    var host = desktop::Host { .. };
+    var images = desktop::Images { .. };
+    assert(host.open("RTL atlas", 100, 100, true));
+    defer host.close(images);
+    var tree = kgpui::Tree { .. };
+    let root = tree.add(-1, 1, kgpui::Style { .. });
+    var scene = kgpui::Scene { .. };
+    let first = kgpui::Rect { 0, 0, 100, 50 };
+    let second = kgpui::Rect { 0, 50, 100, 50 };
+    for pass in 2 {
+        assert(host.begin_frame(tree, []));
+        scene.reset();
+        scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+        // These source strings have identical visual glyphs in hebrew.ttf.
+        scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
+        scene.label(second, second, kgpui::gray(255), "OA", 40, true);
+        assert(host.finish_frame(scene, images, 0, fonts));
+        assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == (if pass == 0 { 2 } else { 0 }));
+        let pixels = gfx::read_pixels(gfx::screen());
+        assert(pixels[..20000] == pixels[20000..]);
+        var ink = 0;
+        for i in 5000 { if pixels[4 * i] != 0 { ink++; } }
+        assert(ink > 50);
+    }
+    scene.reset();
+    scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
+    scene.label(first, first, kgpui::gray(255), "OA", 40, true);
+    assert(scene.rasterize_label(0, font, 1, 1));
+    assert(scene.rasterize_label(1, font, 2, 1));
+    assert(scene.bytes[..6] == "אבOA" && scene.bytes[6..20006] == scene.bytes[20006..]);
+    print("RTL atlas, warm reuse, GPU pixels, bitmap equivalence and semantic bytes passed");
+}

@@ -31,6 +31,7 @@ fn attach_mark(s: const u8[:], parent: PositionedGlyph, mark: PositionedGlyph&, 
     if !valid || !found { return false; }
     mark.dx = parent.dx + px - mx - distance;
     mark.dy = parent.dy + py - my;
+    mark.attached = true;
     true
 }
 fn position_marks(gdef: const u8[:], lookup: const u8[:], glyphs: PositionedGlyph[:], budget: i64&) -> bool {
