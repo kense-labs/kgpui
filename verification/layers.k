@@ -8,9 +8,11 @@ fn starts(s: const u8[:], prefix: const u8[:]) -> bool {
 // can use their context and pure standard modules, never a platform driver.
 fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if dep == "std" || dep == "dictionary" || dep == "math" || dep == "binary" { return true; }
+    if file == "infrastructure/macos/sdl.k" || file == "infrastructure/macos/accessibility.k" { return dep == "ffi"; }
+    if (file == "macos_ime.k" || file == "macos.k") && (dep == "infrastructure.macos.sdl_abi" || dep == "infrastructure.macos.sdl") { return true; }
     if file == "macos_ime.k" { return dep == "desktop" || dep == "infrastructure.macos.input_abi" || dep == "infrastructure.macos.input"; }
     if file == "infrastructure/macos/input.k" { return dep == "gfx" || dep == "ffi"; }
-    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu" || dep == "infrastructure.macos.dock"; }
+    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu" || dep == "infrastructure.macos.dock" || dep == "infrastructure.macos.accessibility"; }
     if file == "infrastructure/macos/runtime.k" || file == "infrastructure/macos/pasteboard.k" || file == "infrastructure/macos/menu.k" || file == "infrastructure/macos/dock.k" { return dep == "ffi"; }
     if file == "macos_windows.k" { return dep == "windows" || dep == "macos" || dep == "infrastructure.macos.window_host" || dep == "macos_ime"; }
     if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire" || dep == "infrastructure.window_menu" || dep == "infrastructure.window_input"; }
@@ -42,13 +44,22 @@ fn word(c: u8) -> bool {
 
 // Scan declarations regardless of indentation or line breaks. K permits
 // nested comments. Keep strings opaque so a path in a from clause fails.
+fn sdl_declaration(src: const u8[:]) -> i64 {
+    for signature in [
+        "extern ptr fn main_thread(fp: u64) -> u8;",
+        "extern ptr fn windows_list(fp: u64, count: u64) -> u64;",
+        "extern ptr fn free_list(fp: u64, list: u64);",
+        "extern ptr fn properties(fp: u64, window: u64) -> u32;",
+        "extern ptr fn property(fp: u64, id: u32, name: u64, fallback: u64) -> u64;",
+    ] {
+        if starts(src, signature) { return signature.len; }
+    }
+    0
+}
 fn input_declaration(src: const u8[:]) -> i64 {
     for signature in [
         "extern ptr fn push_event(fp: u64, event: u64) -> u8;",
-        "extern ptr fn main_thread(fp: u64) -> u8;",
-        "extern ptr fn windows_list(fp: u64, count: u64) -> u64;",
         "extern ptr fn window_id(fp: u64, window: u64) -> u32;",
-        "extern ptr fn free_list(fp: u64, list: u64);",
         "extern ptr fn watch(fp: u64, callback: u64, data: u64) -> u8;",
         "extern ptr fn unwatch(fp: u64, callback: u64, data: u64);",
         "extern ptr fn window_size(fp: u64, window: u64, width: u64, height: u64) -> u8;",
@@ -75,6 +86,12 @@ fn abi_declaration(src: const u8[:]) -> i64 {
         "extern ptr fn class_operation(fp: u64, type_id: u64);",
         "extern ptr fn add_method(fp: u64, type_id: u64, sel: u64, imp: u64, encoding: u64) -> u8;",
         "extern ptr fn flag3(fp: u64, obj: u64, sel: u64, a: u64, b: u64, c: u64) -> u8;",
+        "extern ptr fn ax_rect(fp: u64, obj: u64, sel: u64) -> AXRect;",
+        "extern ptr fn ax_set_rect(fp: u64, obj: u64, sel: u64, rect: AXRect);",
+        "extern ptr fn ax_range(fp: u64, obj: u64, sel: u64) -> AXRange;",
+        "extern ptr fn ax_set_range(fp: u64, obj: u64, sel: u64, range: AXRange);",
+        "extern ptr fn ax_substring(fp: u64, obj: u64, sel: u64, range: AXRange) -> u64;",
+        "extern ptr fn ax_post(fp: u64, obj: u64, notification: u64);",
     ] {
         if starts(src, signature) { return signature.len; }
     }
@@ -122,8 +139,9 @@ fn violation(file: const u8[:], src: const u8[:]) -> i64 {
         let token = src[start..i];
         if token == "extern" {
             let input = file == "infrastructure/macos/input_abi.k";
-            if (!input && file != "infrastructure/macos/abi.k") || pending >= 0 { return start; }
-            let length = if input { input_declaration(src[start..]) } else { abi_declaration(src[start..]) };
+            let sdl = file == "infrastructure/macos/sdl_abi.k";
+            if (!input && !sdl && file != "infrastructure/macos/abi.k") || pending >= 0 { return start; }
+            let length = if sdl { sdl_declaration(src[start..]) } else if input { input_declaration(src[start..]) } else { abi_declaration(src[start..]) };
             if length == 0 { return start; }
             i = start + length;
             continue;
@@ -157,6 +175,7 @@ fn main() {
     assert(violation(leaf, "import ffi;") >= 0);
     assert(violation(leaf, "extern ptr fn pool_push(fp: u64) -> u64;") >= 0);
     assert(violation("infrastructure/macos/input_abi.k", "extern ptr fn pool_push(fp: u64) -> u64;") >= 0);
+    assert(violation("infrastructure/macos/sdl_abi.k", "extern ptr fn ax_post(fp: u64, obj: u64, notification: u64);") >= 0);
     let files = args();
     assert(files.len > 1);
     for i in 1..files.len {

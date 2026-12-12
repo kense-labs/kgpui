@@ -5,6 +5,10 @@ import math;
 // A snapshot owns its UTF-8 bytes. An action is addressed to one snapshot,
 // so recycling an ID cannot accidentally route an old action to a new view.
 enum Role { Window, Group, Button, Switch, CheckBox, TextField, TextArea, Label, List, ListItem, Link, Dialog }
+fn pressable(role: Role) -> bool {
+    role == Role.Button || role == Role.Switch || role == Role.CheckBox || role == Role.Link
+}
+fn editable(role: Role) -> bool { role == Role.TextField || role == Role.TextArea }
 struct SemanticNode {
     id:   i64, parent: i64, first: i64                                                 = -1, last: i64 = -1, next: i64 = -1,
     role: Role, bounds: Rect, enabled: bool, focusable: bool, busy: bool, checked: i64 = -1,

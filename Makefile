@@ -23,7 +23,7 @@ test: check
 	cmp target/expected.txt target/actual.txt
 
 check: boundaries
-	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/dock.k infrastructure/macos/menu.k infrastructure/macos/window_host.k infrastructure/macos/pasteboard.k infrastructure/macos/input.k $(filter-out tests/ime_macos.k,$(wildcard tests/*.k)) examples verification
+	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/sdl.k infrastructure/macos/accessibility.k infrastructure/macos/dock.k infrastructure/macos/menu.k infrastructure/macos/window_host.k infrastructure/macos/pasteboard.k infrastructure/macos/input.k $(filter-out tests/ime_macos.k,$(wildcard tests/*.k)) examples verification
 
 boundaries:
 	$(K) --debug verification/layers.k -- *.k $$(find domain application presentation infrastructure -name '*.k' -type f)
@@ -45,7 +45,10 @@ boundaries:
 
 macos:
 	@mkdir -p target
-	$(K_MACOS) format --check macos.k macos_windows.k macos_ime.k infrastructure/macos tests/ime_macos.k tests/window_ime.k tests/window_menus.k tests/pasteboard.k tests/menu_macos.k tests/dock_macos.k examples/menu.k
+	$(K_MACOS) format --check macos.k macos_windows.k macos_ime.k infrastructure/macos tests/accessibility_macos.k tests/accessibility_gpu.k tests/ime_macos.k tests/window_ime.k tests/window_menus.k tests/pasteboard.k tests/menu_macos.k tests/dock_macos.k examples/menu.k
+	$(K_MACOS) --debug tests/accessibility_macos.k
+	$(K_MACOS) build tests/accessibility_macos.k -o target/accessibility-macos
+	target/accessibility-macos
 	$(K_MACOS) --debug tests/dock_macos.k
 	$(K_MACOS) build tests/dock_macos.k -o target/dock-macos
 	target/dock-macos
@@ -63,7 +66,7 @@ macos-desktop:
 	    mkdir "$$work/app" "$$work/ui"; ln -s "$$PWD" "$$work/kgpui"; \
 	    ln -s "$$(cd "$(GFX_PACKAGE)" && pwd)" "$$work/gfx"; cp "$$work/gfx/ui.k" "$$work/ui/"; \
 	  fi; \
-	  for program in tests/window_ime.k tests/ime_macos.k tests/pasteboard_gpu.k examples/menu.k tests/window_menus.k; do \
+	  for program in tests/accessibility_gpu.k tests/window_ime.k tests/ime_macos.k tests/pasteboard_gpu.k examples/menu.k tests/window_menus.k; do \
 	    source="$$program"; output="target/$$(basename "$$program" .k)-mac"; \
 	    if test -n "$(GFX_PACKAGE)"; then \
 	      source="$$work/app/$$(basename "$$program")"; \

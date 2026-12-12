@@ -19,7 +19,7 @@ flowchart TD
   desktop --> view[Presentation]
   browser[Browser protocol] --> view
   workers[Worker queues] --> app
-  macos[AppKit menus and pasteboard] --> app
+  macos[AppKit accessibility, menus and pasteboard] --> app
   app --> domain[Domain]
   view --> domain
 ```
@@ -61,6 +61,10 @@ The [editing domain](domain/editing/ime.k) tracks a provisional splice against t
 - [Input routing](application/input.k) resolves events in order. A focus change influences shortcuts later in the same frame. Blur cancels capture and terminates the batch. Start a new batch after regaining focus.
 - [Accessible actions](application/accessible_actions.k) check snapshot identity, role and editor revision before handing the replacement to the editor. A platform bridge must publish a fresh snapshot after a change.
 
+## Native accessibility
+
+The [AppKit adapter](infrastructure/macos/accessibility.k) publishes one NSAccessibilityElement per semantic node. Parent-relative frames use window points with a bottom-left origin. The domain owns clipping, inherited enablement, pressable roles and editor offsets. The application rechecks the snapshot generation and editor revision. Native callbacks copy at most 4,096 requests and 1 MiB of text between drains. They never retain a K editor or application pointer. Closing the host restores the previous children only if the adapter still owns the installed root. The [bounded lifecycle model](verification/NativeAccessibility.tla) covers delayed native calls, editor revisions and external replacement.
+
 ## Composition input
 
 The optional [macOS input adapter](infrastructure/macos/input.k) copies transient SDL3 preedit text on the main thread. It records each update against preceding key, button and text events. Before routing a frame, it checks the graphics event kinds and merges matching streams. A batch holds at most 4,096 updates, 1 MiB of provisional UTF-8 and 65,536 event markers. A mismatch or overflow cancels composition. Focus routing and consumption use the desktop host. The editor owns scalar conversion, UTF-16 selection, preview and undo. The [bounded model](verification/Preedit.tla) compares merged events and their target fields with direct delivery for streams of up to five events.
@@ -81,6 +85,6 @@ The editing domain owns the bytes and offsets for each entry. The application la
 
 ## Enforcement
 
-Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check scans K declarations across lines, skips literals and nested comments, and rejects external package sources. Only the optional [AppKit ABI](infrastructure/macos/abi.k) and [SDL input ABI](infrastructure/macos/input_abi.k) may declare foreign function pointer signatures. The checker matches each signature exactly. Only the macOS runtime, menu, input and pasteboard adapters may import `ffi`. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
+Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check scans K declarations across lines, skips literals and nested comments, and rejects external package sources. Only the optional [AppKit ABI](infrastructure/macos/abi.k), [SDL window ABI](infrastructure/macos/sdl_abi.k) and [SDL input ABI](infrastructure/macos/input_abi.k) may declare foreign function pointer signatures. The checker matches each signature exactly. Only the macOS runtime, accessibility, menu, SDL, input and pasteboard adapters may import `ffi`. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
 
 `make boundaries` also compiles selected consumers with a temporary package entry point exposing only the context or layer under test. Infrastructure is absent. This catches implicit references on the exercised paths. Include a focused consumer in that matrix when adding a context. Run `make test desktop` against the public facade and `make formal` for the protocol models.

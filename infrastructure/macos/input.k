@@ -17,8 +17,7 @@ var anchors:       i32[>..<]           = [];
 var overflow = false;
 
 fn symbol(name: const u8[:]) -> u64 {
-    // Darwin RTLD_DEFAULT. Use the same SDL instance as the open window.
-    ffi::dlsym(0xfffffffffffffffe, name)
+    sdl::symbol(name)
 }
 fn reset_pending() {
     pending.clear();
@@ -64,22 +63,14 @@ fn open_window_input(input: Input&) -> bool {
     if input.window != 0 || active_window != 0 { return false; }
     let check = symbol("SDL_IsMainThread");
     let add = symbol("SDL_AddEventWatch");
-    let list = symbol("SDL_GetWindows");
-    let release = symbol("SDL_free");
     let id = symbol("SDL_GetWindowID");
     input.remove = symbol("SDL_RemoveEventWatch");
     input.dimensions = symbol("SDL_GetWindowSize");
     input.area = symbol("SDL_SetTextInputArea");
-    if check == 0 || add == 0 || list == 0 || release == 0 || id == 0 || input.remove == 0 ||
-        input.dimensions == 0 || input.area == 0 || main_thread(check) == 0 { return false; }
-    let count = ffi::alloc(4);
-    if count == 0 { return false; }
-    defer ffi::free(count);
-    let windows = windows_list(list, count);
-    if windows == 0 { return false; }
-    defer free_list(release, windows);
-    if ffi::load_i32(count) != 1 { return false; }
-    let window = ffi::load_u64(windows);
+    if check == 0 || add == 0 || id == 0 || input.remove == 0 ||
+        input.dimensions == 0 || input.area == 0 { return false; }
+    let window = sdl::single_window();
+    if window == 0 { return false; }
     let owner = window_id(id, window);
     if owner == 0 || watch(add, c_fn_ptr(text_watch), check) == 0 { return false; }
     reset_pending();
