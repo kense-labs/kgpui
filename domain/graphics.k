@@ -44,3 +44,5 @@ import domain.graphics.vp8_filter;
 import domain.graphics.vp8l_codes;
 import domain.graphics.vp8l;
 import domain.graphics.webp;
+import domain.graphics.bitmap;
+import domain.graphics.ico;

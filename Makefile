@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -24,6 +24,8 @@ test: check
 	gzip -dc tests/png_expected.gz > target/expected.txt
 	$(K) --debug tests/png.k < target/png.txt > target/actual.txt
 	cmp target/expected.txt target/actual.txt
+	gzip -dc tests/bitmap_cases.gz > target/bitmap.txt
+	$(K) --debug tests/bitmap_cases.k < target/bitmap.txt
 	gzip -dc tests/webp_cases.gz > target/webp_cases.txt
 	$(K) --debug tests/webp_cases.k < target/webp_cases.txt
 	gzip -dc tests/orientation.gz > target/orientation.txt
@@ -49,7 +51,7 @@ boundaries:
 	  probe domain.state events; \
 	  probe domain.shared normalize normalization; \
 	  probe domain.editing unicode editor ime reorder; \
-	  probe domain.graphics webp webp_cases orientation gif gif_cases jpeg jpeg_cases apng cff atlas document shaping svg; \
+	  probe domain.graphics bitmap bitmap_cases webp webp_cases orientation gif gif_cases jpeg jpeg_cases apng cff atlas document shaping svg; \
 	  probe domain.typography devanagari equivalence fallback visual_label arabic cursive collection variation gvar mapped; \
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \
@@ -106,6 +108,7 @@ desktop:
 	target/windows-example --smoke
 	$(K) --debug tests/input_events.k
 	$(K) --debug tests/cursor_gpu.k
+	$(K) --debug tests/bitmap_gpu.k
 	$(K) --debug tests/webp_gpu.k
 	$(K) --debug tests/gif_gpu.k
 	$(K) --debug tests/jpeg_gpu.k
@@ -135,3 +138,7 @@ Z3 ?= z3
 .PHONY: formal-revision
 formal-revision:
 	@test "$$($(Z3) verification/ImageRevision.smt2)" = unsat
+
+.PHONY: formal-icon
+formal-icon:
+	@test "$$($(Z3) verification/IconChoice.smt2)" = unsat
