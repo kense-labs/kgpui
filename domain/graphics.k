@@ -24,5 +24,4 @@ import domain.graphics.deltas;
 import domain.graphics.gvar;
 import domain.graphics.layout_variation;
 import domain.graphics.tracking;
-import domain.graphics.composition_data;
 import domain.graphics.composition;

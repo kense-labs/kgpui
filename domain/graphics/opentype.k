@@ -455,6 +455,18 @@ fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_ta
         } else if forms.len != text.len { return false; }
     }
     var at = 0;
+    if !arabic {
+        var ascii = true;
+        for byte in text { if byte >= 128 { ascii = false; break; } }
+        if !ascii {
+            var units: NormalScalar[>..<] = [];
+            if !face.mapped_scalars(text, units) { return false; }
+            for u in units {
+                run.glyphs.push(PositionedGlyph { id: face.glyph_id(u.cp), start: u.start, end: u.end, .. });
+            }
+            at = text.len;
+        }
+    }
     while at < text.len {
         let cp, n = utf8_decode(text, at);
         let form = if !arabic { 0 } else if forms.len > 0 { forms[at] } else { local[at] };
@@ -462,13 +474,6 @@ fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_ta
             let end = face.arabic_cluster(run, text, at, form);
             if end < 0 { return false; }
             if end > at { at = end; continue; }
-        }
-        if !arabic && at + n < text.len && text[at + n] >= 128 {
-            let glyph, finish = face.composed_glyph(text, cp, at + n);
-            if glyph == 0 { return false; }
-            run.glyphs.push(PositionedGlyph { id: glyph, start: at, end: finish, .. });
-            at = finish;
-            continue;
         }
         let control = arabic && (cp == 0x200c || cp == 0x200d);
         let id = if control { face.count } else { face.glyph_id(cp) };

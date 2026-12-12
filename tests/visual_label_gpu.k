@@ -162,6 +162,20 @@ fn main() {
         assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == 2 - pass);
         assert((pixels[..20000] == pixels[20000..]) == (pass == 1));
     }
+    let accent, available = kgpui::truetype(embed_file("fallback.ttf"));
+    assert(available && host.begin_frame(tree, []));
+    let accents = [accent];
+    let normalized = desktop::Fonts { faces: accents, revision: 13, .. };
+    scene.reset();
+    scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+    scene.label(first, first, kgpui::gray(255), "Á", 40, true, false, true);
+    scene.label(second, second, kgpui::gray(255), "Á", 40, true, false, true);
+    assert(host.finish_frame(scene, images, 0, normalized));
+    let result = gfx::read_pixels(gfx::screen());
+    assert(result[..20000] == result[20000..]);
+    var ink = 0;
+    for i in 5000 { if result[4 * i] != 0 { ink++; } }
+    assert(ink > 0 && images.glyphs.fallbacks == 0 && images.glyphs.uploads == 2);
     scene.reset();
     scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
     scene.label(first, first, kgpui::gray(255), "OA", 40, true);

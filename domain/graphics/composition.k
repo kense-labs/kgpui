@@ -1,41 +1,63 @@
 namespace kgpui;
 
-fn canonical_pair(a: i64, b: i64) -> i64 {
-    if a < 0 || a > 0x10ffff || b < 0 || b > 0x10ffff { return 0; }
-    if a >= 0x1100 && a < 0x1113 && b >= 0x1161 && b < 0x1176 {
-        return 0xac00 + ((a - 0x1100) * 21 + b - 0x1161) * 28;
-    }
-    if a >= 0xac00 && a < 0xd7a4 && (a - 0xac00) % 28 == 0 && b > 0x11a7 && b < 0x11c3 {
-        return a + b - 0x11a7;
-    }
-    let key = (a << 21) | b;
-    var lo = 0;
-    var hi = COMPOSITION_PAIRS.len;
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        let pair = COMPOSITION_PAIRS[mid] >> 21;
-        if pair == key { return COMPOSITION_PAIRS[mid] & 0x1fffff; }
-        if pair < key { lo = mid + 1; } else { hi = mid; }
-    }
-    0
-}
-// Keep the longest adjacent composition actually covered by the face.
-// The caller retains the full original byte interval for caret placement.
-fn composed_glyph(face: TrueTypeFace, text: const u8[:], cp: i64, end: i64) -> i64, i64 {
-    var id = face.glyph_id(cp);
-    var finish = end;
-    var scalar = cp;
-    var at = end;
-    while at < text.len && text[at] >= 128 {
-        let next, size = utf8_decode(text, at);
-        scalar = canonical_pair(scalar, next);
-        if scalar == 0 { break; }
-        at += size;
-        let combined = face.glyph_id(scalar);
-        if combined != 0 {
-            finish = at;
-            id = combined;
+// Compose against this face, retaining decomposed glyphs when a canonical
+// composite is absent. Compatibility folding would change the user's text.
+fn map_cluster(face: TrueTypeFace, text: const u8[:], units: NormalScalar[>..<]&) -> bool {
+    if !normalized_scalars(text, units, Normalization.NFD) { return false; }
+    var starter = -1;
+    var previous = 0;
+    var keep = 0;
+    for i in units.len {
+        let u = units[i];
+        if starter >= 0 && (previous == 0 || previous < u.order) {
+            let merged = canonical_pair(units[starter].cp, u.cp);
+            if merged != 0 && face.glyph_id(merged) != 0 {
+                units[starter].cp = merged;
+                units[starter].end = max(units[starter].end, u.end);
+                continue;
+            }
         }
+        if u.order == 0 { starter = keep; }
+        previous = u.order;
+        units[keep] = u;
+        keep++;
     }
-    return id, finish;
+    units.resize(keep, NormalScalar { .. });
+    if face.covers_units(units) { return true; }
+    // A font can omit intermediate glyphs or contain only an excluded scalar.
+    if !normalized_scalars(text, units, Normalization.NFC) { return false; }
+    face.covers_units(units) || face.original_scalars(text, units)
+}
+fn covers_units(face: TrueTypeFace, units: const NormalScalar[:]) -> bool {
+    for u in units { if face.glyph_id(u.cp) == 0 { return false; } }
+    true
+}
+// Select the same representation for each grapheme in coverage and shaping.
+// Substitution and positioning still see the entire run.
+fn mapped_scalars(face: TrueTypeFace, text: const u8[:], units: NormalScalar[>..<]&) -> bool {
+    if !valid_utf8(text) { return false; }
+    let first = next_grapheme(text, 0);
+    if first == text.len { return face.map_cluster(text, units); }
+    units.clear();
+    var cluster: NormalScalar[>..<] = [];
+    var at = 0;
+    while at < text.len {
+        let end = next_grapheme(text, at);
+        if !face.map_cluster(text[at..end], cluster) { return false; }
+        for u in cluster { units.push(NormalScalar { u.cp, u.order, at + u.start, at + u.end }); }
+        at = end;
+    }
+    true
+}
+fn original_scalars(face: TrueTypeFace, text: const u8[:], units: NormalScalar[>..<]&) -> bool {
+    units.clear();
+    var at = 0;
+    while at < text.len {
+        let cp, size = utf8_decode(text, at);
+        if face.glyph_id(cp) == 0 { return false; }
+        units.push(NormalScalar { cp, combining_class(cp), at, at + size });
+        at += size;
+    }
+    canonical_order(units);
+    true
 }
