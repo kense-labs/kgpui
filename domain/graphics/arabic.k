@@ -108,3 +108,21 @@ fn supported_forms(face: TrueTypeFace) -> i64 {
     if !ot_plan(face.substitutions, true, active, "arab", 1) { return FORM_ISOL; }
     available_forms(active)
 }
+
+// Place shadda before an adjacent short vowel. A reordered pair shares
+// the original byte interval so caret and ellipsis boundaries stay valid.
+fn reorder_shadda(glyphs: PositionedGlyph[:], text: const u8[:]) {
+    for i in glyphs.len {
+        if i == 0 { continue; }
+        let cp, size = utf8_decode(text, glyphs[i].start);
+        if cp != 0x651 { continue; }
+        let vowel, n = utf8_decode(text, glyphs[i - 1].start);
+        if vowel < 0x64b || vowel > 0x650 { continue; }
+        let end = glyphs[i].end;
+        let first = glyphs[i - 1];
+        glyphs[i - 1] = glyphs[i];
+        glyphs[i - 1].start = first.start;
+        glyphs[i] = first;
+        glyphs[i].end = end;
+    }
+}

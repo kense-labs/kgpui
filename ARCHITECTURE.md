@@ -47,6 +47,8 @@ The contexts share value types through [domain/shared](domain/shared). Layout co
 
 The [Arabic joining pass](domain/graphics/arabic.k) computes form masks by logical UTF-8 offset from [Unicode 17 joining types](https://www.unicode.org/Public/17.0.0/ucd/extracted/DerivedJoiningType.txt). Typography passes masks across face changes and recomputes them for each candidate prefix. Graphics applies composition, positional forms, required ligatures and contextual features in stages. Skipped marks keep their ligature component for anchor positioning. The [joining model](verification/ArabicJoining.tla) checks the incremental state against nearest nontransparent neighbors for sequences of four joining types.
 
+The graphics domain resolves cursive offsets in one traversal from the fixed end of each lookup. Contextual positioning shares the substitution rule matcher and bounds nested lookups by depth and operation count. The [cursive model](verification/CursivePosition.tla) checks baseline stability and anchor coincidence after each step in a three-glyph chain.
+
 ## Native window ownership
 
 The application keeps window generations and [checks the surface root](application/surface.k) before routing events. The [window adapter](infrastructure/windows.k) creates a child process per graphics context. A launch nonce pairs its loopback stream with one parent surface. [Scene encoding](infrastructure/window_wire.k) sends drawing commands, points and bytes while retaining interaction and semantics in the parent. Decoding validates ranges before replacing the cached frame. An old transport can close only its own generation. The [surface model](verification/Surfaces.tla) exercises teardown, replay and slot reuse.
