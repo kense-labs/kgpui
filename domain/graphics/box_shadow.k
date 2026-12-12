@@ -77,15 +77,21 @@ fn shadow_coverage(f: ShadowField, x: f32, y: f32) -> f32 {
     let integral = shadow_erf((f.short_edge + d) * f.inverse) - shadow_erf(d * f.inverse);
     clamp(corner.peak * integral, 0.0, 1.0)
 }
+fn valid_shadow(layer: BoxShadow) -> bool {
+    for v in [layer.offset.x, layer.offset.y, layer.spread_radius] {
+        if !is_finite(v) || abs(v) > 1000000 { return false; }
+    }
+    layer.blur_radius >= 0 && layer.blur_radius <= 1000000 && layer.opacity >= 0 && layer.opacity <= 1
+}
 fn shadow_plan(mask: Rect, box: Rect, radii: CornerRadii, layer: BoxShadow, scale: f32, opacity: f32) -> ShadowPlan, bool {
     var plan = ShadowPlan { .. };
-    for v in [mask.x, mask.y, mask.w, mask.h, box.x, box.y, box.w, box.h, layer.offset.x, layer.offset.y, layer.spread_radius] {
+    for v in [mask.x, mask.y, mask.w, mask.h, box.x, box.y, box.w, box.h] {
         if !is_finite(v) || abs(v) > 1000000 { return plan, false; }
     }
-    for v in [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left, layer.blur_radius] {
+    for v in [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left] {
         if !(v >= 0 && v <= 1000000) { return plan, false; }
     }
-    if !(scale > 0 && scale <= 8 && opacity >= 0 && opacity <= 1 && layer.opacity >= 0 && layer.opacity <= 1) { return plan, false; }
+    if !(scale > 0 && scale <= 8 && opacity >= 0 && opacity <= 1 && layer.valid_shadow()) { return plan, false; }
     plan.opacity = opacity * layer.opacity;
     plan.ink = layer.ink;
     plan.inset = layer.inset;

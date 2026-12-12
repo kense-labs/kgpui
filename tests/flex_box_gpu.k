@@ -27,7 +27,7 @@ fn main() {
                 let hit = x >= 48 && (shown || x < 138) && y >= 41 && y < 83;
                 let outer = x >= 40 && x < 140 && y >= 30 && y < 90;
                 let inside = x >= 42 && x < 138 && y >= 32 && y < 88;
-                let expected = if hit { 34 } else if inside { 204 } else if outer { 0 } else { 255 };
+                let expected = if outer && !inside { 0 } else if hit { 34 } else if inside { 204 } else { 255 };
                 assert(pixels[(y * 180 + x) * 4] == expected);
                 assert((tree.hit_target(kgpui::Point { x + 0.5, y + 0.5 }) == 3) == hit);
             }

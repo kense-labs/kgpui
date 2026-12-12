@@ -5,6 +5,7 @@ import math;
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
+    shadows:           ElementShadows,
     handlers:          ElementHandlers,
     sizing:            BoxSizing, direction_set: bool, layout_border: bool,
     alignment:         TextAlign = TextAlign.Inherit, space: WhiteSpace = WhiteSpace.Inherit, max_lines: i64,
@@ -86,8 +87,9 @@ fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
     out
 }
 fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.role = role; out.checked = checked; out }
-struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. } }
+struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0 }
 root struct Elements {
+    shadows:   BoxShadow[>..<],
     listeners: EventListener[>..<],
     metrics:   ClusterMetric[>..<], offsets: i64[>..<],
     failed:    bool, records: ElementRecord[>..<], bytes: u8[>..<],
@@ -128,7 +130,7 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     let split = ui.bytes.len;
     ui.bytes.append(name);
     ui.records.push(ElementRecord { e, parent, start, split, ui.bytes.len });
-    if !ui.register_handlers(i, e.handlers) { return -1; }
+    if !ui.install_shadows(i, e.shadows) || !ui.register_handlers(i, e.handlers) { return -1; }
     i
 }
 fn container<F>(ui: Elements&, parent: i64, element: Element, name: const u8[:] = "") -> i64 {
@@ -304,6 +306,8 @@ fn render_elements<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect)
     ui.failed = false;
     ui.records.clear();
     ui.records.append(draft.records);
+    ui.shadows.clear();
+    ui.shadows.append(draft.shadows);
     ui.listeners.clear();
     ui.listeners.append(draft.listeners);
     ui.bytes.clear();
@@ -371,23 +375,39 @@ fn paint_elements(ui: Elements&, tree: Tree&, state: State, scene: Scene&, scale
 fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene&, scale: f32 = 1) -> bool {
     if !ui.matches_tree(tree) || !is_finite(scale) || scale <= 0 || scale > 8 { return false; }
     scene.reset();
+    var pending: i64[>..<] = [];
+    var keys = DecorationKeys { .. };
     for i in tree.order {
         let n = tree.nodes[i];
+        if !close_borders(pending, n.begin, ui, tree, scene, keys, scale) { return false; }
         let box = n.bounds;
         let visible = intersection(n.mask, box);
-        if visible.w <= 0 || visible.h <= 0 { continue; }
         let record = ui.records[i];
         let e = record.element;
+        let corners = e.corners.fitted_corners(box);
         let start = scene.commands.len;
+        let layers = ui.shadows[record.shadow_start..record.shadow_start + record.shadow_count];
+        var first_key = 0;
+        if layers.len > 0 {
+            first_key = keys.reserve_decorations(tree, scene, layers.len);
+            if !scene.paint_drop_shadows(n.mask, box, corners, layers, first_key, scale) { return false; }
+        }
+        if visible.w <= 0 || visible.h <= 0 {
+            for j in start..scene.commands.len { scene.commands[j].opacity *= e.alpha; }
+            continue;
+        }
         var visual = state;
         if (e.has_hover || e.has_pressed) && state.hover != 0 && tree.contains_target(e.id, state.hover) { visual.hover = e.id; }
         if e.has_pressed && state.capture != 0 && tree.contains_target(e.id, state.capture) { visual.capture = e.id; }
         let within = e.has_within && state.focus != 0 && tree.contains_target(e.id, state.focus);
         let fill = e.element_fill(visual, within);
-        if !fill.is_transparent() || !e.border.is_transparent() {
-            let q = PaintQuad { box, e.corners, fill, e.widths, e.border, e.stroke };
+        if !fill.is_transparent() {
+            let q = PaintQuad { box, corners, fill, .. };
             if !scene.paint_quad(n.mask, q, e.id, scale) { return false; }
         }
+        if layers.len > 0 && !scene.paint_inset_shadows(n.mask, box, corners, layers, first_key, scale) { return false; }
+        let b = e.widths;
+        if !e.border.is_transparent() && b.top + b.bottom + b.left + b.right > 0 { pending.push(i); }
         if record.name > record.text {
             let text_box = n.style.content_box(box);
             if text_box.w > 0 && text_box.h > 0 {
@@ -397,12 +417,12 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
         if !F(&scene, i, n) { return false; }
         if n.active && state.keyboard && e.id == state.focus && e.ring_width > 0 {
             let w = e.ring_width;
-            scene.draw(n.mask, Rect { box.x - w, box.y - w, box.w + 2 * w, box.h + 2 * w }, e.ring, Paint.Stroke { e.corners.top_left + w, w });
+            scene.draw(n.mask, Rect { box.x - w, box.y - w, box.w + 2 * w, box.h + 2 * w }, e.ring, Paint.Stroke { corners.top_left + w, w });
         }
         // Include custom paint and focus rings. Never mutate cached image pixels.
         if e.alpha != 1 {
             for j in start..scene.commands.len { scene.commands[j].opacity *= e.alpha; }
         }
     }
-    true
+    close_borders(pending, tree.order.len, ui, tree, scene, keys, scale)
 }

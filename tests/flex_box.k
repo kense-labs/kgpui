@@ -46,7 +46,9 @@ fn main() {
     assert(tree.hit_target(kgpui::Point { 15, 158 }) == 3 && tree.hit_target(kgpui::Point { 15, 159 }) == 0);
     assert(ui.paint_elements(tree, state, scene));
     assert(tree.nodes[2].mask.y == 0 && tree.nodes[2].mask.h == 159);
-    let paint = scene.commands[scene.commands.len - 1];
+    assert(scene.commands.len == 2);
+    let paint = scene.commands[0];
+    assert(scene.commands[1].clip == view);
     assert(paint.clip.y == 46 && paint.clip.h == 113);
     let transparent = ui.render_elements(tree, state, view) { draft =>
         let root = draft.child(-1, kgpui::div(1).p(3).border_2().overflow_hidden());
