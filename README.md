@@ -95,7 +95,11 @@ This is an initial independent implementation. Full Rust GPUI behavior, system m
 
 ## Static and animated images
 
-Create a `RenderImage` and call `image.set_rgba(width, height, pixels)` for straight RGBA8 or `image.decode_render_png(bytes)` for PNG and [animated PNG](https://www.w3.org/TR/png-3/#animation-information). Both return a success flag and preserve the previous image on failure. A separate default PNG image stays out of playback. Use the existing `decode_png` to read that default image alone. The decoder accepts up to 4,096 frames with at most 128 MiB of combined RGBA canvases. A zero delay numerator uses a 1 ms minimum.
+Call `image.decode_image(bytes)` on a `RenderImage` to detect JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+
+The K JPEG decoder accepts 8-bit Huffman sequential and progressive DCT streams. It supports grayscale, YCbCr, RGB, CMYK and Adobe YCCK. It returns pixels in stored orientation and ignores ICC profiles. Limits include 64 MiB of input, 4096 pixels per axis, 40 Mi samples across padded planes and 256 scans. Use `kgpui::decode_jpeg(pixels, bytes)` for width, height and success without constructing a render image. Arithmetic, lossless and higher precision JPEG are unsupported.
+
+For PNG alone use `image.decode_render_png(bytes)`. A separate default PNG image stays out of playback. Use the existing `decode_png` to read that default image alone. The decoder accepts up to 4,096 frames with at most 128 MiB of combined RGBA canvases. A zero delay numerator uses a 1 ms minimum.
 
 Call `scene.paint_image(mask, box, image, key, style, frame, scale)` with a positive image key and an [ImageStyle](domain/graphics/render_image.k). The default is centered containment, full opacity and square corners. Choose `Fit.Cover`, `Fill`, `ScaleDown`, centered `Native` or top-left `None` as needed. Grayscale, independent corner radii and fractional scales up to 8 are supported. The [presentation layer](presentation/image.k) uses bilinear filtering and the same clipped raster limits as styled rectangles. Use a distinct key per different draw within a scene.
 
@@ -246,7 +250,7 @@ make macos K_MACOS=/path/to/k-0.4.1
 make macos-desktop K_MACOS=/path/to/k-0.4.1 GFX_PACKAGE=/path/to/klang/packages/gfx
 ```
 
-The [tests](tests) include Unicode conformance data, known PNG samples, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
+The [tests](tests) include Unicode conformance data, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
 
 ## License
 

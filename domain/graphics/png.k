@@ -4,7 +4,7 @@ import std;
 
 struct PngInfo {
     w:       i64, h: i64, depth: i64, kind: i64, channels: i64, interlace: bool,
-    palette: const u8[:], trans: const u8[:],
+    palette: u8[768], trans: u8[256], palette_size: i64, trans_size: i64,
 }
 fn png_crc(data: const u8[:], table: const u32[:]) -> u32 {
     var crc: u32 = 0xffffffff;
@@ -13,7 +13,7 @@ fn png_crc(data: const u8[:], table: const u32[:]) -> u32 {
 }
 fn read_png(s: const u8[:], compressed: u8[>..]&) -> PngInfo, bool {
     let signature = [137 as u8, 80, 78, 71, 13, 10, 26, 10];
-    var p = PngInfo { palette: s[..0], trans: s[..0], .. };
+    var p = PngInfo { .. };
     if s.len < 45 || s.len > 67108864 || s[..8] != signature { return p, false; }
     var table = [0 as u32; 256];
     for i in table.len {
@@ -54,18 +54,18 @@ fn read_png(s: const u8[:], compressed: u8[>..]&) -> PngInfo, bool {
             let packed = p.channels == 1 && (p.depth == 1 || p.depth == 2 || p.depth == 4);
             if !packed && p.depth != 8 && !(p.depth == 16 && p.kind != 3) { return p, false; }
         } else if kind == "PLTE" {
-            if started || p.palette.len != 0 || p.trans.len != 0 || n < 3 || n > 768 || n % 3 != 0 || p.kind == 0 || p.kind == 4 { return p, false; }
+            if started || p.palette_size != 0 || p.trans_size != 0 || n < 3 || n > 768 || n % 3 != 0 || p.kind == 0 || p.kind == 4 { return p, false; }
             if p.kind == 3 && n / 3 > 1 << p.depth { return p, false; }
-            p.palette = data;
+            p.palette_size = n; for j in n { p.palette[j] = data[j]; }
         } else if kind == "tRNS" {
-            if started || p.trans.len > 0 || n == 0 { return p, false; }
-            if !((p.kind == 0 && n == 2) || (p.kind == 2 && n == 6) || (p.kind == 3 && n <= p.palette.len / 3)) { return p, false; }
+            if started || p.trans_size > 0 || n == 0 { return p, false; }
+            if !((p.kind == 0 && n == 2) || (p.kind == 2 && n == 6) || (p.kind == 3 && n <= p.palette_size / 3)) { return p, false; }
             if p.kind != 3 {
                 for j in p.channels { if (binary::u16be(data, 2 * j) as i64) >= 1 << p.depth { return p, false; } }
             }
-            p.trans = data;
+            p.trans_size = n; for j in n { p.trans[j] = data[j]; }
         } else if kind == "IDAT" {
-            if ended || (p.kind == 3 && p.palette.len == 0) { return p, false; }
+            if ended || (p.kind == 3 && p.palette_size == 0) { return p, false; }
             compressed.append(data);
             started = true;
         } else if kind == "IEND" {
@@ -112,7 +112,7 @@ fn png_row(p: PngInfo, src: const u8[:], out: u8[:], width: i64, stride: i64) ->
     var values = [0 as u8; 4];
     for x in width {
         let dest = x * stride;
-        var transparent = p.trans.len > 0;
+        var transparent = p.trans_size > 0;
         for j in p.channels {
             let k = x * p.channels + j;
             var v = 0;
@@ -123,9 +123,9 @@ fn png_row(p: PngInfo, src: const u8[:], out: u8[:], width: i64, stride: i64) ->
                 v = ((src[bit / 8] as i64) >> (8 - p.depth - bit % 8)) & maximum;
             }
             if p.kind == 3 {
-                if 3 * v >= p.palette.len { return false; }
+                if 3 * v >= p.palette_size { return false; }
                 for i in 3 { out[dest + i] = p.palette[3 * v + i]; }
-                out[dest + 3] = if v < p.trans.len { p.trans[v] } else { 255 };
+                out[dest + 3] = if v < p.trans_size { p.trans[v] } else { 255 };
             } else {
                 if transparent && v != binary::u16be(p.trans, 2 * j) { transparent = false; }
                 values[j] = ((v * 255 + maximum / 2) / maximum) as u8;
