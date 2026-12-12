@@ -140,7 +140,7 @@ fn codec() {
     scene.draw(clip, r, color, kgpui::Paint.Gradient { kgpui::gray(50), true });
     let points = [kgpui::Point { 0, -1 }, kgpui::Point { 3, 4 }];
     scene.path(clip, r, color, points, 2, 0.5);
-    scene.label(clip, r, color, "窗口", 16, true, false, true, 650);
+    scene.label(clip, r, color, "窗口", 16, false, false, true, 650, true);
     let rgba = [255 as u8, 33, 99, 255];
     assert(scene.image_rgba(clip, r, 42, 1, 1, 1, rgba));
     assert(scene.image_asset(clip, r, kgpui::Asset { 9, 1, 8, 8 }, kgpui::Fit.Fill));

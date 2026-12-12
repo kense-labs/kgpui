@@ -9,7 +9,12 @@ fn hard_break(e: Editor&, i: i64) -> bool {
 // The host supplies a pair of visual edges per grapheme. Keep only the
 // advance and break opportunities so layout never retains editor storage.
 struct ClusterMetric { width: f32, hard: bool, soft: bool }
-struct ParagraphMeasure { start: i64, count: i64, capacity: i64, minimum: f32, height: f32, revision: i64, fitted_width: f32, fitted_lines: i64 }
+enum TextAlign { Inherit, Left, Center, Right }
+enum WhiteSpace { Inherit, Normal, Nowrap }
+fn label_offset(space: f32, left: bool, right: bool) -> f32 {
+    if left { 0.0 } else if right { space } else { space / 2 }
+}
+struct ParagraphMeasure { start: i64, count: i64, capacity: i64, minimum: f32, height: f32, revision: i64, fitted_width: f32, fitted_lines: i64, limit: i64 = 0 }
 struct RowCursor { start: i64, index: i64, split: i64, x: f32 }
 
 fn cluster_metric(e: Editor&, edges: const f32[:], i: i64) -> ClusterMetric {
@@ -37,14 +42,17 @@ fn advance_row(cursor: RowCursor&, metric: ClusterMetric, wrap: f32) -> i64 {
     -1
 }
 fn wrapped_height(p: ParagraphMeasure, metrics: const ClusterMetric[:], width: f32) -> f32 {
-    if p.fitted_lines > 0 && width == p.fitted_width { return p.fitted_lines * p.height; }
+    p.wrapped_lines(metrics, width) * p.height
+}
+fn wrapped_lines(p: ParagraphMeasure, metrics: const ClusterMetric[:], width: f32) -> i64 {
+    if p.fitted_lines > 0 && width == p.fitted_width { return if p.limit > 0 { min(p.limit, p.fitted_lines) } else { p.fitted_lines }; }
     var cursor = RowCursor { .. };
     var lines = 1;
-    while cursor.index < p.count {
+    while cursor.index < p.count && (p.limit == 0 || lines < p.limit) {
         let metric = metrics[p.start + cursor.index];
         if cursor.advance_row(metric, width) >= 0 { lines++; }
     }
-    lines * p.height
+    lines
 }
 
 // Measure paragraphs first, choose breaks in K, then shape each resulting

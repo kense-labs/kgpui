@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -12,6 +12,8 @@ test: check
 	cmp tests/opacity_browser.txt target/opacity_browser.txt
 	$(K) --debug tests/text_style_browser.k > target/text_style_browser.txt
 	cmp tests/text_style_browser.txt target/text_style_browser.txt
+	$(K) --debug tests/label_flow_browser.k > target/label_flow_browser.txt
+	cmp tests/label_flow_browser.txt target/label_flow_browser.txt
 	@set -e; for test in $(TESTS); do echo "$$test"; $(K) --debug tests/$$test.k; done
 	$(K) build tests/color_roundtrip.k -o target/color-roundtrip
 	target/color-roundtrip
@@ -67,7 +69,7 @@ boundaries:
 	  probe domain.interaction tab keymap animation spring position touch; \
 	  probe domain recycle; \
 	  probe application routed_input key_router animation_player spring_player clipboard_image image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
-	  probe presentation text_style opacity virtual_rows prepaint elements render_image quad box_shadow stamp assets font label text visual bidi inspect path
+	  probe presentation label_flow text_style opacity virtual_rows prepaint elements render_image quad box_shadow stamp assets font label text visual bidi inspect path
 
 macos:
 	@mkdir -p target
@@ -118,6 +120,7 @@ desktop:
 	target/windows-example --smoke
 	$(K) --debug tests/keymap_gpu.k
 	$(K) --debug tests/routed_gpu.k
+	$(K) --debug tests/label_flow_gpu.k
 	$(K) --debug tests/text_style_gpu.k
 	$(K) --debug tests/opacity_gpu.k
 	$(K) --debug tests/tab_gpu.k
@@ -203,3 +206,7 @@ formal-opacity:
 .PHONY: formal-weight
 formal-weight:
 	@test "$$($(Z3) verification/WeightRank.smt2)" = unsat
+
+.PHONY: formal-label
+formal-label:
+	@test "$$($(Z3) verification/LabelOffset.smt2)" = unsat

@@ -41,8 +41,8 @@ fn present(scene: kgpui::Scene&) {
             Text t => {
                 let text = scene.bytes[t.start..t.start + t.length];
                 if t.weight > 0 {
-                    print(prefix, "text ", encode(text), " ", t.size, " ", if t.left { 1 } else { 0 }, " ", if t.ellipsis { 1 } else { 0 }, " ", if t.rtl { 1 } else { 0 }, " ", t.weight);
-                } else { print(prefix, "text ", encode(text), " ", t.size, " ", if t.left { 1 } else { 0 }, if t.rtl { if t.ellipsis { " 1 1" } else { " 0 1" } } else if t.ellipsis { " 1" } else { "" }); }
+                    print(prefix, "text ", encode(text), " ", t.size, " ", if t.left { 1 } else if t.right { 2 } else { 0 }, " ", if t.ellipsis { 1 } else { 0 }, " ", if t.rtl { 1 } else { 0 }, " ", t.weight);
+                } else { print(prefix, "text ", encode(text), " ", t.size, " ", if t.left { 1 } else if t.right { 2 } else { 0 }, if t.rtl { if t.ellipsis { " 1 1" } else { " 0 1" } } else if t.ellipsis { " 1" } else { "" }); }
             },
         }
     }
