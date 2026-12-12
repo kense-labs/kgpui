@@ -25,4 +25,14 @@ fn main() {
     assert(s.press_semantic(hit, state) == 0 && !s.focus_semantic(hit, state));
     s.nodes[1].busy = true;
     assert(s.press_semantic(s.semantic_hit(1, 10), state) == 0);
+    s.begin_semantics(2);
+    state.focus = 2;
+    let list = kgpui::SemanticNode { id: 2, parent: -1, role: kgpui::Role.ListBox, bounds: bounds, enabled: true, focusable: true, .. };
+    let option = kgpui::SemanticNode { id: 4, parent: 0, role: kgpui::Role.ListBoxOption, bounds: bounds, enabled: true, aria: kgpui::Aria { active_descendant: true, .. }, .. };
+    let toggle = kgpui::SemanticNode { id: 6, parent: 0, role: kgpui::Role.CheckBox, bounds: bounds, enabled: true, focusable: true, checked: 2, .. };
+    assert(s.add_semantic(list, "List") == 0 && s.add_semantic(option, "Option") == 1 && s.add_semantic(toggle, "All") == 2);
+    assert(s.reported_focus() == 4 && !s.focus_semantic(kgpui::SemanticTarget { s.generation, 4 }, state));
+    assert(s.press_semantic(kgpui::SemanticTarget { s.generation, 4 }, state) == 4 && state.focus == 2);
+    assert(s.press_semantic(kgpui::SemanticTarget { s.generation, 6 }, state) == 6 && s.reported_focus() == 6);
+    assert(state.focus == 6 && state.keyboard);
 }

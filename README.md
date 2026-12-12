@@ -246,6 +246,14 @@ Call `scene.paint_drop_shadows(mask, box, corners, layers, first_key, scale, opa
 
 Reserve consecutive positive image keys starting at `first_key`, one per input layer including skipped entries. The [renderer](presentation/box_shadow.k) derives revisions from the visible geometry and paint. Scale defaults to 1 and accepts values up to 8. Each clipped layer can cover up to 4,194,304 device pixels with sides up to 8,192. A pass can add up to 16,777,216 pixels. Invalid layers or conflicting keys reject their pass before drawing. Quads, images and shadows share up to 16 MiB of cached pixels across scene resets. Call `scene.clear_raster_cache()` or the existing `scene.clear_shadow_cache()` to discard those entries.
 
+## Accessible elements and keyboard focus
+
+Use `div(7).role(Role.ListBox).track_focus().aria_expanded(true)` for a focusable list. Mark the current option with `role(Role.ListBoxOption).aria_selected(true).aria_active_descendant()`. The first enabled, non-busy claim under the keyboard owner wins in snapshot order. `snapshot.reported_focus()` gives the ID announced to assistive technology. Keyboard events still target the owner. Use `focus_visible(ink, width)` for a keyboard-only border. It paints inside the box without changing layout, pointer targets or tab order.
+
+The [element API](presentation/accessibility.k) supports boolean and mixed toggles, levels, positions, set sizes and double-precision ranges. Set text on the draft with `draft.aria_label(index, text)`, `aria_description`, `aria_value` and `aria_keyshortcuts`. An explicit empty label suppresses the visible-text fallback. Invalid UTF-8, inconsistent ranges and nonpositive steps reject the draft. See [the list and slider example](tests/aria.k).
+
+The element field formerly called `role` is now `semantic_role` so K can resolve the `role(...)` method. The existing `accessible(...)` builder remains available. Rebuild parent and child windows together for version 7 of the window protocol. All properties travel with each snapshot. AppKit combines descriptions and shortcuts in accessibility help and uses zero-based indices and disclosure levels. Set size and numeric step remain snapshot metadata. The bridge reports numeric values and bounds but does not yet route native increment or decrement requests.
+
 ## Native accessibility on macOS
 
 Import `kgpui.macos` with K v0.4.1 on Apple Silicon. Use one `macos::AccessibilityHost` per process on the main thread. In a desktop window, build a `kgpui::Semantics` snapshot with `begin_semantics(focus_id)`, `add_semantic` and `describe_field`. Call `bridge.install(snapshot, host.viewport)` after layout. The bridge uses the single SDL3 window. An optional third argument supplies an AppKit content view directly. The bridge takes over its accessibility children while installed.

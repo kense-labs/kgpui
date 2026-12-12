@@ -54,6 +54,21 @@ fn ax_role(role: kgpui::Role) -> u64 {
         Switch => string("AXCheckBox"), CheckBox => string("AXCheckBox"), TextField => string("AXTextField"),
         TextArea => string("AXTextArea"), Label => string("AXStaticText"), List => string("AXList"),
         ListItem => string("AXRow"), Link => string("AXLink"), Dialog => string("AXGroup"),
+        Alert => string("AXGroup"), Article => string("AXGroup"), Cell => string("AXCell"),
+        ColumnHeader => string("AXButton"), ComboBox => string("AXComboBox"), Feed => string("AXList"),
+        Figure => string("AXImage"), Form => string("AXGroup"), Grid => string("AXGrid"),
+        GridCell => string("AXCell"), Heading => string("AXHeading"), Image => string("AXImage"),
+        ListBox => string("AXList"), ListBoxOption => string("AXRow"), Menu => string("AXMenu"),
+        MenuItem => string("AXMenuItem"), MenuItemRadio => string("AXMenuItem"), Meter => string("AXLevelIndicator"),
+        MultilineTextInput => string("AXTextArea"), Navigation => string("AXGroup"), Paragraph => string("AXStaticText"),
+        ProgressIndicator => string("AXProgressIndicator"), RadioButton => string("AXRadioButton"), RadioGroup => string("AXRadioGroup"),
+        Region => string("AXGroup"), Row => string("AXRow"), RowGroup => string("AXGroup"),
+        RowHeader => string("AXStaticText"), Slider => string("AXSlider"), SpinButton => string("AXIncrementor"),
+        Splitter => string("AXSplitter"), Status => string("AXGroup"), Tab => string("AXRadioButton"),
+        TabList => string("AXTabGroup"), TabPanel => string("AXGroup"), Table => string("AXTable"),
+        Timer => string("AXStaticText"), Toolbar => string("AXToolbar"), Tree => string("AXOutline"),
+        TreeGrid => string("AXOutline"), TreeItem => string("AXRow"), MenuItemCheckBox => string("AXMenuItem"),
+        TextInput => string("AXTextField"), SearchInput => string("AXTextField"),
     }
 }
 fn ax_index(obj: u64) -> i64 {
@@ -91,7 +106,25 @@ fn ax_string(text: const u8[:]) -> u64 {
 fn ax_frame(r: kgpui::Rect, parent: kgpui::Rect, sx: f64, sy: f64) -> AXRect {
     AXRect { (r.x - parent.x) * sx, (parent.y + parent.h - r.y - r.h) * sy, r.w * sx, r.h * sy }
 }
-fn make_ax_item(s: kgpui::Semantics&, n: kgpui::SemanticNode, parent: u64, frame: AXRect, window: u64) -> u64 {
+fn ax_numeric(value: f64) -> u64 {
+    ax_number(system.msg, cls("NSNumber"), selector("numberWithDouble:"), value)
+}
+fn ax_properties(obj: u64, s: kgpui::Semantics&, n: kgpui::SemanticNode) {
+    let a = n.aria;
+    if a.selected >= 0 { set_value(obj, "setAccessibilitySelected:", a.selected as u64); }
+    if a.expanded >= 0 { set_value(obj, "setAccessibilityExpanded:", a.expanded as u64); }
+    if a.level > 0 { set_value(obj, "setAccessibilityDisclosureLevel:", (a.level - 1) as u64); }
+    if a.position > 0 { set_value(obj, "setAccessibilityIndex:", (a.position - 1) as u64); }
+    if a.has_min { set_value(obj, "setAccessibilityMinValue:", ax_numeric(a.minimum)); }
+    if a.has_max { set_value(obj, "setAccessibilityMaxValue:", ax_numeric(a.maximum)); }
+    if n.help_end > n.end && n.keys_end > n.help_end {
+        let help = str(s.bytes[n.end..n.help_end], " · ", s.bytes[n.help_end..n.keys_end]);
+        set_value(obj, "setAccessibilityHelp:", ax_string(help));
+    } else if n.keys_end > n.end {
+        set_value(obj, "setAccessibilityHelp:", ax_string(s.bytes[n.end..n.keys_end]));
+    }
+}
+fn make_ax_item(s: kgpui::Semantics&, n: kgpui::SemanticNode, parent: u64, frame: AXRect, window: u64, reported: i64) -> u64 {
     let obj = get(get(ax_type, "new"), "autorelease");
     if obj == 0 { return 0; }
     set_value(obj, "setAccessibilityElement:", 1);
@@ -102,6 +135,8 @@ fn make_ax_item(s: kgpui::Semantics&, n: kgpui::SemanticNode, parent: u64, frame
     if n.role == kgpui::Role.Switch { set_value(obj, "setAccessibilitySubrole:", string("AXSwitch")); }
     if n.role == kgpui::Role.Dialog { set_value(obj, "setAccessibilitySubrole:", string("AXDialog")); }
     set_value(obj, "setAccessibilityIdentifier:", string(str("kgpui-", n.id)));
+    if n.role == kgpui::Role.SearchInput { set_value(obj, "setAccessibilitySubrole:", string("AXSearchField")); }
+    ax_properties(obj, s, n);
     let label = ax_string(s.bytes[n.name..n.value]);
     set_value(obj, "setAccessibilityLabel:", label);
     set_value(obj, "setAccessibilityEnabled:", if n.enabled && !n.busy { 1 } else { 0 });
@@ -109,9 +144,16 @@ fn make_ax_item(s: kgpui::Semantics&, n: kgpui::SemanticNode, parent: u64, frame
     // Call base setters during publication. The overrides only handle
     // requests arriving later from an accessibility client.
     let focus = selector("setAccessibilityFocused:");
-    notify1(ax_base(focus), obj, focus, if n.id == s.focus && kgpui::accepts_accessible(n, kgpui::AccessibleAction.Focus) { 1 } else { 0 });
+    notify1(ax_base(focus), obj, focus, if n.id == reported { 1 } else { 0 });
     var value = ax_string(s.bytes[n.value..n.end]);
-    if n.checked >= 0 && (n.role == kgpui::Role.Switch || n.role == kgpui::Role.CheckBox) { value = call(cls("NSNumber"), "numberWithInteger:", n.checked as u64); }
+    if !kgpui::editable(n.role) && (n.aria.has_number || n.checked >= 0 || (n.role == kgpui::Role.Tab && n.aria.selected >= 0)) {
+        if n.end > n.value { set_value(obj, "setAccessibilityValueDescription:", value); }
+        if n.aria.has_number { value = ax_numeric(n.aria.number); }
+        else {
+            let checked = if n.checked >= 0 { n.checked } else { n.aria.selected };
+            value = call(cls("NSNumber"), "numberWithInteger:", checked as u64);
+        }
+    }
     else if n.role == kgpui::Role.Label && n.value == n.end { value = label; }
     let change = selector("setAccessibilityValue:");
     notify1(ax_base(change), obj, change, value);
@@ -157,15 +199,16 @@ fn install(host: AccessibilityHost&, s: kgpui::Semantics&, viewport: kgpui::Rect
     let sy = bounds.h / viewport.h;
     var items:   AXItem[>..<] = [];
     var focused: u64          = 0;
+    let reported = s.reported_focus();
     for i in s.nodes.len {
         let n = s.nodes[i];
-        if n.parent < -1 || n.parent >= i || (i == 0) != (n.parent == -1) || n.name < 0 || n.value < n.name || n.end < n.value || n.end > s.bytes.len { return false; }
+        if n.parent < -1 || n.parent >= i || (i == 0) != (n.parent == -1) || n.name < 0 || n.value < n.name || n.end < n.value || n.help_end < n.end || n.keys_end < n.help_end || n.keys_end > s.bytes.len || !n.aria.valid_aria() || n.checked < -1 || n.checked > 2 { return false; }
         let parent = if i == 0 { content } else { items[n.parent].object };
         let r = if i == 0 { viewport } else { s.nodes[n.parent].bounds };
-        let obj = make_ax_item(s, n, parent, ax_frame(n.bounds, r, sx, sy), window);
+        let obj = make_ax_item(s, n, parent, ax_frame(n.bounds, r, sx, sy), window, reported);
         if obj == 0 { return false; }
         if i > 0 { set_value(parent, "accessibilityAddChildElement:", obj); }
-        if n.id == s.focus && kgpui::accepts_accessible(n, kgpui::AccessibleAction.Focus) { focused = obj; }
+        if n.id == reported { focused = obj; }
         items.push(AXItem { obj, n });
     }
     let root = items[0].object;

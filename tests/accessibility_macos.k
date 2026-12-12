@@ -93,5 +93,38 @@ fn main() {
     assert(!host.install(s, bounds, view));
     host.close();
     assert(macos::get(macos::get(view, "accessibilityChildren"), "firstObject") == prior);
+    properties(view, bounds);
     print("AppKit semantic tree, clipped frames, edits, press and restoration passed");
+}
+
+fn properties(view: u64, bounds: kgpui::Rect) {
+    var host = macos::AccessibilityHost { .. };
+    var s = kgpui::Semantics { .. };
+    s.begin_semantics(1);
+    assert(s.add_semantic(kgpui::SemanticNode { id: 1, parent: -1, role: kgpui::Role.ListBox, bounds: bounds, enabled: true, focusable: true, .. }, "Choose") == 0);
+    let item = kgpui::Aria { selected: 1, expanded: 1, active_descendant: true, level: 3, position: 2, set_size: 5, .. };
+    assert(s.add_semantic(kgpui::SemanticNode { id: 2, parent: 0, role: kgpui::Role.ListBoxOption, bounds: bounds, enabled: true, aria: item, .. }, "选项", "", "详情", "⌘F") == 1);
+    let slider = kgpui::Aria { has_number: true, has_min: true, has_max: true, has_step: true, number: 2.25, minimum: -1, maximum: 4, step: 0.25, .. };
+    assert(s.add_semantic(kgpui::SemanticNode { id: 3, parent: 0, role: kgpui::Role.Slider, bounds: bounds, enabled: true, aria: slider, .. }, "Zoom", "225%") == 2);
+    assert(s.add_semantic(kgpui::SemanticNode { id: 4, parent: 0, role: kgpui::Role.CheckBox, bounds: bounds, enabled: true, checked: 2, .. }, "Mixed") == 3);
+    assert(host.install(s, bounds, view));
+    defer host.close();
+    let nodes = macos::get(host.root, "accessibilityChildren");
+    let row = macos::get(nodes, "firstObject");
+    let bar = macos::call(nodes, "objectAtIndex:", 1);
+    let toggle = macos::get(nodes, "lastObject");
+    assert(property(row, "accessibilityRole") == "AXRow" && property(row, "accessibilityHelp") == "详情 · ⌘F");
+    assert(macos::get(row, "accessibilityDisclosureLevel") == 2 && macos::get(row, "accessibilityIndex") == 1);
+    for attr in ["isAccessibilitySelected", "isAccessibilityExpanded", "isAccessibilityFocused"] {
+        assert(macos::flag0(macos::system.msg, row, macos::selector(attr)) != 0);
+    }
+    assert(!allowed(row, "setAccessibilityFocused:") && press(row));
+    assert(property(bar, "accessibilityRole") == "AXSlider" && property(bar, "accessibilityValueDescription") == "225%");
+    assert(property(macos::get(bar, "accessibilityValue"), "stringValue") == "2.25");
+    assert(property(macos::get(bar, "accessibilityMinValue"), "stringValue") == "-1");
+    assert(property(macos::get(bar, "accessibilityMaxValue"), "stringValue") == "4");
+    assert(macos::get(macos::get(toggle, "accessibilityValue"), "integerValue") == 2);
+    var state = kgpui::State { focus: 1, .. };
+    var actions: i64[>..<] = [];
+    assert(host.drain(s, state, actions) == 1 && actions == [2] && state.focus == 1);
 }

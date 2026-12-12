@@ -74,16 +74,34 @@ fn reserve_decorations(keys: DecorationKeys&, tree: Tree&, scene: Scene&, count:
     keys.next + 1
 }
 
+// Keyboard focus decorates the existing box without changing its layout.
+struct FocusBorder { active: bool, ink: Rgba, width: f32 }
+fn focus_visible(e: Element, ink: Rgba, width: f32 = 1) -> Element {
+    var v = e;
+    v.keyboard_border = FocusBorder { true, ink, width };
+    v
+}
+fn focus_visible(e: Element, ink: Color, width: f32 = 1) -> Element { e.focus_visible(rgba(ink), width) }
+fn focus_visible(e: Element, ink: Hsla, width: f32 = 1) -> Element { e.focus_visible(ink.to_rgb(), width) }
+struct BorderPass { index: i64, widths: BorderWidths, ink: Rgba }
+fn queue_border(pending: BorderPass[>..<]&, index: i64, e: Element, keyboard_focus: bool) {
+    let focus = e.keyboard_border;
+    let visible = keyboard_focus && !e.busy && !e.disabled && focus.active;
+    let ink = if visible { focus.ink } else { e.border };
+    let b = if visible { uniform_border(focus.width) } else { e.widths };
+    if !ink.is_transparent() && b.top + b.bottom + b.left + b.right > 0 { pending.push(BorderPass { index, b, ink }); }
+}
+
 // Layout order is preorder. Close pending borders at the exclusive end of
 // each subtree, before beginning the next sibling.
-fn close_borders(pending: i64[>..<]&, position: i64, ui: Elements&, tree: Tree&, scene: Scene&, keys: DecorationKeys&, scale: f32) -> bool {
+fn close_borders(pending: BorderPass[>..<]&, position: i64, ui: Elements&, tree: Tree&, scene: Scene&, keys: DecorationKeys&, scale: f32) -> bool {
     while pending.len > 0 {
-        let index = pending[pending.len - 1];
+        let index = pending[pending.len - 1].index;
         let node = tree.nodes[index];
         if node.end > position { break; }
         let done = pending.pop();
         let e = ui.records[index].element;
-        let q = PaintQuad { node.bounds, e.corners.fitted_corners(node.bounds), solid_background(e.border.ink, 0), e.widths, e.border, e.stroke };
+        let q = PaintQuad { node.bounds, e.corners.fitted_corners(node.bounds), solid_background(done.ink.ink, 0), done.widths, done.ink, e.stroke };
         let start = scene.commands.len;
         let key = keys.reserve_decorations(tree, scene, 1);
         if !scene.paint_quad(node.mask, q, key, scale) { return false; }

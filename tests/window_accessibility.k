@@ -8,7 +8,7 @@ fn build(s: kgpui::Semantics&, editor: kgpui::Editor&, id: i64) {
     let root = kgpui::Rect { 0, 0, 140, 110 };
     assert(s.add_semantic(kgpui::SemanticNode { id: 1, parent: -1, role: kgpui::Role.Group, bounds: root, enabled: true, .. }, "Demo") == 0);
     let r = kgpui::Rect { 0, 0, 100, 30 };
-    assert(s.add_semantic(kgpui::SemanticNode { id: id, parent: 0, role: kgpui::Role.Button, bounds: r, enabled: true, focusable: true, .. }, "保存") == 1);
+    assert(s.add_semantic(kgpui::SemanticNode { id: id, parent: 0, role: kgpui::Role.Tab, bounds: r, enabled: true, focusable: true, aria: kgpui::Aria { selected: 1, .. }, .. }, "保存", "", "保存文件", "⌘S") == 1);
     assert(s.add_semantic(kgpui::SemanticNode { id: 3, parent: 0, role: kgpui::Role.Switch, bounds: r, enabled: true, busy: true, .. }, "Busy") == 2);
     assert(s.describe_field(0, 4, kgpui::Rect { 0, 40, 100, 50 }, "Name", editor) == 3);
 }

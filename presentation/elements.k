@@ -5,6 +5,8 @@ import math;
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
+    keyboard_border:   FocusBorder,
+    aria:              Aria, explicit_role: bool,
     shadows:           ElementShadows,
     handlers:          ElementHandlers,
     sizing:            BoxSizing, direction_set: bool, layout_border: bool,
@@ -18,7 +20,7 @@ struct Element {
     corners:           CornerRadii, border: Rgba, widths: BorderWidths, stroke: BorderStyle = BorderStyle.Solid,
     ink:               Color, own_ink: bool, size: f32, left: bool, ellipsis: bool,
     action:            i64, focusable: bool, disabled: bool, busy: bool, hidden: bool,
-    cursor:            CursorStyle = CursorStyle.Inherit, role: Role = Role.Group, checked: i64 = -1,
+    cursor:            CursorStyle = CursorStyle.Inherit, semantic_role: Role = Role.Group, checked: i64 = -1,
     ring:              Color, ring_width: f32,
     alpha:             f32 = 1,
     ink_alpha:         f32 = 1, weight: i64, leading: f32,
@@ -82,12 +84,12 @@ fn on_children_prepainted(e: Element, listener: i64) -> Element {
 }
 fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
     var out = e; out.action = if action > 0 { action } else { -1 }; out.focusable = focusable;
-    if out.role == Role.Group { out.role = Role.Button; }
+    if !out.explicit_role && out.semantic_role == Role.Group { out.semantic_role = Role.Button; }
     if out.cursor == CursorStyle.Inherit { out.cursor = CursorStyle.PointingHand; }
     out
 }
-fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.role = role; out.checked = checked; out }
-struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0 }
+fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.semantic_role = role; out.explicit_role = true; out.checked = checked; out }
+struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0, strings: AriaStrings = AriaStrings { .. } }
 root struct Elements {
     shadows:   BoxShadow[>..<],
     listeners: EventListener[>..<],
@@ -98,13 +100,13 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     let i = ui.records.len;
     var e = element;
     if ui.failed || parent < -1 || parent >= i || (parent == -1) != (i == 0) || e.id <= 0 || e.id > 9007199254740991 || e.prepaint_listener < 0 || e.action < 0 ||
-        e.checked < -1 || e.checked > 1 || !valid_utf8(text) || !valid_utf8(name) {
+        e.checked < -1 || e.checked > 2 || !e.aria.valid_aria() || !valid_utf8(text) || !valid_utf8(name) {
         ui.failed = true; return -1;
     }
-    for n in [e.leading, e.size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
+    for n in [e.keyboard_border.width, e.leading, e.size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
         if n < 0 || n > 1000000 || !is_finite(n) { ui.failed = true; return -1; }
     }
-    for alpha in [e.ink_alpha, e.alpha, e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha] {
+    for alpha in [e.keyboard_border.ink.alpha, e.ink_alpha, e.alpha, e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha] {
         if !(alpha >= 0 && alpha <= 1) { ui.failed = true; return -1; }
     }
     let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
@@ -122,9 +124,9 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
         if e.leading == 0 { e.leading = p.leading; }
         if e.size == 0 { e.size = p.size; }
         e.disabled = e.disabled || p.disabled || p.busy;
-    } else if e.role == Role.Group { e.role = Role.Window; }
+    } else if !e.explicit_role && e.semantic_role == Role.Group { e.semantic_role = Role.Window; }
     if e.max_lines > 0 && e.space == WhiteSpace.Inherit { e.space = WhiteSpace.Normal; }
-    if e.role == Role.Group && text.len > 0 { e.role = Role.Label; }
+    if !e.explicit_role && e.semantic_role == Role.Group && text.len > 0 { e.semantic_role = Role.Label; }
     let start = ui.bytes.len;
     ui.bytes.append(text);
     let split = ui.bytes.len;
@@ -359,10 +361,13 @@ fn describe_elements(ui: Elements&, tree: Tree&, state: State, snapshot: Semanti
         if parent >= 0 { bounds = intersection(snapshot.nodes[parent].bounds, bounds); }
         if bounds.w <= 0 || bounds.h <= 0 { continue; }
         if i > 0 && parent < 0 { continue; }
-        if e.role == Role.Group && record.text == record.end && !e.focusable { continue; }
-        let label = if record.name == record.end { record.text } else { record.name };
-        let semantic = SemanticNode { id: e.id, parent: parent, role: e.role, bounds: bounds, enabled: !e.disabled, focusable: node.focusable, busy: e.busy, checked: e.checked, .. };
-        let index = snapshot.add_semantic(semantic, ui.bytes[label..record.end]);
+        if !e.explicit_role && e.semantic_role == Role.Group && record.text == record.end && !e.focusable && record.strings == (AriaStrings { .. }) && e.aria == (Aria { .. }) && e.checked < 0 { continue; }
+        let fields = record.strings;
+        let start = if record.name == record.end { record.text } else { record.name };
+        let label = if fields.named { fields.label } else { AriaText { start, record.end } };
+        let semantic = SemanticNode { id: e.id, parent: parent, role: e.semantic_role, bounds: bounds, enabled: !e.disabled, focusable: node.focusable, busy: e.busy, checked: e.checked, aria: e.aria, .. };
+        let index = snapshot.add_semantic(semantic, ui.bytes[label.start..label.end], ui.bytes[fields.value.start..fields.value.end],
+            ui.bytes[fields.description.start..fields.description.end], ui.bytes[fields.shortcuts.start..fields.shortcuts.end]);
         if index < 0 { return false; }
         parents[i] = index;
         if e.id == state.focus && node.focusable { snapshot.focus = e.id; }
@@ -375,7 +380,7 @@ fn paint_elements(ui: Elements&, tree: Tree&, state: State, scene: Scene&, scale
 fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene&, scale: f32 = 1) -> bool {
     if !ui.matches_tree(tree) || !is_finite(scale) || scale <= 0 || scale > 8 { return false; }
     scene.reset();
-    var pending: i64[>..<] = [];
+    var pending: BorderPass[>..<] = [];
     var keys = DecorationKeys { .. };
     for i in tree.order {
         let n = tree.nodes[i];
@@ -406,8 +411,8 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
             if !scene.paint_quad(n.mask, q, e.id, scale) { return false; }
         }
         if layers.len > 0 && !scene.paint_inset_shadows(n.mask, box, corners, layers, first_key, scale) { return false; }
-        let b = e.widths;
-        if !e.border.is_transparent() && b.top + b.bottom + b.left + b.right > 0 { pending.push(i); }
+        let keyboard_focus = n.active && state.keyboard && e.id == state.focus;
+        queue_border(pending, i, e, keyboard_focus);
         if record.name > record.text {
             let text_box = n.style.content_box(box);
             if text_box.w > 0 && text_box.h > 0 {
@@ -415,7 +420,7 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
             }
         }
         if !F(&scene, i, n) { return false; }
-        if n.active && state.keyboard && e.id == state.focus && e.ring_width > 0 {
+        if keyboard_focus && e.ring_width > 0 {
             let w = e.ring_width;
             scene.draw(n.mask, Rect { box.x - w, box.y - w, box.w + 2 * w, box.h + 2 * w }, e.ring, Paint.Stroke { corners.top_left + w, w });
         }
