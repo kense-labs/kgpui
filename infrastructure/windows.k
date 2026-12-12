@@ -276,6 +276,18 @@ fn begin_element_frame<G, F>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree
     if !kgpui::valid(app.entries, s.owner) { s.close(app); return false; }
     s.finish_input(app, tree, resized, changed)
 }
+fn begin_mapped_frame<G, F>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, router: kgpui::KeyRouter&, map: kgpui::Keymap&, contexts: kgpui::KeyContexts&, replay: kgpui::Key[>..<]&, now_ms: i64, wake_action: i64, bindings: const kgpui::Binding[:] = []) -> bool {
+    if now_ms < 0 || wake_action <= 0 { return false; }
+    let ready, resized = s.prepare_input(app, tree);
+    if !ready { return false; }
+    var state = app.entries[s.owner.slot].value.input;
+    let changed = desktop::keymap_listeners(app, s.owner, router, map, contexts, tree, state, s.pointer, s.actions, s.events, s.focused, s.routes, replay, now_ms, wake_action, bindings, s.menu_events) { signal =>
+        tree.dispatch_listeners(signal, s.actions) { listener, event => F(listener, event) }
+    };
+    if !kgpui::valid(app.entries, s.owner) { s.close(app); return false; }
+    app.entries[s.owner.slot].value.input = state;
+    s.finish_input(app, tree, resized, changed)
+}
 fn acknowledge(s: Surface&, data: const u8[:]) -> bool {
     var reply: u8[>..] = [];
     send_packet(s.fd, data) && receive(s.fd, reply) && reply.len == 1 && reply[0] == 1

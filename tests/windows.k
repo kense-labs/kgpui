@@ -84,6 +84,23 @@ fn main() {
     assert(p[4 * (24 * w + 24)] == 90 && p[4 * (24 * w + 24) + 2] == 160);
     assert(p[4 * (22 * w + 52)] == 255 && p[4 * (28 * w + 58)] == 30);
     assert(p[4000] == 30 && q[4000] == 200);
+    var router = kgpui::KeyRouter { .. };
+    var map = kgpui::Keymap { .. };
+    var contexts = kgpui::KeyContexts { .. };
+    var replay: kgpui::Key[>..<] = [];
+    let key = kgpui::Key { gfx::scancode("R"), 0 };
+    assert(map.bind_keys([key, key], 80, "Editor") && contexts.push_context("Editor"));
+    for i in 2 {
+        assert(b.inject_key("R"));
+        let ready = b.begin_mapped_frame(app, two, router, map, contexts, replay, i * 50, 91, bindings) { id, event =>
+            assert(id == 42 && event.current == 20);
+            kgpui::EventReply { action: 79, .. }
+        };
+        assert(ready && replay.len == 0 && a.actions == [77]);
+        if i == 0 { assert(b.actions == [79] && router.prefix.len == 1); }
+        else { assert(b.actions == [79, 80] && router.prefix.len == 0 && app.timers.len == 0); }
+        assert(b.finish_frame(app, scene, false));
+    }
     assert(a.set_title("First updated") && b.text_input(true) && b.text_input(false));
     assert(!b.inject_preedit("unsupported"));
     assert(!b.finish_frame(app, scene));
