@@ -85,7 +85,14 @@ fn ot_plan(s: const u8[:], substitutions: bool, active: i64[:], script_tag: cons
             let phase = if mask != ALL_FORMS { 1 } else if tag == "rlig" { 2 } else if tag == "ccmp" || tag == "locl" || i == 0 { 0 } else { 3 };
             if stage != phase { continue; }
         }
-        if i != 0 && mask == ALL_FORMS && stage != -1 {
+        if script_tag == "dev2" && stage != -1 {
+            if substitutions {
+                let phase = if i == 0 { 0 } else { dev_stage(tag) };
+                if stage != phase { continue; }
+                if tag == "half" { mask = DEV_HALF; }
+                if tag == "rphf" { mask = DEV_REPH; }
+            } else if i != 0 && tag != "kern" && tag != "mark" && tag != "mkmk" && tag != "dist" && tag != "abvm" && tag != "blwm" { continue; }
+        } else if i != 0 && mask == ALL_FORMS && stage != -1 {
             if substitutions {
                 if tag != "liga" && tag != "clig" && tag != "rlig" && tag != "calt" && tag != "ccmp" && !(script_tag == "arab" && (tag == "rclt" || tag == "locl")) { continue; }
             } else if tag != "kern" && tag != "mark" && tag != "mkmk" && tag != "curs" { continue; }
@@ -455,7 +462,11 @@ fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_ta
         } else if forms.len != text.len { return false; }
     }
     var at = 0;
-    if !arabic {
+    let dev = script_tag == "dev2";
+    if dev {
+        if !face.dev_input(run, text) { return false; }
+        at = text.len;
+    } else if !arabic {
         var ascii = true;
         for byte in text { if byte >= 128 { ascii = false; break; } }
         if !ascii {
@@ -485,9 +496,19 @@ fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_ta
     // Required variation alternates precede script-specific substitution.
     if face.variation.axes.len > 0 && !face.ot_apply(run, true, script_tag, -1) { return false; }
     // Composition precedes positional forms, required ligatures and contextual alternates.
-    let stages = if arabic { 4 } else { 1 };
-    for stage in stages { if !face.ot_apply(run, true, script_tag, stage) { return false; } }
-    if arabic {
+    let stages = if arabic { 4 } else if dev { 13 } else { 1 };
+    for stage in stages {
+        if dev && stage == 12 { face.dev_reorder(run); }
+        if !face.ot_apply(run, true, script_tag, stage) { return false; }
+    }
+    if dev {
+        // A presentation ligature can absorb another consonant. Dependent
+        // vowels sharing the latter interval now belong to the ligature.
+        for i in 1..run.glyphs.len {
+            if run.glyphs[i].end == run.glyphs[i - 1].end { run.glyphs[i].start = run.glyphs[i - 1].start; }
+        }
+    }
+    if arabic || dev {
         var keep = 0;
         for i in run.glyphs.len {
             if run.glyphs[i].id == face.count { continue; }

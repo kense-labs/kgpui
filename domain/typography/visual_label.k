@@ -13,7 +13,7 @@ fn label_direction(text: const u8[:], direction: Direction) -> bool, i64 {
     while at < text.len {
         let cp, n = utf8_decode(text, at);
         let kind = bidi_type(cp);
-        if kind == BC_R || kind == BC_AL || kind == BC_AN || kind >= BC_LRI || cp == 0x200e { mixed = true; }
+        if devanagari(cp) || kind == BC_R || kind == BC_AL || kind == BC_AN || kind >= BC_LRI || cp == 0x200e { mixed = true; }
         if direction == Direction.Auto { state.accept_class(bidi_class(cp)); }
         at += n;
     }
@@ -32,11 +32,13 @@ fn visual_span(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, 
     var mirror: u8[>..<]  = [];
     var source: i64[>..<] = [];
     source.push(edges[0]);
+    var dev = false;
     var hebrew = false;
     var arabic = false;
     for i in 0..edges.len - 1 {
         let cluster = text[edges[i]..edges[i + 1]];
         let cp, n = utf8_decode(cluster, 0);
+        if devanagari(cp) { dev = true; }
         if arabic_letter(cp) && bidi_type(cp) == BC_AL { arabic = true; }
         if cp >= 0x590 && cp <= 0x5ff { hebrew = true; }
         if odd && mirrored_cluster(cluster, mirror) && covering_face([face], mirror) == 0 {
@@ -55,7 +57,7 @@ fn visual_span(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, 
     if arabic {
         for i in shown.len { masks.push(forms[source[i]]); }
     }
-    let script = if arabic { "arab" } else if hebrew { "hebr" } else { "latn" };
+    let script = if arabic { "arab" } else if hebrew { "hebr" } else if dev { "dev2" } else { "latn" };
     if !run.append_label_run(face, index, size, shown, 0, script, odd, masks) { return false; }
     layout.ascent = max(layout.ascent, run.ascent);
     layout.descent = min(layout.descent, run.descent);
@@ -134,6 +136,8 @@ fn compose_visual(layout: LabelLayout&, faces: const TrueTypeFace[:], text: cons
     reset_line(units, resolved);
     var mirror: u8[>..<] = [];
     var features = [0; 64];
+    var modern = [0; 64];
+    var decomposed: NormalScalar[>..<] = [];
     for unit in units {
         let i = unit.cluster;
         if unit.level < 0 || levels[i] >= 0 { continue; }
@@ -146,8 +150,17 @@ fn compose_visual(layout: LabelLayout&, faces: const TrueTypeFace[:], text: cons
             if forms.len == 0 && !arabic_forms(text[..layout.visible], forms) { return false; }
             scripts[i] = 2;
         } else if cp >= 0x590 && cp <= 0x5ff { scripts[i] = 1; }
+        if devanagari(cp) { scripts[i] = 3; }
         if unit.level % 2 == 1 && mirrored_cluster(cluster, mirror) { selected[i] = covering_face(faces, mirror); }
-        if scripts[i] == 2 {
+        if scripts[i] == 3 {
+            if !normalized_scalars(cluster, decomposed, Normalization.NFD) { return false; }
+            for j in faces.len {
+                if !faces[j].dev_covers(decomposed) { continue; }
+                if selected[i] < 0 { selected[i] = j; }
+                if modern[j] == 0 { modern[j] = if faces[j].dev_script() { 1 } else { -1 }; }
+                if modern[j] == 1 { selected[i] = j; break; }
+            }
+        } else if scripts[i] == 2 {
             let mask = forms[edges[i]];
             for j in faces.len {
                 if covering_face(faces[j..j + 1], cluster, true) < 0 { continue; }
@@ -175,6 +188,7 @@ fn compose_visual(layout: LabelLayout&, faces: const TrueTypeFace[:], text: cons
         var script = scripts[i];
         while at < order.len && order[at] == last + step && levels[order[at]] == levels[i] && selected[order[at]] == index {
             let next = scripts[order[at]];
+            if (script == 3) != (next == 3) { break; }
             if script != 0 && next != 0 && script != next { break; }
             if next != 0 { script = next; }
             last = order[at];
