@@ -8,3 +8,4 @@ import infrastructure.macos.dock;
 import infrastructure.macos.sdl_abi;
 import infrastructure.macos.sdl;
 import infrastructure.macos.accessibility;
+import infrastructure.macos.file_drop;

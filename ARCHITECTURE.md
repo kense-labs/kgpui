@@ -81,6 +81,12 @@ The [Dock adapter](infrastructure/macos/dock.k) shares the native item builder a
 
 The optional `kgpui.macos_windows` entry connects the portable child loop to a process-local AppKit menu. The [wire codec](infrastructure/window_menu.k) transmits validated labels and options. The parent retains application action IDs, which can exceed 32 bits. The child returns one-based item slots tagged with the number of preceding graphics events. Installation versions advance only after a successful change. The parent checks the source window and version before merging commands with the input stream. The [bounded model](verification/MenuTransport.tla) compares that merge to direct event dispatch.
 
+## File drag ownership
+
+[Interaction](domain/interaction/file_drop.k) owns the drag session and hit testing. [Application](application/file_drop.k) snapshots ordered paths for each batch and consumes a submission before checking the current layout. This prevents a rejected submission from being replayed after another layout change. The queue limits are 4,096 events, 4,096 path entries and 16 MiB of path data.
+
+[AppKit](infrastructure/macos/file_drop.k) owns the destination view, originating mouse event and native session. It checks the sender sequence and re-reads the pasteboard at submission to detect changed paths. Native objects stay in the adapter. The [bounded model](verification/FileDrop.tla) checks stale sessions, path changes, target changes and single delivery.
+
 ## Clipboard ownership
 
 The editing domain owns the bytes and offsets for each entry. The application layer waits for an acknowledged write before deleting a selection. The macOS adapter reads a snapshot into a temporary item, verifies the pasteboard change count, then replaces the destination. Text hashes associate GPUI metadata with the copied text. They do not authenticate its origin. Treat HTML, paths and image data as untrusted input. Native handles stay inside the adapter.

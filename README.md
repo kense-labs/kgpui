@@ -62,7 +62,7 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 - [Scenes](presentation/scene.k) include shapes, paths, textures and text. [SVG](domain/graphics/svg_draw.k) supports basic geometry, transforms, fills, strokes, linear gradients and local clipping. Clip silhouettes are unioned at 16 samples per pixel, then intersected with enclosing clips. External references, general CSS, filters, text in SVG and recursive use chains are unsupported.
 - [Semantics](domain/accessibility/semantics.k) builds an owned tree with hit testing, focus and revision-checked text actions. The optional macOS adapter exposes this tree to AppKit. The browser module serializes commands and requires a host to display them.
 
-This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, OS-level drag between windows and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
+This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, file drag between child processes and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
 ## Native accessibility on macOS
 
@@ -130,6 +130,18 @@ Import `kgpui.macos` with a K compiler supporting `extern ptr fn` and `ffi::dlop
 Build a `kgpui::ClipboardItem` using `add_entry(kind, data, metadata, html)`. Metadata and HTML are optional for text. Paths must be absolute on macOS. Encoded images retain their bytes. Supported types include PNG, JPEG, TIFF, GIF, WebP, SVG and BMP. A single text entry supports Rust GPUI metadata through the legacy pasteboard names and SeaHash. Text takes priority over paths for plain-text paste. Image bytes require a separate decoder. Items are limited to 1,024 entries and 64 MiB in total.
 
 Use `board.write_item(item)` and `board.read_item(item)` for structured data, or `board.edit_clipboard(editor, action)` to cut, copy or paste text. See the [AppKit round trip](tests/pasteboard.k) and [desktop keyboard integration](tests/pasteboard_gpu.k). This adapter is opt-in. The default gfx clipboard remains text-only. The adapter validates entries before clearing the board. A platform failure after clearing can still lose previous clipboard contents.
+
+## File drag and drop on macOS
+
+Use one `macos::FileDropHost` on the main thread with `kgpui.macos`. This adapter currently serves an in-process desktop window. The child processes used by `kgpui.windows` do not yet relay file drops.
+
+1. After layout, call `drag.install(host.viewport, targets)` with the drop zones in paint order. Repeat when the viewport or targets change. A disabled frontmost target blocks those behind it. For a custom NSView, pass its pointer as the third argument.
+2. Call `drag.drain(batch)` each frame to replace the contents of a `kgpui::FileDrops`. Iterate `batch.events` for Entered, Pending, Submit, Exited and Ended. Positions are in viewport pixels. Consecutive Pending events over the same target may be combined.
+3. Inspect paths on Entered or Submit with `batch.copy_drop_paths(i, item)`. To accept a Submit, use `batch.take_drop(i, current_targets, item)` exactly once. It returns the current target ID or zero if rejected. The resulting `kgpui::ClipboardItem` contains ordered Path entries. The application decides how to handle the files.
+4. To initiate a drag while the left mouse button is held, call `drag.start_external_drag(item)` with absolute UTF-8 paths. Other apps can copy. Pass `true` as the second argument to also allow moves within this app. Check the Ended event's result for None, Copy or Move.
+5. Call `drag.close()` before closing the window.
+
+The [desktop test](tests/file_drop_macos.k) uses a hidden window, native pasteboards and simulated drag callbacks. It does not automate Finder.
 
 ## Platform text input
 

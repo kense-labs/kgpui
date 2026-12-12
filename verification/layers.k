@@ -8,11 +8,11 @@ fn starts(s: const u8[:], prefix: const u8[:]) -> bool {
 // can use their context and pure standard modules, never a platform driver.
 fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if dep == "std" || dep == "dictionary" || dep == "math" || dep == "binary" { return true; }
-    if file == "infrastructure/macos/sdl.k" || file == "infrastructure/macos/accessibility.k" { return dep == "ffi"; }
+    if file == "infrastructure/macos/sdl.k" || file == "infrastructure/macos/accessibility.k" || file == "infrastructure/macos/file_drop.k" { return dep == "ffi"; }
     if (file == "macos_ime.k" || file == "macos.k") && (dep == "infrastructure.macos.sdl_abi" || dep == "infrastructure.macos.sdl") { return true; }
     if file == "macos_ime.k" { return dep == "desktop" || dep == "infrastructure.macos.input_abi" || dep == "infrastructure.macos.input"; }
     if file == "infrastructure/macos/input.k" { return dep == "gfx" || dep == "ffi"; }
-    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu" || dep == "infrastructure.macos.dock" || dep == "infrastructure.macos.accessibility"; }
+    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu" || dep == "infrastructure.macos.dock" || dep == "infrastructure.macos.accessibility" || dep == "infrastructure.macos.file_drop"; }
     if file == "infrastructure/macos/runtime.k" || file == "infrastructure/macos/pasteboard.k" || file == "infrastructure/macos/menu.k" || file == "infrastructure/macos/dock.k" { return dep == "ffi"; }
     if file == "macos_windows.k" { return dep == "windows" || dep == "macos" || dep == "infrastructure.macos.window_host" || dep == "macos_ime"; }
     if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire" || dep == "infrastructure.window_menu" || dep == "infrastructure.window_input" || dep == "infrastructure.window_accessibility"; }
@@ -91,6 +91,12 @@ fn abi_declaration(src: const u8[:]) -> i64 {
         "extern ptr fn ax_range(fp: u64, obj: u64, sel: u64) -> AXRange;",
         "extern ptr fn ax_set_range(fp: u64, obj: u64, sel: u64, range: AXRange);",
         "extern ptr fn ax_substring(fp: u64, obj: u64, sel: u64, range: AXRange) -> u64;",
+        "extern ptr fn drag_location(fp: u64, obj: u64, sel: u64) -> NativePoint;",
+        "extern ptr fn convert_location(fp: u64, obj: u64, sel: u64, point: NativePoint, view: u64) -> NativePoint;",
+        "extern ptr fn drag_image(fp: u64, obj: u64, sel: u64, rect: AXRect, image: u64);",
+        "extern ptr fn drag_begin(fp: u64, obj: u64, sel: u64, items: u64, event: u64, source: u64) -> u64;",
+        "extern ptr fn window_location(fp: u64, obj: u64, sel: u64, point: NativePoint) -> NativePoint;",
+        "extern ptr fn adopt_protocol(fp: u64, cls: u64, proto: u64) -> u8;",
         "extern ptr fn ax_post(fp: u64, obj: u64, notification: u64);",
     ] {
         if starts(src, signature) { return signature.len; }
