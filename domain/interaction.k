@@ -7,3 +7,4 @@ import domain.interaction.motion;
 import domain.interaction.dispatch;
 import domain.interaction.menu;
 import domain.interaction.file_drop;
+import domain.interaction.animation;

@@ -3,11 +3,12 @@ import std;
 
 struct Timer { serial: i64, deadline: i64, owner: Entity<Window>, action: i64 }
 root struct App<G> {
-    stopped:    bool,
-    prefer_job: bool,
-    globals:    G, entries: Entry<Window>[>..], free: i64[>..<], timers: Timer[>..<],
-    serial:     i64, active: Entity<Window>,
-    jobs:       Entry<Job>[>..], spare: i64[>..<], head: i64, tail: i64,
+    stopped:            bool,
+    prefer_job:         bool,
+    globals:            G, entries: Entry<Window>[>..], free: i64[>..<], timers: Timer[>..<],
+    serial:             i64, active: Entity<Window>,
+    jobs:               Entry<Job>[>..], spare: i64[>..<], head: i64, tail: i64,
+    animation_epoch_ms: i64,
 }
 fn open_window<G>(app: App<G>&, root: i64) -> Entity<Window> {
     if app.stopped { return Entity<Window> { .. }; }
