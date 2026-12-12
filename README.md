@@ -95,7 +95,11 @@ This is an initial independent implementation. Full Rust GPUI behavior, system m
 
 ## Static and animated images
 
-Call `image.decode_image(bytes)` on a `RenderImage` to detect WebP, GIF, JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+Call `image.decode_image(bytes)` on a `RenderImage` to detect BMP, ICO, WebP, GIF, JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+
+For [Windows icons](domain/graphics/ico.k), the default selects the greatest bit depth, then the greatest area. Use `image.decode_render_ico(bytes, target)` to prefer an exact square size, then the nearest entry large enough to downsample. If none fits, the closest smaller entry wins. The decoder supports embedded PNGs and bitmap entries with AND masks.
+
+The [bitmap decoder](domain/graphics/bitmap.k) accepts core and Windows DIB headers, 1/2/4/8-bit palettes, 16/24/32-bit color, contiguous channel masks and BMP RLE4/RLE8. Limits are 64 MiB per file and 4096 pixels per axis. Embedded JPEG or PNG compression in BMP and OS/2 version 2 headers are unsupported.
 
 The [WebP decoder](domain/graphics/webp.k) supports VP8 key frames, VP8L, raw or compressed alpha, and mixed animated frames. It uses a transparent canvas and clears disposed patches to transparent, consistent with GPUI playback. Durations of zero use 1 ms. Input limits are 64 MiB, 4096 pixels per axis, 4096 frames and 128 MiB of combined RGBA canvases. Lossless entropy maps support up to 4096 groups per image. ICC profiles and alpha preprocessing hints are ignored.
 
@@ -256,9 +260,9 @@ make macos K_MACOS=/path/to/k-0.4.1
 make macos-desktop K_MACOS=/path/to/k-0.4.1 GFX_PACKAGE=/path/to/klang/packages/gfx
 ```
 
-The [tests](tests) include Unicode conformance data, WebP, GIF, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
+The [tests](tests) include Unicode conformance data, BMP, ICO, WebP, GIF, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
 
-The optional command `make formal-revision` uses Z3 to verify the image revision calculation for every input byte and every accumulator in its inductive range.
+The optional command `make formal-revision` uses Z3 to verify the image revision calculation for every input byte and every accumulator in its inductive range. Run `make formal-icon` to check icon selection against the preference order using Z3.
 
 ## License
 
