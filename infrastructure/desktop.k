@@ -17,6 +17,7 @@ fn route_events(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, act
 }
 // A native command occurs between two graphics input batches.
 struct CommandAt { before: i64, id: i64 }
+let PREEDIT: i32 = -1;
 struct EditRoute { target: i64, blur: i64, keyboard_action: bool }
 fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:] = []) -> bool {
     routes.clear();
@@ -59,7 +60,7 @@ fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&,
             }
             routes[i].keyboard_action = e.kind == gfx::EVENT_KEY && actions.len > before;
             if focus != state.focus { routes[i].blur = focus; }
-            else if actions.len == before && (e.kind == gfx::EVENT_KEY || e.kind == gfx::EVENT_TEXT) {
+            else if actions.len == before && (e.kind == gfx::EVENT_KEY || e.kind == gfx::EVENT_TEXT || e.kind == PREEDIT) {
                 routes[i].target = focus;
             }
         }
@@ -333,14 +334,15 @@ fn visual_key(t: kgpui::TextLayout&, e: kgpui::Editor&, key: i32, mods: i32) -> 
 // One graphics context per process. Pair begin_frame with finish_frame
 // even on a clean frame: the graphics backend still needs the cached scene.
 root struct Host {
-    cursor:  CursorState, routes: EditRoute[>..<],
-    opened:  bool, active: bool, dirty: bool,
-    ctx:     ui::Context, viewport: kgpui::Rect, pointer: Pointer,
-    actions: i64[>..<], state: kgpui::State,
+    frame_id: u64,
+    cursor:   CursorState, routes: EditRoute[>..<],
+    opened:   bool, active: bool, dirty: bool,
+    ctx:      ui::Context, viewport: kgpui::Rect, pointer: Pointer,
+    actions:  i64[>..<], state: kgpui::State,
 }
-fn open(host: Host&, title: const u8[:], width: i64, height: i64, headless: bool = false) -> bool {
+fn open(host: Host&, title: const u8[:], width: i64, height: i64, headless: bool = false, hidden: bool = false) -> bool {
     if host.opened || width <= 0 || height <= 0 { return false; }
-    let ready = if headless { gfx::open_headless(width, height) } else { gfx::open(title, width, height, gfx::WINDOW_RESIZABLE) };
+    let ready = if headless { gfx::open_headless(width, height) } else { gfx::open(title, width, height, if hidden { gfx::WINDOW_HIDDEN } else { gfx::WINDOW_RESIZABLE }) };
     if !ready { return false; }
     host.ctx = ui::create(14);
     if host.ctx.id == 0 { gfx::close(); return false; }
@@ -363,6 +365,9 @@ fn close(host: Host&, images: Images&) {
 }
 fn begin_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
     if !host.opened || host.active || tree.nodes.len == 0 || !gfx::frame() { return false; }
+    host.route_frame(tree, bindings, gfx::events())
+}
+fn route_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:], events: const gfx::Event[:]) -> bool {
     ui::input_from_gfx(host.ctx);
     let dim = gfx::screen_size();
     if dim.x != host.viewport.w || dim.y != host.viewport.h {
@@ -370,11 +375,11 @@ fn begin_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:
         host.dirty = true;
     }
     if host.dirty { tree.layout(host.viewport); }
-    let events = gfx::events();
     let changed = route_with_edits(tree, host.state, host.pointer, host.actions, bindings, events, gfx::focused(), host.routes);
     let shape = host.cursor.cursor_frame(tree, host.pointer, events, host.routes, gfx::focused());
     let applied = host.update_cursor(shape);
     host.dirty = changed || host.dirty;
+    host.frame_id++;
     host.active = true;
     true
 }

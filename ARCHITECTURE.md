@@ -12,6 +12,7 @@ The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) compos
 flowchart TD
   macWindows[AppKit window entry] --> windows[Native window processes]
   macWindows --> macos
+  ime[macOS input adapter] --> desktop
   windows --> desktop
   desktop[Desktop] --> app[Application]
   desktop --> view[Presentation]
@@ -59,6 +60,10 @@ The [editing domain](domain/editing/ime.k) tracks a provisional splice against t
 - [Input routing](application/input.k) resolves events in order. A focus change influences shortcuts later in the same frame. Blur cancels capture and terminates the batch. Start a new batch after regaining focus.
 - [Accessible actions](application/accessible_actions.k) check snapshot identity, role and editor revision before handing the replacement to the editor. A platform bridge must publish a fresh snapshot after a change.
 
+## Composition input
+
+The optional [macOS input adapter](infrastructure/macos/input.k) copies transient SDL3 preedit text on the main thread. It records each update against preceding key, button and text events. Before routing a frame, it checks the graphics event kinds and merges matching streams. A batch holds at most 4,096 updates, 1 MiB of provisional UTF-8 and 65,536 event markers. A mismatch or overflow cancels composition. Focus routing and consumption use the desktop host. The editor owns scalar conversion, UTF-16 selection, preview and undo. The [bounded model](verification/Preedit.tla) compares merged events and their target fields with direct delivery for streams of up to five events.
+
 ## Menu ownership
 
 The [interaction model](domain/interaction/menu.k) owns a parent-before-child list and a byte buffer for labels. The macOS adapter builds the complete menu offscreen and installs one process-wide snapshot. Native callbacks enqueue tagged item indices. The installation generation prevents a delayed callback from selecting the same index in a new menu. The [application handler](application/menu.k) separately verifies the window generation and activation before requesting a frame. No native callback holds a reference to the application or editor.
@@ -73,6 +78,6 @@ The editing domain owns the bytes and offsets for each entry. The application la
 
 ## Enforcement
 
-Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check scans K declarations across lines, skips literals and nested comments, and rejects external package sources. Only the optional [macOS ABI module](infrastructure/macos/abi.k) may declare foreign function pointer signatures. The checker matches each signature exactly. Only the macOS runtime, menu and pasteboard adapters may import `ffi`. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
+Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check scans K declarations across lines, skips literals and nested comments, and rejects external package sources. Only the optional [AppKit ABI](infrastructure/macos/abi.k) and [SDL input ABI](infrastructure/macos/input_abi.k) may declare foreign function pointer signatures. The checker matches each signature exactly. Only the macOS runtime, menu, input and pasteboard adapters may import `ffi`. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
 
 `make boundaries` also compiles selected consumers with a temporary package entry point exposing only the context or layer under test. Infrastructure is absent. This catches implicit references on the exercised paths. Include a focused consumer in that matrix when adding a context. Run `make test desktop` against the public facade and `make formal` for the protocol models.
