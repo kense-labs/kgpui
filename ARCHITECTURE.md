@@ -184,3 +184,9 @@ The [bounded rebuild model](verification/ElementRebuild.tla) explores two child 
 [Domain routing](domain/interaction/routed.k) resolves enabled hit targets and computes the part of a path entered or left within the active modal scope. [Application routing](application/routed_input.k) delivers each physical input, applies uncanceled defaults, announces hover and focus changes, then offers a pending activation as a cancelable click. The desktop adapter translates native events and records edit destinations in order. The presentation layer reads the resulting state for nested hover and focus styles.
 
 The [release model](verification/RoutedInput.tla) checks phase order, scope isolation, independent stop and prevent flags, capture cleanup and click eligibility. The K release matrix exercises all stop positions and cancellation masks with the pointer inside or outside a three-level tree, both with and without a modal scope.
+
+## Prepaint measurement
+
+The [layout domain](domain/layout/child_bounds.k) derives window coordinates from the laid-out tree. It follows declaration links to keep hidden and positioned child slots stable. The [presentation pass](presentation/prepaint.k) validates traversal overrides and snapshots all requested geometry before calling listeners. An explicit stack handles deep trees. Children finish before parents. Custom traversal keeps the measurement slices, paint order and hit targets unchanged. Callback mutations cannot alter pending snapshots in the same pass.
+
+The desktop adapter retains an animation request across presentation. Multi-window consumers can use the application window's existing `request_frame` operation when a pass requests redraw. The [bounded model](verification/Prepaint.tla) and [implementation matrix](tests/prepaint.k) cover sibling permutations, hidden subtrees and redraw aggregation. The implementation also exercises invalid orders, nested scrolling and a 10,000-level tree.

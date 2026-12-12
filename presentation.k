@@ -13,3 +13,4 @@ import presentation.raster_cache;
 import presentation.quad;
 import presentation.image;
 import presentation.elements;
+import presentation.prepaint;
