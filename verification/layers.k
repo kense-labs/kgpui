@@ -15,7 +15,7 @@ fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu" || dep == "infrastructure.macos.dock" || dep == "infrastructure.macos.accessibility"; }
     if file == "infrastructure/macos/runtime.k" || file == "infrastructure/macos/pasteboard.k" || file == "infrastructure/macos/menu.k" || file == "infrastructure/macos/dock.k" { return dep == "ffi"; }
     if file == "macos_windows.k" { return dep == "windows" || dep == "macos" || dep == "infrastructure.macos.window_host" || dep == "macos_ime"; }
-    if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire" || dep == "infrastructure.window_menu" || dep == "infrastructure.window_input"; }
+    if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire" || dep == "infrastructure.window_menu" || dep == "infrastructure.window_input" || dep == "infrastructure.window_accessibility"; }
     if file == "infrastructure/window_input.k" || file == "infrastructure/macos/window_host.k" { return dep == "gfx"; }
     if file == "infrastructure/windows.k" { return dep == "os" || dep == "net" || dep == "gfx" || dep == "ui"; }
     if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop" || dep == "infrastructure.glyphs"; }

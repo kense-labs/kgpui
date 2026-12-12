@@ -1,0 +1,90 @@
+import kgpui from "..";
+import kgpui.macos_windows;
+import gfx;
+import std;
+
+fn build(s: kgpui::Semantics&, editor: kgpui::Editor&, id: i64) {
+    s.begin_semantics();
+    let root = kgpui::Rect { 0, 0, 140, 110 };
+    assert(s.add_semantic(kgpui::SemanticNode { id: 1, parent: -1, role: kgpui::Role.Group, bounds: root, enabled: true, .. }, "Demo") == 0);
+    let r = kgpui::Rect { 0, 0, 100, 30 };
+    assert(s.add_semantic(kgpui::SemanticNode { id: id, parent: 0, role: kgpui::Role.Button, bounds: r, enabled: true, focusable: true, .. }, "保存") == 1);
+    assert(s.add_semantic(kgpui::SemanticNode { id: 3, parent: 0, role: kgpui::Role.Switch, bounds: r, enabled: true, busy: true, .. }, "Busy") == 2);
+    assert(s.describe_field(0, 4, kgpui::Rect { 0, 40, 100, 50 }, "Name", editor) == 3);
+}
+fn paint(s: windows::Surface&, app: kgpui::App<bool>&, color: u8) {
+    var scene = kgpui::Scene { .. };
+    scene.draw(s.viewport, s.viewport, kgpui::gray(color), kgpui::Paint.Fill { 0 });
+    assert(s.finish_frame(app, scene));
+    var pixels: u8[>..] = [];
+    assert(s.read_pixels(pixels) && pixels[0] == color);
+}
+fn main() {
+    if macos_windows::serve() { return; }
+    var app = kgpui::App<bool> { .. };
+    var a = windows::Surface { .. };
+    var b = windows::Surface { .. };
+    assert(a.open(app, 1, "Accessible A", 180, 120, true));
+    defer a.close(app);
+    assert(b.open(app, 1, "Accessible B", 160, 110, true));
+    defer b.close(app);
+    var tree = kgpui::Tree { .. };
+    let root = tree.add(-1, 1, kgpui::Style { .. });
+    var first = kgpui::Semantics { .. };
+    var second = kgpui::Semantics { .. };
+    var editor = kgpui::Editor { .. };
+    var other = kgpui::Editor { .. };
+    assert(editor.load_text("old") && other.load_text("B"));
+    let id = 4294967338;
+    build(first, editor, id);
+    build(second, other, id);
+    let press = kgpui::AccessibleAction.Press;
+    let focus = kgpui::AccessibleAction.Focus;
+    let value = kgpui::AccessibleAction.Value;
+    let select = kgpui::AccessibleAction.Select;
+    assert(a.publish_accessibility(app, first) && b.publish_accessibility(app, second));
+    assert(!a.inject_accessibility(3, press) && !a.inject_accessibility(4, press) && !a.inject_accessibility(999, focus));
+    assert(a.inject_click(2, 2) && a.inject_accessibility(id, press));
+    assert(a.inject_accessibility(4, focus) && a.inject_accessibility(4, value, "a😀b"));
+    assert(a.inject_accessibility(4, select, "", kgpui::Utf16Range { 1, 3 }));
+    assert(b.inject_click(2, 2) && b.inject_accessibility(4, value, "second"));
+    assert(a.begin_frame(app, tree, []));
+    assert(a.drain_accessibility(app, first) == 4 && a.drain_accessibility(app, first) == 0);
+    assert(first.focus == 4 && app.entries[a.owner.slot].value.input.focus == 4);
+    assert(a.actions.len == 1 && a.actions[0] == id);
+    assert(a.edit_accessible_field(app, first, 4, editor) && !a.edit_accessible_field(app, first, 4, editor));
+    assert(editor.text == "a😀b" && editor.selection.anchor == 1 && editor.selection.cursor == 2);
+    assert(editor.history.len == 1 && editor.undo() && editor.text == "old");
+    a.paint(app, (a.actions[0] % 256) as u8);
+    assert(a.inject_accessibility(4, value, "stale") && a.begin_frame(app, tree, []));
+    assert(a.drain_accessibility(app, first) == 1 && !a.edit_accessible_field(app, first, 4, editor));
+    a.paint(app, 32);
+    assert(b.begin_frame(app, tree, []) && b.drain_accessibility(app, second) == 1);
+    assert(b.actions.len == 0 && b.edit_accessible_field(app, second, 4, other) && other.text == "second");
+    b.paint(app, 70);
+    assert(a.inject_accessibility(id, press) && a.begin_frame(app, tree, []));
+    assert(a.drain_accessibility(app, first) == 0 && a.actions.len == 0);
+    a.paint(app, 40);
+    assert(b.inject_accessibility(id, press));
+    build(second, other, id);
+    assert(b.publish_accessibility(app, second));
+    assert(b.begin_frame(app, tree, []) && b.drain_accessibility(app, second) == 0 && b.actions.len == 0);
+    b.paint(app, 71);
+    assert(b.inject_accessibility(id, press));
+    second.nodes[3].cursor = 500;
+    assert(!b.publish_accessibility(app, second));
+    second.nodes[3].cursor = 0;
+    assert(b.begin_frame(app, tree, []) && b.drain_accessibility(app, second) == 1 && b.actions[0] == id);
+    b.paint(app, 72);
+    assert(b.inject_accessibility(id, press) && b.remove_accessibility(app) && !b.inject_accessibility(id, press));
+    assert(b.begin_frame(app, tree, []) && b.drain_accessibility(app, second) == 0 && b.actions.len == 0);
+    b.paint(app, 73);
+    assert(b.publish_accessibility(app, second) && b.inject_accessibility(id, press));
+    let old = b.owner;
+    b.close(app);
+    assert(b.open(app, 1, "Replacement", 160, 110, true) && !kgpui::same_window(old, b.owner));
+    assert(b.ax_generation == 0 && !b.inject_accessibility(id, press) && b.publish_accessibility(app, second));
+    assert(b.inject_click(2, 2) && b.begin_frame(app, tree, []) && b.drain_accessibility(app, second) == 0);
+    b.paint(app, 74);
+    print("Two AppKit accessibility trees, native press, focus, edit, undo, GPU and replacement passed");
+}

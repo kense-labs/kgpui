@@ -12,10 +12,13 @@ let MAX_MARK_BYTES = 1048576;
 // One report can span multiple polls. Indices into each poll's native
 // storage must be rebased when the child takes ownership of its bytes.
 root struct InputBatch {
-    events: gfx::Event[>..<], marks: desktop::Mark[>..<], bytes: u8[>..<],
-    caret:  kgpui::Rect, synthetic: u8[>..<], cursor: i32, length: i32,
+    accessible: bool, ax_version: i64, ax_packet: u8[>..], ax_events: kgpui::AccessibleRequest[>..<], ax_bytes: u8[>..<],
+    events:     gfx::Event[>..<], marks: desktop::Mark[>..<], bytes: u8[>..<],
+    caret:      kgpui::Rect, synthetic: u8[>..<], cursor: i32, length: i32,
 }
 fn reset_batch(batch: InputBatch&) {
+    batch.ax_events.clear();
+    batch.ax_bytes.clear();
     batch.events.clear();
     batch.bytes.clear();
     batch.marks.clear();
@@ -87,7 +90,7 @@ fn read_marks(s: Surface&, c: Cursor&) -> bool {
         s.mark_bytes.append(text);
         s.marks.push(desktop::Mark { i, start, s.mark_bytes.len, cursor, length });
     }
-    c.done()
+    !c.failed
 }
 fn candidate_area<G>(s: Surface&, app: kgpui::App<G>&, target: i64, caret: kgpui::Rect) -> bool {
     if app.stopped || !s.drawing || !s.focused || target <= 0 || !app.drawable_window(s.owner) || !kgpui::same_window(s.owner, app.active) ||

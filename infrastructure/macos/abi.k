@@ -46,17 +46,17 @@ extern ptr fn ax_set_range(fp: u64, obj: u64, sel: u64, range: AXRange);
 extern ptr fn ax_substring(fp: u64, obj: u64, sel: u64, range: AXRange) -> u64;
 extern ptr fn ax_post(fp: u64, obj: u64, notification: u64);
 export raw "kgpui_ax_press" fn ax_press(obj: u64, cmd: u64) -> u8 {
-    if ax_enqueue(obj, AXKind.Press, 0, AXRange { .. }) { return 1; }
+    if ax_enqueue(obj, kgpui::AccessibleAction.Press, 0, AXRange { .. }) { return 1; }
     0
 }
 export raw "kgpui_ax_focus" fn ax_focus(obj: u64, cmd: u64, focused: u8) {
-    if focused != 0 { let queued = ax_enqueue(obj, AXKind.Focus, 0, AXRange { .. }); }
+    if focused != 0 { let queued = ax_enqueue(obj, kgpui::AccessibleAction.Focus, 0, AXRange { .. }); }
 }
 export raw "kgpui_ax_value" fn ax_value(obj: u64, cmd: u64, value: u64) {
-    let queued = ax_enqueue(obj, AXKind.Value, value, AXRange { .. });
+    let queued = ax_enqueue(obj, kgpui::AccessibleAction.Value, value, AXRange { .. });
 }
 export raw "kgpui_ax_select" fn ax_select(obj: u64, cmd: u64, range: AXRange) {
-    let queued = ax_enqueue(obj, AXKind.Select, 0, range);
+    let queued = ax_enqueue(obj, kgpui::AccessibleAction.Select, 0, range);
 }
 export raw "kgpui_ax_allowed" fn ax_allowed(obj: u64, cmd: u64, requested: u64) -> u8 {
     if allow_accessibility(obj, cmd, requested) { return 1; }

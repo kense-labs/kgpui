@@ -20,6 +20,10 @@ fn main() {
     var unsupported = kgpui::MenuBar { .. };
     assert(unsupported.add_menu(-1, "Test") == 0);
     assert(!a.set_menus(app, unsupported) && a.menu_route.generation == 0);
+    var snapshot = kgpui::Semantics { .. };
+    snapshot.begin_semantics();
+    assert(snapshot.add_semantic(kgpui::SemanticNode { id: 1, parent: -1, role: kgpui::Role.Group, bounds: kgpui::Rect { 0, 0, 80, 80 }, .. }, "Test") == 0);
+    assert(!a.publish_accessibility(app, snapshot) && a.ax_version == 0);
     var one = kgpui::Tree { .. };
     let root = one.add(-1, 1, kgpui::Style { .. });
     let child = one.add(root, 10, kgpui::Style { basis: 80, .. });
