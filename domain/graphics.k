@@ -9,3 +9,4 @@ import domain.graphics.document;
 import domain.graphics.gradient;
 import domain.graphics.png;
 import domain.graphics.inflate;
+import domain.graphics.truetype;
