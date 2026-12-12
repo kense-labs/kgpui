@@ -5,6 +5,7 @@ import math;
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
+    handlers:          ElementHandlers,
     sizing:            BoxSizing, direction_set: bool, layout_border: bool,
     alignment:         TextAlign = TextAlign.Inherit, space: WhiteSpace = WhiteSpace.Inherit, max_lines: i64,
     tab:               TabPolicy,
@@ -87,8 +88,9 @@ fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
 fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.role = role; out.checked = checked; out }
 struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. } }
 root struct Elements {
-    metrics: ClusterMetric[>..<], offsets: i64[>..<],
-    failed:  bool, records: ElementRecord[>..<], bytes: u8[>..<],
+    listeners: EventListener[>..<],
+    metrics:   ClusterMetric[>..<], offsets: i64[>..<],
+    failed:    bool, records: ElementRecord[>..<], bytes: u8[>..<],
 }
 fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", name: const u8[:] = "") -> i64 {
     let i = ui.records.len;
@@ -126,6 +128,7 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     let split = ui.bytes.len;
     ui.bytes.append(name);
     ui.records.push(ElementRecord { e, parent, start, split, ui.bytes.len });
+    if !ui.register_handlers(i, e.handlers) { return -1; }
     i
 }
 fn container<F>(ui: Elements&, parent: i64, element: Element, name: const u8[:] = "") -> i64 {
@@ -259,6 +262,10 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
             if !resolved { valid = false; break; }
             let index = draft.add(record.parent, e.id, style);
             if index < 0 { valid = false; break; }
+            // A decoration that observes pointer events keeps the enclosing
+            // control's default action and focus without adding a Tab stop.
+            if e.action > 0 || e.focusable { draft.nodes[index].control = index; }
+            else if record.parent >= 0 { draft.nodes[index].control = draft.nodes[record.parent].control; }
             draft.nodes[index].tab = e.tab;
             draft.nodes[index].hidden = e.hidden;
             draft.nodes[index].content = e.content;
@@ -271,6 +278,9 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
                 let enabled = !e.disabled && !e.busy;
                 draft.interact(index, e.focusable && !e.disabled, enabled);
             }
+        }
+        if valid {
+            for h in ui.listeners { if !draft.attach_listener(h) { valid = false; break; } }
         }
         if valid && ui.metrics.len > 0 {
             draft.clusters.append(ui.metrics);
@@ -294,6 +304,8 @@ fn render_elements<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect)
     ui.failed = false;
     ui.records.clear();
     ui.records.append(draft.records);
+    ui.listeners.clear();
+    ui.listeners.append(draft.listeners);
     ui.bytes.clear();
     ui.bytes.append(draft.bytes);
     ui.metrics.clear();
@@ -307,9 +319,10 @@ fn element_action(ui: Elements&, tree: Tree&, id: i64) -> i64 {
     guard found else { return 0; }
     let i: i64 = found;
     if i >= ui.records.len || !tree.nodes[i].active || !tree.nodes[i].enabled { return 0; }
-    let e = ui.records[i].element;
-    if e.id != id { return 0; }
-    e.action
+    let owner = tree.nodes[i].control;
+    if ui.records[i].element.id != id || owner < 0 || owner > i || !tree.nodes[owner].active || !tree.nodes[owner].enabled { return 0; }
+    let e = ui.records[owner].element;
+    if e.id == tree.nodes[owner].id { e.action } else { 0 }
 }
 fn element_fill(e: Element, state: State, within: bool = false) -> QuadBackground {
     if e.disabled || e.busy {
@@ -367,7 +380,8 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
         let e = record.element;
         let start = scene.commands.len;
         var visual = state;
-        if e.has_hover && state.hover != 0 && tree.contains_target(e.id, state.hover) { visual.hover = e.id; }
+        if (e.has_hover || e.has_pressed) && state.hover != 0 && tree.contains_target(e.id, state.hover) { visual.hover = e.id; }
+        if e.has_pressed && state.capture != 0 && tree.contains_target(e.id, state.capture) { visual.capture = e.id; }
         let within = e.has_within && state.focus != 0 && tree.contains_target(e.id, state.focus);
         let fill = e.element_fill(visual, within);
         if !fill.is_transparent() || !e.border.is_transparent() {

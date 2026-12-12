@@ -136,3 +136,21 @@ fn justify_end(e: Element) -> Element { var v = e; v.style.justify = Justify.End
 fn justify_between(e: Element) -> Element { var v = e; v.style.justify = Justify.Between; v }
 fn justify_around(e: Element) -> Element { var v = e; v.style.justify = Justify.Around; v }
 fn justify_evenly(e: Element) -> Element { var v = e; v.style.justify = Justify.Evenly; v }
+
+// Physical offsets retain their meaning under RTL and reversed flex axes.
+fn absolute(e: Element) -> Element { var v = e; v.style.position = absolute(); v }
+fn relative(e: Element) -> Element { var v = e; v.style.position = Position.Relative; v }
+fn inset(e: Element, value: Length) -> Element {
+    var v = e;
+    v.style.offsets = Insets { left: value, right: value, top: value, bottom: value };
+    v
+}
+fn inset(e: Element, value: f32) -> Element { e.inset(px(value)) }
+fn inset_left(e: Element, value: Length) -> Element { var v = e; v.style.offsets.left = value; v }
+fn inset_left(e: Element, value: f32) -> Element { e.inset_left(px(value)) }
+fn right(e: Element, value: Length) -> Element { var v = e; v.style.offsets.right = value; v }
+fn right(e: Element, value: f32) -> Element { e.right(px(value)) }
+fn top(e: Element, value: Length) -> Element { var v = e; v.style.offsets.top = value; v }
+fn top(e: Element, value: f32) -> Element { e.top(px(value)) }
+fn bottom(e: Element, value: Length) -> Element { var v = e; v.style.offsets.bottom = value; v }
+fn bottom(e: Element, value: f32) -> Element { e.bottom(px(value)) }

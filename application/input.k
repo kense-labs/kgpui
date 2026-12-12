@@ -3,9 +3,9 @@ namespace kgpui;
 // Adapter boundary. Coordinates are logical pixels; the adapter translates
 // device units and platform key identifiers before calling the use case.
 enum WindowInput {
-    Pointer { x: f32, y: f32, down: bool, up: bool },
-    Auxiliary { x: f32, y: f32, button: PointerButton, down: bool },
-    Wheel { delta: f32 },
+    Pointer { x: f32, y: f32, down: bool, up: bool, clicks: i64 = 1, modifiers: i64 = 0 },
+    Auxiliary { x: f32, y: f32, button: PointerButton, down: bool, clicks: i64 = 1, modifiers: i64 = 0 },
+    Wheel { delta: f32, modifiers: i64 = 0 },
     Key { code: i64, modifiers: i64, down: bool, repeat: bool, tab: bool, reverse: bool, activate: bool },
     Blur,
 }

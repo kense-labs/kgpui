@@ -50,7 +50,8 @@ fn route_single<F>(batch: InputBatch&, tree: Tree&, state: State&, input: Window
             batch.cursor = Point { p.x, p.y };
             e.position = batch.cursor;
             e.kind = if p.down { EventKind.PointerDown } else if p.up { EventKind.PointerUp } else { EventKind.PointerMove };
-            if p.down || p.up { e.button = PointerButton.Primary; }
+            e.modifiers = p.modifiers;
+            if p.down || p.up { e.button = PointerButton.Primary; e.clicks = p.clicks; }
             release = p.up;
             activation = p.up;
             if !p.down { e.target = before.capture; }
@@ -59,9 +60,9 @@ fn route_single<F>(batch: InputBatch&, tree: Tree&, state: State&, input: Window
             batch.cursor = Point { p.x, p.y };
             e.position = batch.cursor;
             e.kind = if p.down { EventKind.PointerDown } else { EventKind.PointerUp };
-            e.button = p.button;
+            e.button = p.button; e.modifiers = p.modifiers; e.clicks = p.clicks;
         },
-        Wheel w => { e.kind = EventKind.Scroll; e.delta = w.delta; },
+        Wheel w => { e.kind = EventKind.Scroll; e.delta = w.delta; e.modifiers = w.modifiers; },
         Key k => {
             e.kind = if k.down { EventKind.KeyDown } else { EventKind.KeyUp };
             e.code = k.code; e.modifiers = k.modifiers; e.repeated = k.repeat; e.keyboard = true;
@@ -97,8 +98,8 @@ fn route_input<F>(batch: InputBatch&, tree: Tree&, state: State&, input: WindowI
     match input {
         Pointer p => {
             if p.down && p.up {
-                let first = batch.route_single(tree, state, WindowInput.Pointer { p.x, p.y, true, false }, bindings, actions) { signal => F(signal) };
-                let last = batch.route_single(tree, state, WindowInput.Pointer { p.x, p.y, false, true }, bindings, actions) { signal => F(signal) };
+                let first = batch.route_single(tree, state, WindowInput.Pointer { p.x, p.y, true, false, p.clicks, p.modifiers }, bindings, actions) { signal => F(signal) };
+                let last = batch.route_single(tree, state, WindowInput.Pointer { p.x, p.y, false, true, p.clicks, p.modifiers }, bindings, actions) { signal => F(signal) };
                 return first || last;
             }
         },

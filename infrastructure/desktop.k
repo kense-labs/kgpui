@@ -82,12 +82,12 @@ fn route_stream<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, 
                 if left && !e.down && i + 1 < events.len && events[i + 1].kind == gfx::EVENT_FOCUS_LOST { continue; }
                 if !left && e.kind == gfx::EVENT_MOUSE_BUTTON {
                     let button = if e.button == gfx::MOUSE_RIGHT { kgpui::PointerButton.Secondary } else if e.button == gfx::MOUSE_MIDDLE { kgpui::PointerButton.Middle } else { kgpui::PointerButton.Other };
-                    consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Auxiliary { e.x, e.y, button, e.down } });
+                    consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Auxiliary { e.x, e.y, button, e.down, max(1, e.clicks), e.mods } });
                 } else {
-                    consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Pointer { e.x, e.y, left && e.down, left && !e.down } });
+                    consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Pointer { e.x, e.y, left && e.down, left && !e.down, max(1, e.clicks), e.mods } });
                 }
             } else if e.kind == gfx::EVENT_MOUSE_WHEEL {
-                consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Wheel { -e.y * 32 } });
+                consumed = F(i, &batch, &state, &actions, StreamStep.Deliver { kgpui::WindowInput.Wheel { -e.y * 32, e.mods } });
             } else if e.kind == gfx::EVENT_KEY {
                 let activate = e.scancode == gfx::scancode("Return") || e.scancode == gfx::scancode("Space");
                 let key = kgpui::WindowInput.Key { e.scancode, e.mods, e.down, e.repeat, e.scancode == gfx::scancode("Tab"), (e.mods & gfx::MOD_SHIFT) != 0, activate };
@@ -651,4 +651,11 @@ fn focus_prev(host: Host&, tree: kgpui::Tree&) -> bool {
     if !host.opened || !tree.focus_prev(host.state) { return false; }
     host.refresh_focus(tree);
     true
+}
+
+// Resolve declarative listener IDs using the same event stream as editors.
+fn begin_element_frame<F>(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:] = []) -> bool {
+    host.begin_event_frame(tree, bindings) { signal =>
+        tree.dispatch_listeners(signal, host.actions) { listener, event => F(listener, event) }
+    }
 }
