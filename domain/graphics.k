@@ -31,3 +31,6 @@ import domain.graphics.quad_fill;
 import domain.graphics.quad;
 import domain.graphics.render_image;
 import domain.graphics.apng;
+import domain.graphics.jpeg;
+import domain.graphics.jpeg_scan;
+import domain.graphics.jpeg_pixels;
