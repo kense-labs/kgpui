@@ -74,7 +74,7 @@ fn spill_label(images: Images&, ctx: ui::Context, c: kgpui::Command, fonts: Font
     if handle.id == 0 { return false; }
     images.glyphs.spills++;
     images.glyphs.spill_bytes += mask.rgba.len;
-    ui::draw_image(ctx, box(r), ui::texture_image(handle), color(c.ink));
+    ui::draw_image(ctx, box(r), ui::texture_image(handle), color(c.ink, c.opacity));
     true
 }
 
@@ -111,7 +111,7 @@ fn draw_label(images: Images&, ctx: ui::Context, c: kgpui::Command, text: const 
         let handle = images.sheets[tile.page];
         let image = ui::subimage_id(handle.id, ATLAS_SIDE, ATLAS_SIDE, box(tile.region));
         let p = tile.offset;
-        ui::draw_image(ctx, ui::rect(draw.x + p.x, draw.y + p.y, p.w, p.h), image, color(c.ink));
+        ui::draw_image(ctx, ui::rect(draw.x + p.x, draw.y + p.y, p.w, p.h), image, color(c.ink, c.opacity));
     }
     true
 }

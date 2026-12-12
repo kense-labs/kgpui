@@ -146,7 +146,9 @@ fn codec() {
     assert(scene.image_asset(clip, r, kgpui::Asset { 9, 1, 8, 8 }, kgpui::Fit.Fill));
     var data: u8[>..] = [];
     var decoded = kgpui::Scene { .. };
+    for i in scene.commands.len { scene.commands[i].opacity = (i as f32) / 8; }
     assert(windows::encode_scene(scene, data) && windows::decode_scene(data, decoded));
+    for i in scene.commands.len { assert(decoded.commands[i].opacity == scene.commands[i].opacity); }
     var copy: u8[>..] = [];
     assert(windows::encode_scene(decoded, copy) && data == copy);
     for n in data.len { assert(!windows::decode_scene(data[..n], decoded)); }

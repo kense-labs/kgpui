@@ -47,6 +47,8 @@ Return true from the callback when changed geometry needs a follow-up frame. The
 
 ## Keyboard focus
 
+Use `div(1).opacity(0.5)` to fade an element and its descendants. The factor must be finite and in [0, 1]. Nested factors multiply per draw command, including text, custom paint and focus rings. Fully transparent controls retain layout, input and accessibility. Desktop and window clients apply the factor when drawing, so cached textures can be reused. Canvas hosts should strip the optional `opacity <factor> ` prefix before parsing each drawing record and multiply canvas global alpha inside the saved drawing state.
+
 Use `tab_index(n)` to make an element focusable and include it in keyboard traversal. Signed indices sort in ascending order, including negative values. Equal paths retain paint order. Use `tab_stop(false)` after `tab_index` to keep a control available to pointer and programmatic focus while skipping it during Tab traversal. A busy control can retain focus while activation is disabled. A `tab_group()` contributes its index to the path of every nested focus target, including its own handle.
 
 Create a handle with `kgpui::focus_handle(id)` using the same stable ID as the element. Call `host.focus(tree, handle)`, `host.focus_next(tree)` or `host.focus_prev(tree)` to change focus, reveal the target and refresh hover. The [desktop example test](tests/tab_gpu.k) shows a non-stop group, a pointer-only tab skip, keyboard wraparound and accessibility focus. Headless callers can use `handle.focus(tree, state)` and the corresponding tree methods. Handles are scoped to the supplied tree. Check the result when a target may be hidden, disabled or outside the current modal scope.

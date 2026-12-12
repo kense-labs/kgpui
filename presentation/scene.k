@@ -17,7 +17,7 @@ enum Paint {
     Image { key: i64, version: i64, width: i64, height: i64, start: i64 },
     Text { start: i64, length: i64, size: f32, left: bool, ellipsis: bool, rtl: bool },
 }
-struct Command { clip: Rect, rect: Rect, ink: Color, paint: Paint }
+struct Command { clip: Rect, rect: Rect, ink: Color, paint: Paint, opacity: f32 = 1 }
 struct ButtonInfo {
     id: i64, focusable: bool, enabled: bool, busy: bool, checked: i64, start: i64, length: i64, bounds: Rect,
 }
