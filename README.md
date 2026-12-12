@@ -12,6 +12,12 @@ k examples/counter.k
 
 Click **Increment**, press Space to activate the focused button or press R to reset. The [example](examples/counter.k) shows how to own the host, retain the scene across clean frames, publish button semantics and release textures before closing the device. It uses one graphics context per process.
 
+## Declarative elements
+
+Run `k examples/elements.k` for a [declarative counter](examples/elements.k). Build a window with `host.render_view`, add containers and children with stable positive IDs and attach action IDs with `on_click`. Resolve activations with `element_action` before rebuilding the view. Reserve distinct IDs for shortcuts and element targets because they share the host action queue.
+
+Call `paint_elements` and `describe_elements` after layout or input changes. Both use the same declarations. Labels inherit foreground and size. Supply a separate accessible name when the visible text needs context. The default desktop measurement uses the built-in font at its fixed size. For custom typography, call `measure_elements` on the draft inside `render_elements` with a function returning logical width and height.
+
 ## Multiple native windows
 
 Build and run the [shared counter](examples/windows.k) from the repository root. Click either button to increment both counters, press R to reset, or close one window to continue in the other.
