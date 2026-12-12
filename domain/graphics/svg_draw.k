@@ -4,7 +4,7 @@ import math;
 
 struct SvgStyle {
     matrix: Affine   = Affine { .. }, ink: Color, fill: SvgBrush = SvgBrush { .. }, stroke: SvgBrush = SvgBrush { alpha: 0, .. },
-    rule:   FillRule = FillRule.NonZero, width: f32 = 1, fill_alpha: f32 = 1, stroke_alpha: f32 = 1,
+    rule:   FillRule = FillRule.NonZero, width: f32 = 1, fill_alpha: f32 = 1, stroke_alpha: f32 = 1, ink_alpha: f32 = 1,
 }
 fn presentation(s: SvgStyle&, tag: SvgTag, attrs: const SvgAttr[:], gradients: const SvgGradient[:]) -> bool {
     let op, transformed = svg_transform(tag.attr(attrs, "transform"));
@@ -12,12 +12,12 @@ fn presentation(s: SvgStyle&, tag: SvgTag, attrs: const SvgAttr[:], gradients: c
     s.matrix = s.matrix.compose_matrix(op);
     let color = tag.attr(attrs, "color");
     if color.len > 0 {
-        let ink, ok = svg_color(color, s.ink);
+        let ink, ok = svg_rgba(color, rgba(s.ink, s.ink_alpha));
         if !ok { return false; }
-        s.ink = ink;
+        s.ink = ink.ink; s.ink_alpha = ink.alpha;
     }
-    let fill, fill_ok = svg_brush(tag.attr(attrs, "fill"), s.fill, s.ink, gradients);
-    let stroke, stroke_ok = svg_brush(tag.attr(attrs, "stroke"), s.stroke, s.ink, gradients);
+    let fill, fill_ok = svg_brush(tag.attr(attrs, "fill"), s.fill, s.ink, gradients, s.ink_alpha);
+    let stroke, stroke_ok = svg_brush(tag.attr(attrs, "stroke"), s.stroke, s.ink, gradients, s.ink_alpha);
     let fa, fok = svg_scalar(tag.attr(attrs, "fill-opacity"), s.fill_alpha, true);
     let sa, sok = svg_scalar(tag.attr(attrs, "stroke-opacity"), s.stroke_alpha, true);
     let width, wok = svg_scalar(tag.attr(attrs, "stroke-width"), s.width);

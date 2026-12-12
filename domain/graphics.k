@@ -50,3 +50,4 @@ import domain.graphics.ico;
 import domain.graphics.tiff_stream;
 import domain.graphics.tiff;
 import domain.graphics.pnm;
+import domain.graphics.color;
