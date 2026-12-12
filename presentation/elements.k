@@ -5,6 +5,7 @@ import math;
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
+    tab:               TabPolicy,
     prepaint_listener: i64,
     id:                i64, style: Style, content: Size,
     background:        QuadBackground, hover_fill: Rgba, pressed_fill: Rgba, disabled_fill: Rgba,
@@ -33,6 +34,27 @@ fn pressed(e: Element, fill: Rgba) -> Element { var out = e; out.pressed_fill = 
 fn when_disabled(e: Element, fill: Rgba) -> Element { var out = e; out.disabled_fill = fill; out.has_disabled = true; out }
 fn focus_ring(e: Element, ink: Color, width: f32 = 2) -> Element { var out = e; out.ring = ink; out.ring_width = width; out }
 fn track_focus(e: Element) -> Element { var out = e; out.focusable = true; out }
+fn track_focus(e: Element, h: FocusHandle) -> Element {
+    var out = e.track_focus();
+    if h.id != e.id { out.id = 0; }
+    out
+}
+fn tab_index(e: Element, index: i64) -> Element {
+    var out = e.track_focus();
+    out.tab.index = index;
+    out.tab.stop = true;
+    out
+}
+fn tab_stop(e: Element, enabled: bool) -> Element {
+    var out = e;
+    out.tab.stop = enabled;
+    out
+}
+fn tab_group(e: Element) -> Element {
+    var out = e;
+    out.tab.group = true;
+    out
+}
 fn track_pointer(e: Element) -> Element { var out = e; out.pointer_target = true; out }
 fn focus_within(e: Element, fill: Rgba) -> Element { var out = e; out.has_within = true; out.within_fill = fill; out }
 fn track_scroll(e: Element) -> Element { e.track_scroll(scroll_handle(e.id)) }
@@ -115,12 +137,13 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
             let e = record.element;
             let index = draft.add(record.parent, e.id, e.style);
             if index < 0 { valid = false; break; }
+            draft.nodes[index].tab = e.tab;
             draft.nodes[index].hidden = e.hidden;
             draft.nodes[index].content = e.content;
             draft.nodes[index].cursor_style = e.cursor;
             if e.action > 0 || e.focusable || e.has_hover || e.pointer_target || e.has_pressed {
                 let enabled = !e.disabled && !e.busy;
-                draft.interact(index, e.focusable && enabled, enabled);
+                draft.interact(index, e.focusable && !e.disabled, enabled);
             }
         }
         if valid { valid = F(&draft) && ui.matches_tree(draft); }

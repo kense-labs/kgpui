@@ -19,10 +19,7 @@ fn open_scope(tree: Tree&, state: State&, index: i64) -> bool {
     let viewport = tree.nodes[0].bounds;
     tree.layout(viewport);
     state = State { keyboard: true, .. };
-    for t in tree.targets {
-        if t.focusable { state.focus = t.id; break; }
-    }
-    tree.reveal(state.focus);
+    let focused = tree.focus_next(state);
     true
 }
 fn close_scope(tree: Tree&, state: State&) -> bool {
