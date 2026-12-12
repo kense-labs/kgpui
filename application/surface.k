@@ -16,6 +16,15 @@ fn prepare_surface<G>(app: App<G>&, owner: Entity<Window>, tree: Tree&, viewport
     }
     if !app.drawable_window(owner) { return true; }
     if gained { let activated = app.activate_window(owner); }
-    if resized || app.entries[owner.slot].value.repaint { tree.layout(viewport); }
+    if prepare_layout(tree, viewport, resized || app.entries[owner.slot].value.repaint) { let requested = app.request_frame(owner); }
     true
+}
+
+// A programmatic translation may happen between otherwise clean frames.
+// Consume its redraw exactly once and before routing the next input batch.
+fn prepare_layout(tree: Tree&, viewport: Rect, dirty: bool) -> bool {
+    if dirty { tree.layout(viewport); } else { let moved = tree.flush_scroll(); }
+    let changed = tree.scroll_dirty;
+    tree.scroll_dirty = false;
+    dirty || changed
 }

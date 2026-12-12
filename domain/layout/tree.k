@@ -26,6 +26,7 @@ struct Style {
 struct Size { width: f32, height: f32 }
 struct Pin { anchor: i64, width: f32, height: f32, gap: f32 }
 struct Node {
+    scroll_begin:      i64         = -1, scroll_count: i64, scroll_sorted: bool,
     cursor_style:      CursorStyle = CursorStyle.Inherit,
     has_baseline:      bool, percent_children: bool, baseline_shift: f32,
     measured_baseline: f32 = -1, min_content_width: f32, intrinsic_range: bool,
@@ -48,6 +49,7 @@ struct Node {
     interactive:       bool, focusable: bool, enabled: bool,
 }
 root struct Tree {
+    scroll_dirty:  bool, scroll_requests: ScrollRequest[>..<], scroll_slots: i64[>..<],
     window_cursor: CursorStyle = CursorStyle.Inherit,
     rules:         Rule[>..<],
     tracks:        Track[>..<],
@@ -626,7 +628,7 @@ fn set_offset(tree: Tree&, index: i64, requested: f32) {
     tree.nodes[index].offset = offset;
     if tree.pinned {
         let viewport = tree.nodes[0].bounds;
-        tree.layout(viewport);
+        tree.layout_geometry(viewport);
         return;
     }
     var previous = -1;
@@ -660,8 +662,13 @@ fn set_offset(tree: Tree&, index: i64, requested: f32) {
 
 // Walk without recursion, including when siblings were created before grandchildren.
 fn layout(tree: Tree&, viewport: Rect) {
+    tree.layout_geometry(viewport);
+    let moved = tree.flush_scroll();
+}
+fn layout_geometry(tree: Tree&, viewport: Rect) {
     for index in tree.order { tree.nodes[index].active = false; }
     tree.order.clear();
+    tree.scroll_slots.clear();
     tree.targets.clear();
     if tree.nodes.len == 0 { return; }
     measure_content(tree.nodes, tree.tracks);
@@ -686,6 +693,7 @@ fn layout(tree: Tree&, viewport: Rect) {
         }
         tree.nodes[i].active = !hidden && (scope < 0 || scope == i ||
             (tree.nodes[i].parent >= 0 && tree.nodes[tree.nodes[i].parent].active));
+        tree.nodes[i].scroll_begin = -1;
         tree.nodes[i].begin = tree.order.len;
         if !hidden { tree.order.push(i); }
         tree.nodes[i].target = -1;
@@ -811,6 +819,7 @@ fn rebuild<F>(tree: Tree&, state: State&, viewport: Rect) -> bool {
         if path != ancestor { return false; }
         draft.scopes.push(Scope { next, scope.restore });
     }
+    tree.commit_scroll(draft);
     tree.order.clear();
     tree.nodes.clear();
     tree.scopes.clear();

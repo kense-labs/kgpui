@@ -35,6 +35,13 @@ fn focus_ring(e: Element, ink: Color, width: f32 = 2) -> Element { var out = e; 
 fn track_focus(e: Element) -> Element { var out = e; out.focusable = true; out }
 fn track_pointer(e: Element) -> Element { var out = e; out.pointer_target = true; out }
 fn focus_within(e: Element, fill: Rgba) -> Element { var out = e; out.has_within = true; out.within_fill = fill; out }
+fn track_scroll(e: Element) -> Element { e.track_scroll(scroll_handle(e.id)) }
+fn track_scroll(e: Element, h: ScrollHandle) -> Element {
+    var out = e;
+    if h.id != e.id { out.id = 0; }
+    out.style.scroll = true;
+    return out;
+}
 fn on_children_prepainted(e: Element, listener: i64) -> Element {
     var out = e; out.prepaint_listener = if listener > 0 { listener } else { -1 }; out
 }

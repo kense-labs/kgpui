@@ -18,6 +18,17 @@ Run `k examples/elements.k` for a [declarative counter](examples/elements.k). Bu
 
 Call `paint_elements` and `describe_elements` after layout or input changes. Both use the same declarations. Labels inherit foreground and size. Supply a separate accessible name when the visible text needs context. The default desktop measurement uses the built-in font at its fixed size. For custom typography, call `measure_elements` on the draft inside `render_elements` with a function returning logical width and height.
 
+## Track scrolling
+
+Create `let history = kgpui::scroll_handle(7)` and declare `kgpui::div(7).track_scroll(history)`. The handle uses the container's stable ID. Its copies share requests through the owning tree. The [desktop test](tests/scroll_gpu.k) shows how to scroll between otherwise clean frames.
+
+* Use `history.scroll_to_bottom(tree)` before rebuilding a chat thread or `history.scroll_to_item(tree, index)` to reveal a zero-based child. Oversized children align to logical start. `scroll_to_top_of_item` always aligns to start within the scroll limits. The next layout or frame consumes the latest request per container. Headless callers can apply pending work to the current layout with `tree.flush_scroll()`. Missing item requests wait until the item appears or `cancel_scroll` clears them.
+* Read `offset` as the physical translation of content. A normal vertical list moves toward negative Y. `max_offset` returns positive travel. `set_offset` clamps the translation immediately when mounted. Each container scrolls along its layout axis. Nest a row and column for independent axes.
+* `bounds` returns the inner viewport. `bounds_for_item` returns unscrolled child geometry and a success flag. Hidden slots count toward `children_count`. `logical_scroll_top` and `logical_scroll_bottom` return the child index and signed displacement from the corresponding logical edge. An empty list returns index -1.
+* Save `history.scroll_anchor(tree)` before inserting or moving rows. Queue `history.restore_scroll(tree, anchor)` before rebuilding to preserve the leading child's position by ID. A missing anchor falls back to the clamped current offset.
+
+Run `k --debug tests/scroll.k` for the layout matrix and `make formal-scroll` for the Z3 reveal-distance checks.
+
 ## Measure children before painting
 
 Run `k examples/prepaint.k` to try the [measured tabs](examples/prepaint.k). Attach `on_children_prepainted(listener)` to a container with a positive listener ID. Keep a reusable `kgpui::Prepaint` alongside the tree. After layout and input, call `host.prepaint_view(tree, elements, pass)` before painting. The callback receives the listener ID, parent geometry and a read-only slice of direct children in declaration order. Copy any measurements needed after the callback.
