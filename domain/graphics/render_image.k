@@ -17,16 +17,19 @@ fn image_revision(data: const u8[:]) -> i64 {
 }
 fn set_rgba(image: RenderImage&, width: i64, height: i64, pixels: const u8[:]) -> bool {
     if width <= 0 || height <= 0 || width > 4096 || height > 4096 || width * height * 4 != pixels.len { return false; }
-    let frame = ImageFrame { 0, image_revision(pixels) };
+    image.pixels.clear();
+    image.pixels.append(pixels);
+    image.finish_still(width, height);
+    true
+}
+fn finish_still(image: RenderImage&, width: i64, height: i64) {
+    let frame = ImageFrame { 0, image_revision(image.pixels) };
     image.width = width;
     image.height = height;
     image.plays = 1;
     image.revision = frame.revision;
     image.frames.clear();
     image.frames.push(frame);
-    image.pixels.clear();
-    image.pixels.append(pixels);
-    true
 }
 fn sample_image(image: RenderImage&, elapsed_us: i64, reduced: bool = false) -> ImageSample {
     let last = image.frames.len - 1;

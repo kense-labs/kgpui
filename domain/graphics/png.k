@@ -3,7 +3,7 @@ import binary;
 import std;
 
 struct PngInfo {
-    w:       i64, h: i64, depth: i64, kind: i64, channels: i64, interlace: bool,
+    w:       i64, h: i64, depth: i64, kind: i64, channels: i64, interlace: bool, orientation: i64 = 1,
     palette: u8[768], trans: u8[256], palette_size: i64, trans_size: i64,
 }
 fn png_crc(data: const u8[:], table: const u32[:]) -> u32 {
@@ -53,6 +53,8 @@ fn read_png(s: const u8[:], compressed: u8[>..]&) -> PngInfo, bool {
             else { return p, false; }
             let packed = p.channels == 1 && (p.depth == 1 || p.depth == 2 || p.depth == 4);
             if !packed && p.depth != 8 && !(p.depth == 16 && p.kind != 3) { return p, false; }
+        } else if kind == "eXIf" {
+            p.orientation = exif_orientation(data);
         } else if kind == "PLTE" {
             if started || p.palette_size != 0 || p.trans_size != 0 || n < 3 || n > 768 || n % 3 != 0 || p.kind == 0 || p.kind == 4 { return p, false; }
             if p.kind == 3 && n / 3 > 1 << p.depth { return p, false; }

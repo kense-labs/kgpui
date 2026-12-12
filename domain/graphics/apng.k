@@ -79,7 +79,7 @@ fn decode_render_png(out: RenderImage&, data: const u8[:]) -> bool {
             next++;
         }
     }
-    if count == 0 { return out.set_rgba(width, height, fallback); }
+    if count == 0 { return out.set_oriented(width, height, fallback, info.orientation); }
     if pending.frames.len != count { return false; }
     out.publish_animation(pending, data)
 }
