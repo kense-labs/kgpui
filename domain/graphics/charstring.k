@@ -132,7 +132,7 @@ fn run_type2(s: const u8[:], font: CffFont, local: CffIndex, initial: i64, coord
                     if regions < 0 || regions >= factors.len { return false; }
                     if coords.len > 0 {
                         for j in regions {
-                            factors[j] = region_factor(s, set, j, coords);
+                            factors[j] = region_factor(s, set, j, coords) as! f32;
                             if factors[j] < 0 { return false; }
                         }
                     }

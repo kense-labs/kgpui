@@ -21,3 +21,4 @@ import domain.graphics.cff;
 import domain.graphics.charstring;
 import domain.graphics.variation;
 import domain.graphics.deltas;
+import domain.graphics.gvar;

@@ -17,12 +17,12 @@ fn delta_set(s: const u8[:], store: i64, outer: i64) -> DeltaSet {
     if data + 6 + 2 * count > s.len || regions + 4 + 6 * axes * total > s.len { return bad; }
     DeltaSet { data, regions + 4, count, axes, total }
 }
-fn region_factor(s: const u8[:], set: DeltaSet, row: i64, coordinates: const f32[:]) -> f32 {
+fn region_factor(s: const u8[:], set: DeltaSet, row: i64, coordinates: const f32[:]) -> f64 {
     if row < 0 || row >= set.count || set.axes != coordinates.len { return -1; }
     let region = tt16(s, set.data + 6 + row * 2);
     if region >= set.total { return -1; }
     var p = set.regions + region * 6 * set.axes;
-    var scalar: f32 = 1;
+    var scalar: f64 = 1;
     for value in coordinates {
         let start = axis_unit(s, p);
         let peak = axis_unit(s, p + 2);
@@ -30,7 +30,7 @@ fn region_factor(s: const u8[:], set: DeltaSet, row: i64, coordinates: const f32
         p += 6;
         if peak == 0 || start > peak || peak > end || (start < 0 && end > 0) || value == peak { continue; }
         if value <= start || value >= end { return 0; }
-        scalar *= if value < peak { (value - start) / (peak - start) } else { (end - value) / (end - peak) };
+        scalar *= if value < peak { ((value - start) as f64) / (peak - start) } else { ((end - value) as f64) / (end - peak) };
     }
     scalar
 }
@@ -50,7 +50,7 @@ fn item_delta(s: const u8[:], store: i64, outer: i64, inner: i64, coordinates: c
         if factor < 0 { return 0; }
         let width = if i < words { 2 * unit } else { unit };
         let value = tt_signed(cff_uint(s, p, width), 1 << (8 * width));
-        sum += value * (factor as f64);
+        sum += value * factor;
         p += width;
     }
     floor(sum + 0.5) as i64
