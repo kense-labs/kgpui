@@ -95,13 +95,15 @@ This is an initial independent implementation. Full Rust GPUI behavior, system m
 
 ## Static and animated images
 
-Call `image.decode_image(bytes)` on a `RenderImage` to detect GIF, JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+Call `image.decode_image(bytes)` on a `RenderImage` to detect WebP, GIF, JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+
+The [WebP decoder](domain/graphics/webp.k) supports VP8 key frames, VP8L, raw or compressed alpha, and mixed animated frames. It uses a transparent canvas and clears disposed patches to transparent, consistent with GPUI playback. Durations of zero use 1 ms. Input limits are 64 MiB, 4096 pixels per axis, 4096 frames and 128 MiB of combined RGBA canvases. Lossless entropy maps support up to 4096 groups per image. ICC profiles and alpha preprocessing hints are ignored.
 
 The [GIF decoder](domain/graphics/gif.k) reads GIF87a and GIF89a images with global or local palettes, interlacing, transparency, partial frames and disposal. The canvas starts transparent and background disposal clears to transparent. Missing or zero delays use 10 ms. Without a loop extension the sequence plays once. A positive Netscape repeat count adds that many plays after the first, and zero repeats forever. Text extensions are skipped. Input is limited to 64 MiB, 4096 pixels per axis, 4096 frames and 128 MiB of combined RGBA canvases.
 
 The K JPEG decoder accepts 8-bit Huffman sequential and progressive DCT streams. It supports grayscale, YCbCr, RGB, CMYK and Adobe YCCK. It ignores ICC profiles. Limits include 64 MiB of input, 4096 pixels per axis, 40 Mi samples across padded planes and 256 scans. Use `kgpui::decode_jpeg(pixels, bytes)` for width, height and success without constructing a render image. Arithmetic, lossless and higher precision JPEG are unsupported.
 
-For static JPEG and PNG, `RenderImage` applies all eight EXIF orientations before computing frame dimensions and the texture revision. Invalid direction tags default to the stored orientation. The raw `decode_jpeg` and `decode_png` functions always return the stored pixel order. Animated PNG uses the original canvas coordinates.
+For static WebP, JPEG and PNG, `RenderImage` applies all eight EXIF orientations before computing frame dimensions and the texture revision. Invalid direction tags default to the stored orientation. The raw `decode_jpeg` and `decode_png` functions always return the stored pixel order. Animated PNG uses the original canvas coordinates.
 
 For PNG alone use `image.decode_render_png(bytes)`. A separate default PNG image stays out of playback. Use the existing `decode_png` to read that default image alone. The decoder accepts up to 4,096 frames with at most 128 MiB of combined RGBA canvases. A zero delay numerator uses a 1 ms minimum.
 
@@ -254,7 +256,9 @@ make macos K_MACOS=/path/to/k-0.4.1
 make macos-desktop K_MACOS=/path/to/k-0.4.1 GFX_PACKAGE=/path/to/klang/packages/gfx
 ```
 
-The [tests](tests) include Unicode conformance data, GIF, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
+The [tests](tests) include Unicode conformance data, WebP, GIF, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
+
+The optional command `make formal-revision` uses Z3 to verify the image revision calculation for every input byte and every accumulator in its inductive range.
 
 ## License
 

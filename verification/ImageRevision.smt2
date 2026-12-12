@@ -1,0 +1,17 @@
+; Inductive step for image_revision. Start both recurrences at 1.
+; The folded accumulator may exceed the modulus between input bytes.
+(set-logic QF_LIA)
+(define-fun radix () Int 4503599627370496)
+(define-fun prime () Int 4503599627370449)
+(define-fun bound () Int (+ radix (* 47 1021)))
+(define-fun normalize ((v Int)) Int (ite (>= v prime) (- v prime) v))
+(declare-const h Int)
+(declare-const b Int)
+(assert (and (<= 0 h) (< h bound) (<= 0 b) (< b 256)))
+(define-fun v () Int (+ (* 1021 h) b))
+(define-fun folded () Int (+ (mod v radix) (* 47 (div v radix))))
+(define-fun reference () Int (mod (+ (* 1021 (normalize h)) b) prime))
+(assert (not (and (< v 9223372036854775808)
+                  (<= 0 folded) (< folded bound)
+                  (= (normalize folded) reference))))
+(check-sat)
