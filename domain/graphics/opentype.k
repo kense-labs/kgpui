@@ -76,7 +76,7 @@ fn ot_plan(s: const u8[:], substitutions: bool, active: bool[:]) -> bool {
         if i != 0 {
             if substitutions {
                 if tag != "liga" && tag != "clig" && tag != "rlig" && tag != "calt" && tag != "ccmp" { continue; }
-            } else if tag != "kern" { continue; }
+            } else if tag != "kern" && tag != "mark" && tag != "mkmk" { continue; }
         }
         let feature = ot_child(features, p + 4);
         if feature.len < 4 || 4 + 2 * tt16(feature, 2) > feature.len { return false; }
@@ -295,6 +295,15 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool) -> bool {
         let lookup = ot_item(list, i);
         if lookup.len < 6 || 6 + 2 * tt16(lookup, 4) > lookup.len { return false; }
         let flags = tt16(lookup, 2);
+        var kind = tt16(lookup, 0);
+        if !substitutions && kind == 9 {
+            let wrapper = ot_child(lookup, 6);
+            if wrapper.len >= 8 { kind = tt16(wrapper, 2); }
+        }
+        if !substitutions && (kind == 4 || kind == 6) {
+            if !position_marks(face.definitions, lookup, run.glyphs, budget) { return false; }
+            continue;
+        }
         var at = 0;
         while at < run.glyphs.len {
             budget--;
