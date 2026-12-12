@@ -2,6 +2,10 @@
 
 The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) composes application and presentation modules. Platform adapters are opt-in through `kgpui.desktop`, `kgpui.windows`, `kgpui.background` and `kgpui.browser`. Consumers can use the core without a graphics device or a window server.
 
+## Repository boundary
+
+[KUI](https://github.com/kense-labs/KUI) owns its component registry, application examples and migration tests. It consumes kgpui by Git revision. Keep consumer-specific integration tests in that repository. A kgpui checkout must build and test without a sibling KUI checkout. Library modules may import local modules and the approved K toolchain packages only.
+
 ## Dependency direction
 
 ```mermaid
@@ -54,6 +58,6 @@ The [editing domain](domain/editing/ime.k) tracks a provisional splice against t
 
 ## Enforcement
 
-Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check assumes formatted, one-per-line imports. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
+Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check scans K declarations across lines, skips literals and nested comments, and rejects external package sources and foreign declarations. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
 
 `make boundaries` also compiles selected consumers with a temporary package entry point exposing only the context or layer under test. Infrastructure is absent. This catches implicit references on the exercised paths. Include a focused consumer in that matrix when adding a context. Run `make test desktop` against the public facade and `make formal` for the protocol models.
