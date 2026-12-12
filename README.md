@@ -93,6 +93,12 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, Finder interoperability testing and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
+## Color and opacity
+
+Use `rgb(0x171717)`, `rgba(0x17171780)` or `hsla(h, s, l, a)` for [colors](domain/graphics/color.k). The HSLA constructor takes normalized channels with hue in turns. `to_hsla()` and `to_rgb()` convert between HSLA and byte RGB with floating alpha. `color_channels()` exposes unquantized channels for interpolation. HSLA interpolation takes the shorter hue arc. `opacity` multiplies alpha and `with_alpha` replaces it. A partial `blend` tints the base color while retaining its alpha. Use the scene compositor to layer translucent objects.
+
+`parse_rgba` accepts three, four, six and eight hex digits after a hash. `write_hex` appends lowercase RGBA with rounded alpha. `packed` truncates alpha to match GPUI integer conversion. SVG fills, strokes and gradient stops accept these hex forms and lowercase RGB or HSL functions with optional alpha. See the [color tests](tests/color.k). Run `make formal-color` to prove the real-valued channel bounds and lightness equation. The regular test suite [checks every RGB8 triplet](tests/color_roundtrip.k) with the compiled implementation.
+
 ## Timeline animation
 
 Pass a nonempty slice of [Animation](domain/interaction/animation.k) values to `app.play_animation(owner, player, chain, now_ms, action)`. Keep one [AnimationPlayer](application/animation_player.k) per animated element. Use the returned `index` to select the segment, `phase` for normalized time and `value` for the eased value. A negative index indicates invalid input. To supply a custom curve, use `play_animation_with` and return a finite value from the callback receiving the index, phase and built-in value. Overshoot is allowed.
