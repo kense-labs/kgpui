@@ -17,6 +17,7 @@ fn main() {
     assert(b.open(app, 2, "Second", 200, 140, true));
     defer b.close(app);
     // The portable child declines optional menus and keeps serving frames.
+    assert(!a.install_file_drops(app, []) && !a.accepts_files);
     var unsupported = kgpui::MenuBar { .. };
     assert(unsupported.add_menu(-1, "Test") == 0);
     assert(!a.set_menus(app, unsupported) && a.menu_route.generation == 0);

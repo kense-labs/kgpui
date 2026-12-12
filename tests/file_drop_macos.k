@@ -1,6 +1,6 @@
 import kgpui from "..";
 import kgpui.desktop;
-import kgpui.macos;
+import kgpui.macos_windows;
 import gfx;
 import ffi;
 import std;
@@ -56,7 +56,7 @@ fn mouse(view: u64, kind: u64) -> u64 {
     let cmd = macos::selector("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:");
     test_mouse(macos::system.msg, macos::cls("NSEvent"), cmd, kind, point, 0, 1, number, 0, 1, 1, 1)
 }
-fn main() {
+fn single_window() {
     var host = desktop::Host { .. };
     var images = desktop::Images { .. };
     assert(host.open("Drop files", 200, 120, false, true));
@@ -180,4 +180,82 @@ fn main() {
     assert(macos::get(retained, "superview") == 0 && macos::call(retained, "draggingEntered:", info) == 0);
     macos::notify0(macos::system.msg, retained, macos::selector("release"));
     print("AppKit drag callbacks, path ownership, stale drops, native writers and GPU delivery passed");
+}
+
+// Inject through AppKit in the child after installation. The library's
+// normal window protocol carries the resulting events back to the parent.
+fn inject_drop(view: u64) {
+    var board = macos::Pasteboard { .. };
+    assert(board.open(macos::BoardKind.Private));
+    defer board.close();
+    let pool = macos::pool_push(macos::system.push);
+    defer macos::pool_pop(macos::system.pop, pool);
+    let path = if macos::drop_targets[0].bounds.w == 100 { "/tmp/窗口 A" } else { "/tmp/窗口 B" };
+    var item = kgpui::ClipboardItem { .. };
+    assert(item.add_entry(kgpui::ClipboardKind.Path, path));
+    assert(item.add_entry(kgpui::ClipboardKind.Path, "/tmp/😀") && board.write_item(item));
+    board_ptr = board.native();
+    let info = sender();
+    move(view, 20, 20);
+    assert(macos::call(view, "draggingEntered:", info) == 1);
+    move(view, 30, 30);
+    assert(macos::call(view, "draggingUpdated:", info) == 1 && submit(view, info));
+    macos::set_value(view, "concludeDragOperation:", info);
+}
+fn deliver(s: windows::Surface&, app: kgpui::App<bool>&, tree: kgpui::Tree&, zones: const kgpui::Target[:], expected: const u8[:], color: u8) {
+    assert(s.begin_frame(app, tree, []));
+    var batch = kgpui::FileDrops { .. };
+    var files = kgpui::ClipboardItem { .. };
+    assert(s.drain_file_drops(app, batch) == 4);
+    assert(batch.events[1].phase == kgpui::FileDropPhase.Pending && batch.events[2].result == kgpui::FileDropResult.Copy);
+    assert(batch.take_drop(2, zones, files) == zones[0].id && files.entries.len == 2);
+    assert(files.bytes[..files.entries[0].end] == expected && files.bytes[files.entries[1].start..] == "/tmp/😀");
+    assert(batch.take_drop(2, zones, files) == 0 && s.drain_file_drops(app, batch) == 0);
+    assert(!s.start_external_drag(app, files));
+    var scene = kgpui::Scene { .. };
+    scene.draw(s.viewport, s.viewport, kgpui::gray(color), kgpui::Paint.Fill { 0 });
+    assert(s.finish_frame(app, scene));
+    var pixels: u8[>..] = [];
+    assert(s.read_pixels(pixels) && pixels[0] == color);
+}
+fn main() {
+    if windows::is_child() {
+        var host = macos::FileDropHost { .. };
+        windows::run_child(desktop::Fonts { faces: [], .. }) { kind, bar, index, commands, batch =>
+            if kind == windows::POLL_INPUT { batch.capture_plain() }
+            else {
+                let ok = macos_windows::handle_files(host, kind, batch);
+                if ok && kind == windows::INSTALL_FILES { inject_drop(host.view); }
+                ok
+            }
+        }
+        return;
+    }
+    var app = kgpui::App<bool> { .. };
+    var a = windows::Surface { .. };
+    var b = windows::Surface { .. };
+    assert(a.open(app, 1, "Drop A", 200, 120, true));
+    defer a.close(app);
+    assert(b.open(app, 1, "Drop B", 200, 120, true));
+    defer b.close(app);
+    var tree = kgpui::Tree { .. };
+    let root = tree.add(-1, 1, kgpui::Style { .. });
+    let id = 4294967340;
+    let left = [kgpui::Target { id, kgpui::Rect { 0, 0, 100, 100 }, false, true }];
+    let right = [kgpui::Target { id, kgpui::Rect { 0, 0, 110, 100 }, false, true }];
+    assert(a.install_file_drops(app, left) && b.install_file_drops(app, right));
+    deliver(b, app, tree, right, "/tmp/窗口 B", 80);
+    deliver(a, app, tree, left, "/tmp/窗口 A", 120);
+    assert(a.remove_file_drops(app) && !a.remove_file_drops(app));
+    b.close(app);
+    assert(!b.install_file_drops(app, right) && !b.accepts_files);
+    assert(b.open(app, 1, "Replacement", 200, 120, true));
+    assert(b.install_file_drops(app, right) && b.begin_frame(app, tree, []));
+    assert(b.drop_events.len == 4);
+    b.close(app);
+    var stale = kgpui::FileDrops { .. };
+    assert(b.drain_file_drops(app, stale) == 0 && b.drop_bytes.len == 0);
+    a.close(app);
+    print("Window file drops, independent paths, duplicate delivery, GPU and slot reuse passed");
+    single_window();
 }
