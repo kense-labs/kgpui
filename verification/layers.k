@@ -30,24 +30,87 @@ fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     }
     false
 }
+fn word(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128
+}
+
+// Scan declarations regardless of indentation or line breaks. K permits
+// nested comments. Keep strings opaque so a path in a from clause fails.
+fn violation(file: const u8[:], src: const u8[:]) -> i64 {
+    var i = 0;
+    var pending = -1;
+    var dep: u8[>..] = [];
+    while i < src.len {
+        let c = src[i];
+        if c <= 32 { i += 1; continue; }
+        if starts(src[i..], "//") {
+            while i < src.len && src[i] != 10 && src[i] != 13 { i += 1; }
+            continue;
+        }
+        if starts(src[i..], "/*") {
+            var depth = 1;
+            i += 2;
+            while depth > 0 && i < src.len {
+                if starts(src[i..], "/*") { depth += 1; i += 2; }
+                else if starts(src[i..], "*/") { depth -= 1; i += 2; }
+                else { i += 1; }
+            }
+            if depth != 0 { return i; }
+            continue;
+        }
+        let start = i;
+        i += 1;
+        if c == 34 || c == 39 {
+            if pending >= 0 { return pending; }
+            let width = if c == 34 && starts(src[start..], "\"\"\"") { 3 } else { 1 };
+            i = start + width;
+            while i < src.len && !starts(src[i..], src[start..start + width]) {
+                if width == 1 && src[i] == 92 { i += 1; }
+                i += 1;
+            }
+            if i >= src.len { return start; }
+            i += width;
+            continue;
+        }
+        if word(c) {
+            while i < src.len && word(src[i]) { i += 1; }
+        }
+        let token = src[start..i];
+        if token == "extern" { return start; }
+        if pending >= 0 {
+            if c == ';' {
+                if dep.len == 0 || dep[dep.len - 1] == '.' || !allowed(file, dep) { return pending; }
+                pending = -1;
+                dep.clear();
+            } else {
+                let expect_name = dep.len == 0 || dep[dep.len - 1] == '.';
+                if (expect_name && !word(c)) || (!expect_name && c != '.') { return pending; }
+                dep.append(token);
+            }
+        } else if token == "import" { pending = start; }
+    }
+    pending
+}
 fn main() {
+    let leaf = "domain/editing/editor.k";
+    assert(violation(leaf, "import std; /* extern /* import gfx; */ */ // import os;") == -1);
+    assert(violation(leaf, "let s = \"extern import gfx;\";") == -1);
+    assert(violation("domain/editing.k", "import domain . editing . ime;") == -1);
+    assert(violation(leaf, "  import\tgfx;") >= 0);
+    assert(violation(leaf, "import std; import\nui;") >= 0);
+    assert(violation(leaf, "  extern/*comment*/ fn x();") >= 0);
+    assert(violation("domain.k", "import domain.shared from \"../KUI\";") >= 0);
+    assert(violation("domain.k", "import domain.shared from kui;") >= 0);
     let files = args();
     assert(files.len > 1);
     for i in 1..files.len {
         let file = files[i];
         var src: u8[>..] = [];
         assert(read_file(file, src));
-        var start = 0;
-        for j in src.len {
-            if src[j] != 10 { continue; }
-            let line = src[start..j];
-            start = j + 1;
-            if starts(line, "extern ") { print(file, " foreign declaration"); assert(false); }
-            if !starts(line, "import ") { continue; }
-            if line.len < 9 || line[line.len - 1] != ';' || !allowed(file, line[7..line.len - 1]) {
-                print(file, " forbidden dependency ", line);
-                assert(false);
-            }
+        let offset = violation(file, src);
+        if offset >= 0 {
+            print(file, " forbidden declaration at byte ", offset, " ", src[offset..min(src.len, offset + 72)]);
+            assert(false);
         }
     }
     print(files.len - 1, " library modules passed dependency checks");
