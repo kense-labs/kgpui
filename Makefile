@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -23,7 +23,7 @@ test: check
 	cmp target/expected.txt target/actual.txt
 
 check: boundaries
-	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/sdl.k infrastructure/macos/accessibility.k infrastructure/macos/dock.k infrastructure/macos/menu.k infrastructure/macos/window_host.k infrastructure/macos/pasteboard.k infrastructure/macos/input.k $(filter-out tests/ime_macos.k,$(wildcard tests/*.k)) examples verification
+	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/sdl.k infrastructure/macos/accessibility.k infrastructure/macos/dock.k infrastructure/macos/menu.k infrastructure/macos/window_host.k infrastructure/macos/pasteboard.k infrastructure/macos/input.k infrastructure/macos/file_drop.k $(filter-out tests/ime_macos.k tests/file_drop_macos.k,$(wildcard tests/*.k)) examples verification
 
 boundaries:
 	$(K) --debug verification/layers.k -- *.k $$(find domain application presentation infrastructure -name '*.k' -type f)
@@ -40,12 +40,12 @@ boundaries:
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \
 	  probe domain recycle; \
-	  probe application menu clipboard cursor executor shutdown semantics interaction routing; \
+	  probe application file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
 	  probe presentation stamp assets font label text visual bidi inspect path
 
 macos:
 	@mkdir -p target
-	$(K_MACOS) format --check macos.k macos_windows.k macos_ime.k infrastructure/macos tests/accessibility_macos.k tests/accessibility_gpu.k tests/window_accessibility.k tests/ime_macos.k tests/window_ime.k tests/window_menus.k tests/pasteboard.k tests/menu_macos.k tests/dock_macos.k examples/menu.k
+	$(K_MACOS) format --check macos.k macos_windows.k macos_ime.k infrastructure/macos tests/file_drop_macos.k tests/accessibility_macos.k tests/accessibility_gpu.k tests/window_accessibility.k tests/ime_macos.k tests/window_ime.k tests/window_menus.k tests/pasteboard.k tests/menu_macos.k tests/dock_macos.k examples/menu.k
 	$(K_MACOS) --debug tests/accessibility_macos.k
 	$(K_MACOS) build tests/accessibility_macos.k -o target/accessibility-macos
 	target/accessibility-macos
@@ -66,7 +66,7 @@ macos-desktop:
 	    mkdir "$$work/app" "$$work/ui"; ln -s "$$PWD" "$$work/kgpui"; \
 	    ln -s "$$(cd "$(GFX_PACKAGE)" && pwd)" "$$work/gfx"; cp "$$work/gfx/ui.k" "$$work/ui/"; \
 	  fi; \
-	  for program in tests/window_accessibility.k tests/accessibility_gpu.k tests/window_ime.k tests/ime_macos.k tests/pasteboard_gpu.k examples/menu.k tests/window_menus.k; do \
+	  for program in tests/file_drop_macos.k tests/window_accessibility.k tests/accessibility_gpu.k tests/window_ime.k tests/ime_macos.k tests/pasteboard_gpu.k examples/menu.k tests/window_menus.k; do \
 	    source="$$program"; output="target/$$(basename "$$program" .k)-mac"; \
 	    if test -n "$(GFX_PACKAGE)"; then \
 	      source="$$work/app/$$(basename "$$program")"; \

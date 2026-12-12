@@ -123,24 +123,32 @@ fn fetch(obj: u64, kind: const u8[:], out: u8[>..]&) -> bool {
 fn has_type(types: u64, kind: const u8[:]) -> bool {
     flag1(system.msg, types, selector("containsObject:"), string(kind)) != 0
 }
+fn append_path(path: u64, draft: kgpui::ClipboardItem&, limit: i64) -> bool {
+    if path == 0 || flag1(system.msg, path, selector("isKindOfClass:"), cls("NSString")) == 0 { return false; }
+    var bytes: u8[>..] = [];
+    let size = call(path, "lengthOfBytesUsingEncoding:", 4);
+    if size == 0 || draft.bytes.len > limit || size > (limit - draft.bytes.len) as u64 || !ffi::bytes(get(path, "UTF8String"), size as i64, bytes) || bytes[0] != '/' { return false; }
+    draft.add_entry(kgpui::ClipboardKind.Path, bytes)
+}
+fn decode_path(obj: u64, draft: kgpui::ClipboardItem&, limit: i64) -> bool {
+    let path_type = uti(kgpui::ClipboardKind.Path);
+    let raw = call(obj, "stringForType:", string(path_type));
+    if raw == 0 { return false; }
+    let url = call(cls("NSURL"), "URLWithString:", raw);
+    if flag0(system.msg, url, selector("isFileURL")) == 0 { return false; }
+    let host = ffi::cstr(get(get(url, "host"), "UTF8String"));
+    if host.len > 0 && host != "localhost" { return false; }
+    let path = get(url, "path");
+    append_path(path, draft, limit)
+}
 fn decode_entry(obj: u64, legacy: u64, draft: kgpui::ClipboardItem&) -> bool {
     let types = get(obj, "types");
     var bytes: u8[>..] = [];
     var supported = false;
     let path_type = uti(kgpui::ClipboardKind.Path);
     if has_type(types, path_type) {
-        let raw = call(obj, "stringForType:", string(path_type));
-        if raw == 0 { return false; }
-        let url = call(cls("NSURL"), "URLWithString:", raw);
-        if flag0(system.msg, url, selector("isFileURL")) == 0 { return false; }
-        let host = ffi::cstr(get(get(url, "host"), "UTF8String"));
-        if host.len > 0 && host != "localhost" { return false; }
-        let path = get(url, "path");
-        let size = call(path, "lengthOfBytesUsingEncoding:", 4);
-        if size == 0 || size > kgpui::MAX_CLIPBOARD_BYTES || !ffi::bytes(get(path, "UTF8String"), size as i64, bytes) || bytes[0] != '/' { return false; }
-        if !draft.add_entry(kgpui::ClipboardKind.Path, bytes) { return false; }
+        if !decode_path(obj, draft, kgpui::MAX_CLIPBOARD_BYTES) { return false; }
         supported = true;
-        bytes.clear();
     }
     let text_type = uti(kgpui::ClipboardKind.Text);
     if has_type(types, text_type) || has_type(types, "public.html") {

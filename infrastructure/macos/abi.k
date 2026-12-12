@@ -62,3 +62,39 @@ export raw "kgpui_ax_allowed" fn ax_allowed(obj: u64, cmd: u64, requested: u64) 
     if allow_accessibility(obj, cmd, requested) { return 1; }
     0
 }
+
+struct NativePoint { x: f64, y: f64 }
+extern ptr fn drag_location(fp: u64, obj: u64, sel: u64) -> NativePoint;
+extern ptr fn convert_location(fp: u64, obj: u64, sel: u64, point: NativePoint, view: u64) -> NativePoint;
+export raw "kgpui_drag_hover" fn drag_hover(view: u64, cmd: u64, sender: u64) -> u64 {
+    drag_update(view, cmd, sender)
+}
+export raw "kgpui_drag_submit" fn drag_submit(view: u64, cmd: u64, sender: u64) -> u8 {
+    if drag_update(view, cmd, sender) != 0 { return 1; }
+    0
+}
+export raw "kgpui_drag_exit" fn drag_exit(view: u64, cmd: u64, sender: u64) {
+    if view == drop_view && (sender == 0 || get(sender, "draggingSequenceNumber") == drop_sequence) { finish_drag(); }
+}
+extern ptr fn drag_image(fp: u64, obj: u64, sel: u64, rect: AXRect, image: u64);
+extern ptr fn drag_begin(fp: u64, obj: u64, sel: u64, items: u64, event: u64, source: u64) -> u64;
+extern ptr fn window_location(fp: u64, obj: u64, sel: u64, point: NativePoint) -> NativePoint;
+extern ptr fn adopt_protocol(fp: u64, cls: u64, proto: u64) -> u8;
+export raw "kgpui_drag_mouse" fn drag_mouse(view: u64, cmd: u64, event: u64) {
+    if view == drop_view {
+        release_drag_event();
+        if cmd == selector("mouseDown:") { source_event = get(event, "retain"); }
+    }
+    notify1(system.msg, get(view, "nextResponder"), cmd, event);
+}
+export raw "kgpui_drag_first_mouse" fn drag_first_mouse(view: u64, cmd: u64, event: u64) -> u8 {
+    flag1(system.msg, get(view, "superview"), cmd, event)
+}
+export raw "kgpui_drag_mask" fn drag_mask(view: u64, cmd: u64, session: u64, context: i64) -> u64 {
+    if view != drop_view { return 0; }
+    if context == 1 && source_move { return 17; }
+    1
+}
+export raw "kgpui_drag_end" fn drag_end(view: u64, cmd: u64, session: u64, point: NativePoint, operation: u64) {
+    end_source(view, session, point, operation);
+}
