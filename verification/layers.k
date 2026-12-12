@@ -8,14 +8,14 @@ fn starts(s: const u8[:], prefix: const u8[:]) -> bool {
 // can use their context and pure standard modules, never a platform driver.
 fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if dep == "std" || dep == "dictionary" || dep == "math" || dep == "binary" { return true; }
-    if file == "infrastructure/macos/sdl.k" || file == "infrastructure/macos/accessibility.k" || file == "infrastructure/macos/file_drop.k" { return dep == "ffi"; }
+    if file == "infrastructure/macos/geometry.k" || file == "infrastructure/macos/sdl.k" || file == "infrastructure/macos/accessibility.k" || file == "infrastructure/macos/file_drop.k" { return dep == "ffi"; }
     if (file == "macos_ime.k" || file == "macos.k") && (dep == "infrastructure.macos.sdl_abi" || dep == "infrastructure.macos.sdl") { return true; }
     if file == "macos_ime.k" { return dep == "desktop" || dep == "infrastructure.macos.input_abi" || dep == "infrastructure.macos.input"; }
     if file == "infrastructure/macos/input.k" { return dep == "gfx" || dep == "ffi"; }
-    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu" || dep == "infrastructure.macos.dock" || dep == "infrastructure.macos.accessibility" || dep == "infrastructure.macos.file_drop" || dep == "infrastructure.macos.visibility"; }
+    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard" || dep == "infrastructure.macos.menu" || dep == "infrastructure.macos.dock" || dep == "infrastructure.macos.accessibility" || dep == "infrastructure.macos.file_drop" || dep == "infrastructure.macos.visibility" || dep == "infrastructure.macos.geometry"; }
     if file == "infrastructure/macos/runtime.k" || file == "infrastructure/macos/pasteboard.k" || file == "infrastructure/macos/menu.k" || file == "infrastructure/macos/dock.k" { return dep == "ffi"; }
     if file == "macos_windows.k" { return dep == "windows" || dep == "macos" || dep == "infrastructure.macos.window_host" || dep == "macos_ime"; }
-    if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire" || dep == "infrastructure.window_menu" || dep == "infrastructure.window_input" || dep == "infrastructure.window_accessibility" || dep == "infrastructure.window_files"; }
+    if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire" || dep == "infrastructure.window_menu" || dep == "infrastructure.window_input" || dep == "infrastructure.window_accessibility" || dep == "infrastructure.window_files" || dep == "infrastructure.window_geometry"; }
     if file == "infrastructure/window_input.k" || file == "infrastructure/macos/window_host.k" { return dep == "gfx"; }
     if file == "infrastructure/windows.k" { return dep == "os" || dep == "net" || dep == "gfx" || dep == "ui"; }
     if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop" || dep == "infrastructure.glyphs"; }
@@ -46,6 +46,15 @@ fn word(c: u8) -> bool {
 // nested comments. Keep strings opaque so a path in a from clause fails.
 fn sdl_declaration(src: const u8[:]) -> i64 {
     for signature in [
+        "extern ptr fn window_flags(fp: u64, w: u64) -> u64;",
+        "extern ptr fn window_pair(fp: u64, w: u64, x: u64, y: u64) -> u8;",
+        "extern ptr fn configure_pair(fp: u64, w: u64, x: i32, y: i32) -> u8;",
+        "extern ptr fn configure_flag(fp: u64, w: u64, on: u8) -> u8;",
+        "extern ptr fn window_action(fp: u64, w: u64) -> u8;",
+        "extern ptr fn window_display(fp: u64, w: u64) -> u32;",
+        "extern ptr fn primary_display(fp: u64) -> u32;",
+        "extern ptr fn display_bounds(fp: u64, id: u32, rect: u64) -> u8;",
+        "extern ptr fn display_scale(fp: u64, id: u32) -> f32;",
         "extern ptr fn main_thread(fp: u64) -> u8;",
         "extern ptr fn windows_list(fp: u64, count: u64) -> u64;",
         "extern ptr fn free_list(fp: u64, list: u64);",

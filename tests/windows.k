@@ -16,6 +16,8 @@ fn main() {
     defer a.close(app);
     assert(b.open(app, 2, "Second", 200, 140, true));
     defer b.close(app);
+    var displays: kgpui::DisplayInfo[>..<] = [];
+    assert(!a.list_displays(app, displays) && !a.request_window(app, kgpui::WindowRequest { kgpui::WindowOp.Resize, 180, 110 }));
     // The portable child declines optional menus and keeps serving frames.
     assert(!a.install_file_drops(app, []) && !a.accepts_files);
     var unsupported = kgpui::MenuBar { .. };

@@ -10,3 +10,4 @@ import infrastructure.macos.sdl;
 import infrastructure.macos.accessibility;
 import infrastructure.macos.file_drop;
 import infrastructure.macos.visibility;
+import infrastructure.macos.geometry;

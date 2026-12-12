@@ -352,7 +352,7 @@ root struct Host {
 }
 fn open(host: Host&, title: const u8[:], width: i64, height: i64, headless: bool = false, hidden: bool = false) -> bool {
     if host.opened || width <= 0 || height <= 0 { return false; }
-    let ready = if headless { gfx::open_headless(width, height) } else { gfx::open(title, width, height, if hidden { gfx::WINDOW_HIDDEN } else { gfx::WINDOW_RESIZABLE }) };
+    let ready = if headless { gfx::open_headless(width, height) } else { gfx::open(title, width, height, if hidden { gfx::WINDOW_HIDDEN | gfx::WINDOW_RESIZABLE } else { gfx::WINDOW_RESIZABLE }) };
     if !ready { return false; }
     host.ctx = ui::create(14);
     if host.ctx.id == 0 { gfx::close(); return false; }
