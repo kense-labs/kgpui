@@ -72,6 +72,14 @@ Set `host.cursor.policy.mode` or `surface.cursor.policy.mode` to `kgpui::CursorH
 
 Use `kgpui::css_cursor(style)` for CSS names. The graphics toolkit approximates grab, link, copy and context menus with a pointer, grabbing with move, vertical text with text, and column or row resize with axis resize.
 
+## Clipboard and focused fields
+
+The desktop editor and native surfaces use the owning graphics context for Ctrl/Cmd+C, X and V. A cut deletes the selection only after a successful write. A paste creates one undo step. The text channel accepts UTF-8 up to 16 MiB without embedded NULs. Empty or failed reads leave the editor and destination buffer unchanged. The gfx backend exposes plain text only.
+
+For direct access use `surface.set_clipboard_text(text)` and `surface.clipboard_text(out)`. For several editors in one surface, drain `surface.next_edit_target()` until zero between begin and finish. Call `surface.edit_frame(app, id, editor, single_line, true)` for the returned ID or `surface.skip_edit_target()` for an unhandled route. This preserves copy and paste order across focus changes. A false edit result can mean the event was consumed without modifying the document.
+
+The [child process test](tests/clipboard_windows.k) opens a headless surface with the last argument of `open` set to true. Each headless process uses a private clipboard. A hidden native window still uses the system clipboard.
+
 ## Platform text input
 
 The [editor input API](domain/editing/ime.k) uses directed UTF-16 ranges. Call `replace_and_mark(text, selected, range)` with a selection relative to the incoming text and a replacement range in the visible document. Omitted replacements target the previous mark or current selection. `preview(display)` exposes the provisional text and selection to layout. Use `underline_marked_text` with the measured preview to decorate the mark, and `bounds_for_range` or `character_index_for_point` with the same origin for candidate placement and hit testing. `unmark_text()` accepts the preview. `commit_composition(text)` substitutes the final text. Cancellation leaves history intact.

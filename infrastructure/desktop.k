@@ -20,7 +20,15 @@ fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&,
     routes.clear();
     routes.resize(events.len, EditRoute { .. });
     var batch = kgpui::begin_input(state, kgpui::Point { pointer.x, pointer.y }, actions);
-    if !focused { batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions); }
+    if !focused {
+        // No key events are delivered while unfocused. Preserve a blur even
+        // if this backend reports only the final focus state.
+        if state.focus > 0 {
+            if routes.len == 0 { routes.push(EditRoute { .. }); }
+            routes[0].blur = state.focus;
+        }
+        batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions);
+    }
     else {
         for i in events.len {
             let e = events[i];
@@ -186,9 +194,31 @@ fn present(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images
     images.evict();
 }
 
+let CLIPBOARD_LIMIT = 16777216;
+fn exchange_clipboard(write: bool, text: u8[>..]&) -> bool {
+    if write { return text.len <= CLIPBOARD_LIMIT && kgpui::clipboard_text_valid(text) && gfx::set_clipboard(text); }
+    // The OS selection can change between the length query and the read.
+    var bytes: u8[>..] = [];
+    for attempt in 3 {
+        let n = gfx::clipboard_into(bytes);
+        if n <= 0 || n > CLIPBOARD_LIMIT { return false; }
+        if n <= bytes.len {
+            if !kgpui::clipboard_text_valid(bytes[..n]) { return false; }
+            text.clear();
+            text.append(bytes[..n]);
+            return true;
+        }
+        bytes.resize(n, 0);
+    }
+    false
+}
+fn edit_batch(editor: kgpui::Editor&, events: const gfx::Event[:], single_line: bool = false) -> bool {
+    edit_with_clipboard(editor, events, single_line) { write, bytes => exchange_clipboard(write, bytes) }
+}
+
 // gfx emits one event per scalar. Commit contiguous text in one history
 // entry, preserving ordering across key, focus and pointer boundaries.
-fn edit_batch(editor: kgpui::Editor&, events: const gfx::Event[:], single_line: bool = false) -> bool {
+fn edit_with_clipboard<F>(editor: kgpui::Editor&, events: const gfx::Event[:], single_line: bool = false) -> bool {
     var changed = false;
     var at = 0;
     while at < events.len {
@@ -198,7 +228,13 @@ fn edit_batch(editor: kgpui::Editor&, events: const gfx::Event[:], single_line: 
                 editor.cancel_composition();
                 return changed || cancel;
             }
-            let handled = edit(editor, events[at], single_line);
+            let e = events[at];
+            let handled = if e.kind == gfx::EVENT_KEY && e.down && (e.mods & (gfx::MOD_CTRL | gfx::MOD_GUI)) != 0 &&
+                (e.scancode == gfx::scancode("X") || e.scancode == gfx::scancode("C") || e.scancode == gfx::scancode("V")) {
+                let action = if e.scancode == gfx::scancode("V") { kgpui::ClipboardAction.Paste }
+                    else if e.scancode == gfx::scancode("X") { kgpui::ClipboardAction.Cut } else { kgpui::ClipboardAction.Copy };
+                editor.clipboard_action(action, single_line) { write, bytes => F(write, bytes) }
+            } else { edit_key(editor, e) };
             changed = changed || handled;
             at++;
             continue;
@@ -221,17 +257,9 @@ fn edit_batch(editor: kgpui::Editor&, events: const gfx::Event[:], single_line: 
 
 // The caller chooses the focused editor. Consume events in platform order.
 fn edit(editor: kgpui::Editor&, e: gfx::Event, single_line: bool = false) -> bool {
-    if e.kind == gfx::EVENT_FOCUS_LOST {
-        editor.cancel_composition();
-        return false;
-    }
-    if e.kind == gfx::EVENT_TEXT {
-        if single_line && (e.codepoint == 10 || e.codepoint == 13) { return false; }
-        var text: u8[>..] = [];
-        push_utf8(text, e.codepoint);
-        if editor.composing { return editor.commit_composition(text); }
-        return editor.insert_text(text);
-    }
+    edit_batch(editor, [e], single_line)
+}
+fn edit_key(editor: kgpui::Editor&, e: gfx::Event) -> bool {
     if e.kind != gfx::EVENT_KEY || !e.down || editor.composing { return false; }
     let key = e.scancode;
     let shift = (e.mods & gfx::MOD_SHIFT) != 0;
@@ -240,24 +268,6 @@ fn edit(editor: kgpui::Editor&, e: gfx::Event, single_line: bool = false) -> boo
         if key == gfx::scancode("A") {
             let end = editor.boundaries.len - 1;
             return editor.select_range(0, end);
-        }
-        if key == gfx::scancode("V") {
-            let pasted = gfx::clipboard();
-            if single_line {
-                var line: u8[>..] = [];
-                for b in pasted { if b != 10 && b != 13 { line.push(b); } }
-                return line.len > 0 && editor.insert_text(line);
-            }
-            return pasted.len > 0 && editor.insert_text(pasted);
-        }
-        if key == gfx::scancode("C") || key == gfx::scancode("X") {
-            let s = editor.selection;
-            if s.anchor == s.cursor { return false; }
-            let start = editor.boundaries[min(s.anchor, s.cursor)];
-            let end = editor.boundaries[max(s.anchor, s.cursor)];
-            if !gfx::set_clipboard(editor.text[start..end]) { return false; }
-            if key == gfx::scancode("X") { return editor.erase(true); }
-            return true;
         }
         return false;
     }

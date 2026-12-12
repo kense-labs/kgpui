@@ -19,9 +19,12 @@ let QUIT:     u8 = 9;
 let UPLOAD:   u8 = 10;
 let UNLOAD:   u8 = 11;
 
-let TYPE_TEXT: u8 = 12;
-let CURSOR:    u8 = 13;
-let VISIBLE:   u8 = 14;
+let TYPE_TEXT:  u8 = 12;
+let CURSOR:     u8 = 13;
+let VISIBLE:    u8 = 14;
+let CLIP_READ:  u8 = 15;
+let CLIP_WRITE: u8 = 16;
+let SHORTCUT:   u8 = 17;
 
 // One process owns each graphics context. A dedicated loopback connection
 // carries length-prefixed frames. Only the child receives the launch nonce.
@@ -64,13 +67,14 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
-    cursor:   desktop::CursorState,
-    process:  i64, fd: i64, owner: kgpui::Entity<kgpui::Window>,
-    viewport: kgpui::Rect, pointer: desktop::Pointer, focused: bool, drawing: bool,
-    hidden:   bool, cached: bool, scale: f32,
-    actions:  i64[>..<], events: gfx::Event[>..<], routes: desktop::EditRoute[>..<],
+    next_route: i64,
+    cursor:     desktop::CursorState,
+    process:    i64, fd: i64, owner: kgpui::Entity<kgpui::Window>,
+    viewport:   kgpui::Rect, pointer: desktop::Pointer, focused: bool, drawing: bool,
+    hidden:     bool, cached: bool, scale: f32,
+    actions:    i64[>..<], events: gfx::Event[>..<], routes: desktop::EditRoute[>..<],
 }
-fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], width: i64, height: i64, hidden: bool = false) -> bool {
+fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], width: i64, height: i64, hidden: bool = false, headless: bool = false) -> bool {
     if s.process != 0 || app.stopped || root <= 0 || title.len > 4096 || !kgpui::valid_utf8(title) ||
         width < 1 || height < 1 || width > 16384 || height > 16384 { return false; }
     if is_child() { return false; }
@@ -85,7 +89,7 @@ fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], widt
     config.append(nonce);
     put(config, width);
     put(config, height);
-    config.push(if hidden { 1 } else { 0 });
+    config.push(if headless { 2 } else if hidden { 1 } else { 0 });
     config.append(title);
     var executable: u8[>..] = [];
     arg(0, executable);
@@ -103,7 +107,7 @@ fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], widt
     s.process = process;
     s.fd = fd;
     s.owner = app.open_window(root);
-    s.hidden = hidden;
+    s.hidden = hidden || headless;
     s.focused = false;
     s.cached = false;
     s.drawing = false;
@@ -178,6 +182,7 @@ fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings
         s.close(app);
         return false;
     }
+    s.next_route = 0;
     let changed = desktop::route_with_edits(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes);
     let shape = s.cursor.cursor_frame(tree, s.pointer, s.events, s.routes, s.focused);
     let applied = s.update_cursor(shape);
@@ -253,17 +258,75 @@ fn inject_text(s: Surface&, text: const u8[:]) -> bool {
     command.append(text);
     s.acknowledge(command)
 }
+// gfx inject_key cannot attach modifiers. Preserve ordering with queued
+// mouse and text events by pumping before adding the shortcut.
+fn inject_shortcut(s: Surface&, key: const u8[:], mods: i32) -> bool {
+    if !s.hidden || s.process <= 0 || key.len == 0 || key.len > 128 || gfx::scancode(key) <= 0 { return false; }
+    var command: u8[>..] = [];
+    command.push(SHORTCUT);
+    binary::write_i32le(command, mods);
+    command.append(key);
+    s.acknowledge(command)
+}
+fn read_clipboard(fd: i64, text: u8[>..]&) -> bool {
+    var reply: u8[>..] = [];
+    if !send_packet(fd, [CLIP_READ]) || !receive(fd, reply) || reply[0] != 1 || reply.len <= 1 ||
+        reply.len > desktop::CLIPBOARD_LIMIT + 1 || !kgpui::clipboard_text_valid(reply[1..]) { return false; }
+    text.clear();
+    text.append(reply[1..]);
+    true
+}
+fn write_clipboard(fd: i64, text: const u8[:]) -> bool {
+    if text.len > desktop::CLIPBOARD_LIMIT || !kgpui::clipboard_text_valid(text) { return false; }
+    var command: u8[>..] = [];
+    command.push(CLIP_WRITE);
+    command.append(text);
+    var reply: u8[>..] = [];
+    send_packet(fd, command) && receive(fd, reply) && reply.len == 1 && reply[0] == 1
+}
+fn clipboard_text(s: Surface&, out: u8[>..]&) -> bool {
+    s.process > 0 && read_clipboard(s.fd, out)
+}
+fn set_clipboard_text(s: Surface&, text: const u8[:]) -> bool {
+    s.process > 0 && write_clipboard(s.fd, text)
+}
+fn edit_events(fd: i64, editor: kgpui::Editor&, events: const gfx::Event[:], single_line: bool) -> bool {
+    desktop::edit_with_clipboard(editor, events, single_line) { write, bytes =>
+        if write { write_clipboard(fd, bytes) } else { read_clipboard(fd, bytes) }
+    }
+}
+// Visit focus runs in event order when fields share the clipboard.
+fn next_edit_target(s: Surface&) -> i64 {
+    if !s.drawing { return 0; }
+    while s.next_route < s.routes.len {
+        let r = s.routes[s.next_route];
+        if r.blur > 0 { return r.blur; }
+        if r.target > 0 { return r.target; }
+        s.next_route++;
+    }
+    0
+}
+fn skip_edit_target(s: Surface&) -> bool {
+    let target = s.next_edit_target();
+    if target == 0 { return false; }
+    s.routes[s.next_route].blur = 0;
+    s.routes[s.next_route].target = 0;
+    s.next_route++;
+    true
+}
 // Each event belongs to the editor focused when it arrived. Consume its
 // route once, even when the editor declines the edit.
-fn edit_frame<G>(s: Surface&, app: kgpui::App<G>&, target: i64, editor: kgpui::Editor&, single_line: bool = false) -> bool {
+fn edit_frame<G>(s: Surface&, app: kgpui::App<G>&, target: i64, editor: kgpui::Editor&, single_line: bool = false, ordered: bool = false) -> bool {
+    if ordered && s.next_edit_target() != target { return false; }
     if !s.drawing || target <= 0 || !kgpui::valid(app.entries, s.owner) { return false; }
     var changed = false;
-    var at = 0;
+    var at = if ordered { s.next_route } else { 0 };
     while at < s.routes.len {
         if s.routes[at].blur == target {
             changed = changed || editor.composing;
             editor.cancel_composition();
             s.routes[at].blur = 0;
+            if ordered { break; }
         }
         if s.routes[at].target != target { at++; continue; }
         let first = at;
@@ -271,10 +334,11 @@ fn edit_frame<G>(s: Surface&, app: kgpui::App<G>&, target: i64, editor: kgpui::E
             s.routes[at].target = 0;
             at++;
         }
-        let edited = desktop::edit_batch(editor, s.events[first..at], single_line);
+        let edited = edit_events(s.fd, editor, s.events[first..at], single_line);
         changed = changed || edited;
+        if ordered { break; }
     }
-    if editor.composing && (!s.focused || app.entries[s.owner.slot].value.input.focus != target) {
+    if !ordered && editor.composing && (!s.focused || app.entries[s.owner.slot].value.input.focus != target) {
         editor.cancel_composition();
         changed = true;
     }
@@ -348,7 +412,8 @@ fn run_child(fonts: desktop::Fonts) {
     if fd <= 0 { return; }
     defer net::close(fd);
     let flags = if hidden { gfx::WINDOW_HIDDEN } else { gfx::WINDOW_RESIZABLE };
-    if !gfx::open(config[45..], width, height, flags) { return; }
+    let opened = if config[44] == 2 { gfx::open_headless(width, height) } else { gfx::open(config[45..], width, height, flags) };
+    if !opened { return; }
     defer gfx::close();
     let ctx = ui::create(14);
     if ctx.id == 0 { return; }
@@ -398,6 +463,26 @@ fn run_child(fonts: desktop::Fonts) {
             if !gfx::inject_focus(true) || !gfx::inject_text(packet[1..]) { return; }
         } else if kind == KEY && hidden {
             if !gfx::inject_focus(true) || !gfx::inject_key(packet[1..], true) || !gfx::inject_key(packet[1..], false) { return; }
+        } else if kind == SHORTCUT && hidden && packet.len > 5 {
+            if !gfx::inject_focus(true) || !pump(events) || events.len > 65534 { return; }
+            var key = gfx::Event { kind: gfx::EVENT_KEY, scancode: gfx::scancode(packet[5..]) as i32, mods: binary::u32le(packet, 1) as! i32, down: true, .. };
+            events.push(key);
+            key.down = false;
+            events.push(key);
+        } else if kind == CLIP_READ && packet.len == 1 {
+            var text:     u8[>..] = [];
+            var response: u8[>..] = [];
+            if desktop::exchange_clipboard(false, text) {
+                response.push(1);
+                response.append(text);
+            } else { response.push(0); }
+            if !send_packet(fd, response) { return; }
+            continue;
+        } else if kind == CLIP_WRITE {
+            let ok = packet.len <= desktop::CLIPBOARD_LIMIT + 1 && kgpui::clipboard_text_valid(packet[1..]) && gfx::set_clipboard(packet[1..]);
+            let response = [if ok { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
         } else if kind == CURSOR && packet.len == 3 {
             let ok = desktop::apply_cursor(packet[1], packet[2] != 0);
             let response = [if ok { 1 as u8 } else { 0 as u8 }];

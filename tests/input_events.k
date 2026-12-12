@@ -36,5 +36,12 @@ fn main() {
     let clip = kgpui::Rect { 5, 0, 10, 20 };
     assert(ready && layout.underline_marked_text(display, editor.marked_text_range(), scene, kgpui::Point { .. }, clip, kgpui::gray(0)));
     assert(scene.commands.len == 1 && scene.commands[0].rect.w == 10 && scene.commands[0].rect.y == 19);
+    var tree = kgpui::Tree { .. };
+    var state = kgpui::State { focus: 17, .. };
+    var pointer = desktop::Pointer { .. };
+    var actions: i64[>..<]                = [];
+    var routes:  desktop::EditRoute[>..<] = [];
+    let blurred = desktop::route_with_edits(tree, state, pointer, actions, [], [], false, routes);
+    assert(blurred && routes.len == 1 && routes[0].blur == 17 && state.focus == 0);
     print("Desktop text batches, focus loss, undo and marked decoration passed");
 }

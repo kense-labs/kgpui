@@ -1,7 +1,7 @@
 K ?= k
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop formal bench
@@ -39,11 +39,13 @@ boundaries:
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \
 	  probe domain recycle; \
-	  probe application cursor executor shutdown semantics interaction routing; \
+	  probe application clipboard cursor executor shutdown semantics interaction routing; \
 	  probe presentation stamp assets font label text visual bidi inspect path
 
 desktop:
 	@mkdir -p target
+	$(K) build --debug tests/clipboard_windows.k -o target/clipboard-windows
+	target/clipboard-windows
 	$(K) build --debug tests/windows.k -o target/windows
 	target/windows
 	$(K) build --debug examples/windows.k -o target/windows-example
