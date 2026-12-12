@@ -1,0 +1,9 @@
+languagesystem latn dflt;
+markClass acute <anchor 100 0> @TOP;
+feature mark {
+    pos base arch <anchor 400 800> mark @TOP;
+} mark;
+feature mkmk {
+    lookupflag UseMarkFilteringSet @TOP;
+    pos mark acute <anchor 120 250> mark @TOP;
+} mkmk;

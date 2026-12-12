@@ -26,9 +26,10 @@ The arrows indicate source dependencies. The adapters accept and return types ow
 | [Layout](domain/layout.k) | Tree, styles, grid tracks, paragraph measurements and list heights | A node has a positive unique ID and a parent that already exists. A fitted paragraph belongs to the measured width and editor revision. |
 | [Interaction](domain/interaction.k) | Input dispatch, gestures, touch sessions, shortcuts, motion | Pointer release activates the captured target only while it remains enabled and under the pointer. |
 | [Graphics](domain/graphics.k) | Paths, masks, SVG, PNG, image fitting, font outlines and Latin glyph runs | Decoding or rasterizing an invalid resource leaves the last complete image intact. |
+| [Typography](domain/typography.k) | Ordered font fallback, shared baselines, caret stops and truncation | A grapheme uses one face. A failed layout preserves the previous result. |
 | [Accessibility](domain/accessibility.k) | Semantic tree, role, name, bounds and action target | A target belongs to one snapshot. Reusing the node ID in another snapshot cannot revive it. |
 
-[Glyph runs](domain/graphics/opentype.k) own font-unit metrics and source byte intervals. [Label presentation](presentation/font.k) maps these to device coordinates and scene images. The [cluster model](verification/Clusters.tla) checks bounded cursor movement and byte coverage through nested ligature merges.
+[Glyph runs](domain/graphics/opentype.k) own font-unit metrics and source byte intervals. [Typography](domain/typography/label.k) combines graphics metrics with editing boundaries to compute device coordinates. [Label presentation](presentation/font.k) turns the positioned glyphs into scene images. The [label fit model](verification/LabelFit.tla) checks prefix search with both monotone and nonmonotone widths. The [cluster model](verification/Clusters.tla) checks bounded cursor movement and byte coverage through nested ligature merges.
 
 The contexts share value types through [domain/shared](domain/shared). Layout consumes editing metrics, interaction uses layout hit targets and accessibility reads editor selections. Graphics and state do not require editing or presentation.
 

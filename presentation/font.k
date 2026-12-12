@@ -4,7 +4,11 @@ import math;
 // Replace a single horizontal label without disturbing z-order or semantic bytes.
 // The caller owns the image key and must change version when label inputs change.
 fn rasterize_label(scene: Scene&, index: i64, face: TrueTypeFace, key: i64, version: i64, scale: i64 = 1, default_size: f32 = 14) -> bool {
-    if index < 0 || index >= scene.commands.len || scale < 1 || scale > 8 || face.units <= 0 { return false; }
+    let faces = [face];
+    scene.rasterize_label_fonts(index, faces, key, version, scale, default_size)
+}
+fn rasterize_label_fonts(scene: Scene&, index: i64, faces: const TrueTypeFace[:], key: i64, version: i64, scale: i64 = 1, default_size: f32 = 14) -> bool {
+    if index < 0 || index >= scene.commands.len || scale < 1 || scale > 8 { return false; }
     let cmd = scene.commands[index];
     let r = cmd.rect;
     if !(r.w > 0 && r.h > 0 && r.w * scale <= 4096 && r.h * scale <= 4096 && cmd.clip.w > 0 && cmd.clip.h > 0) { return false; }
@@ -15,20 +19,17 @@ fn rasterize_label(scene: Scene&, index: i64, face: TrueTypeFace, key: i64, vers
             let text = scene.bytes[t.start..t.start + t.length];
             let size = (if t.size > 0 { t.size } else { default_size }) * scale;
             if !(size > 0 && size <= 4096) { return false; }
-            let unit = size / face.units;
-            var run = GlyphRun { .. };
-            if !face.shape_latin(text, run) { return false; }
-            let width = run.width * unit;
-            if t.ellipsis && width > r.w * scale { return false; }
+            var layout = LabelLayout { .. };
+            let limit: f32 = if t.ellipsis { r.w * scale } else { -1.0 };
+            if !layout.layout_label(faces, text, size, limit) { return false; }
             if !bitmap.reset(ceil(r.w * scale) as i64, ceil(r.h * scale) as i64) { return false; }
-            var x: f32 = if t.left { 0.0 } else { (bitmap.width - width) / 2 };
-            let baseline = (bitmap.height + (face.ascent + face.descent) * unit) / 2;
+            let x: f32 = if t.left { 0.0 } else { (bitmap.width - layout.width) / 2 };
+            let baseline = (bitmap.height + layout.ascent + layout.descent) / 2;
             var path = SvgPath { .. };
-            for glyph in run.glyphs {
-                let origin = Point { x + glyph.dx * unit, baseline - glyph.dy * unit };
-                if !face.glyph_path(glyph.id, origin, size, path) { return false; }
+            for glyph in layout.glyphs {
+                let origin = Point { x + glyph.x, baseline + glyph.y };
+                if !faces[glyph.face].glyph_path(glyph.id, origin, size, path) { return false; }
                 if path.starts.len > 0 && !bitmap.fill_svg(path) { return false; }
-                x += glyph.advance * unit;
             }
         },
         _ => { return false; },

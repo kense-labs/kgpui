@@ -18,9 +18,10 @@ fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if file == "domain.k" { return starts(dep, "domain."); }
     if file == "application.k" { return dep == "domain" || starts(dep, "application."); }
     if file == "presentation.k" { return dep == "domain" || starts(dep, "presentation."); }
-    for name in ["shared", "graphics", "state", "editing", "layout", "interaction", "accessibility"] {
+    for name in ["shared", "graphics", "state", "editing", "layout", "interaction", "accessibility", "typography"] {
         if file != str("domain/", name, ".k") { continue; }
         if starts(dep, str("domain.", name, ".")) { return true; }
+        if name == "typography" { return dep == "domain.editing" || dep == "domain.graphics"; }
         if name == "layout" || name == "accessibility" { return dep == "domain.editing"; }
         if name == "interaction" { return dep == "domain.layout"; }
         return name != "shared" && dep == "domain.shared";
