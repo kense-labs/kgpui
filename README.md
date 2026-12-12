@@ -95,7 +95,9 @@ This is an initial independent implementation. Full Rust GPUI behavior, system m
 
 ## Static and animated images
 
-Call `image.decode_image(bytes)` on a `RenderImage` to detect BMP, ICO, WebP, GIF, JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+Call `image.decode_image(bytes)` on a `RenderImage` to detect TIFF, BMP, ICO, WebP, GIF, JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+
+The [TIFF decoder](domain/graphics/tiff.k) displays the first classic TIFF image. It handles strips and tiles, contiguous and separate samples, horizontal prediction, both byte orders, unsigned grayscale, palette, RGB, CMYK, associated and straight alpha, and 32-bit floating point samples. Compression options include uncompressed data, PackBits, LZW, zlib Deflate and 8-bit JPEG with optional shared tables. Limits are 4096 pixels per axis, 64 MiB of input, 65,536 strips or tiles and a 256 MiB combined block processing budget. BigTIFF, fax compression, floating point prediction and non-JPEG YCbCr are unsupported.
 
 For [Windows icons](domain/graphics/ico.k), the default selects the greatest bit depth, then the greatest area. Use `image.decode_render_ico(bytes, target)` to prefer an exact square size, then the nearest entry large enough to downsample. If none fits, the closest smaller entry wins. The decoder supports embedded PNGs and bitmap entries with AND masks.
 
@@ -107,7 +109,7 @@ The [GIF decoder](domain/graphics/gif.k) reads GIF87a and GIF89a images with glo
 
 The K JPEG decoder accepts 8-bit Huffman sequential and progressive DCT streams. It supports grayscale, YCbCr, RGB, CMYK and Adobe YCCK. It ignores ICC profiles. Limits include 64 MiB of input, 4096 pixels per axis, 40 Mi samples across padded planes and 256 scans. Use `kgpui::decode_jpeg(pixels, bytes)` for width, height and success without constructing a render image. Arithmetic, lossless and higher precision JPEG are unsupported.
 
-For static WebP, JPEG and PNG, `RenderImage` applies all eight EXIF orientations before computing frame dimensions and the texture revision. Invalid direction tags default to the stored orientation. The raw `decode_jpeg` and `decode_png` functions always return the stored pixel order. Animated PNG uses the original canvas coordinates.
+For TIFF, static WebP, JPEG and PNG, `RenderImage` applies all eight EXIF orientations before computing frame dimensions and the texture revision. Invalid direction tags default to the stored orientation. The raw `decode_jpeg` and `decode_png` functions always return the stored pixel order. Animated PNG uses the original canvas coordinates.
 
 For PNG alone use `image.decode_render_png(bytes)`. A separate default PNG image stays out of playback. Use the existing `decode_png` to read that default image alone. The decoder accepts up to 4,096 frames with at most 128 MiB of combined RGBA canvases. A zero delay numerator uses a 1 ms minimum.
 
@@ -260,7 +262,7 @@ make macos K_MACOS=/path/to/k-0.4.1
 make macos-desktop K_MACOS=/path/to/k-0.4.1 GFX_PACKAGE=/path/to/klang/packages/gfx
 ```
 
-The [tests](tests) include Unicode conformance data, BMP, ICO, WebP, GIF, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
+The [tests](tests) include Unicode conformance data, TIFF, BMP, ICO, WebP, GIF, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
 
 The optional command `make formal-revision` uses Z3 to verify the image revision calculation for every input byte and every accumulator in its inductive range. Run `make formal-icon` to check icon selection against the preference order using Z3.
 

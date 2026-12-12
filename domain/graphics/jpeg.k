@@ -109,7 +109,7 @@ fn jpeg_codes(f: JpegFrame&, s: const u8[:]) -> bool {
     at != 0
 }
 
-fn read_jpeg(out: u8[>..<]&, data: const u8[:], orientation: i64&) -> i64, i64, bool {
+fn read_jpeg(out: u8[>..<]&, data: const u8[:], orientation: i64&, expected_w: i64 = 0, expected_h: i64 = 0) -> i64, i64, bool {
     if data.len < 4 || data.len > 67108864 || data[0] != 255 || data[1] != 216 { return 0, 0, false; }
     var f = JpegFrame { .. };
     var coeff: i32[>..<] = [];
@@ -133,6 +133,7 @@ fn read_jpeg(out: u8[>..<]&, data: const u8[:], orientation: i64&) -> i64, i64, 
         at += size;
         if tag == 192 || tag == 193 || tag == 194 {
             if !f.jpeg_header(s, tag == 194) { break; }
+            if expected_w != 0 && (expected_w != f.w || expected_h != f.h) { break; }
         } else if tag == 219 {
             if !f.jpeg_quant(s) { break; }
         } else if tag == 196 {
