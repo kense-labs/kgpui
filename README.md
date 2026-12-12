@@ -26,7 +26,7 @@ Import `kgpui.windows` and call `if windows::serve() { return; }` at the start o
 
 Keep one `windows::Surface` and one tree per window. Pass the tree root ID to `open` and defer `close`. Pair every successful `begin_frame` with `finish_frame`. A clean frame can replay the child's retained scene. If encoding fails, retry with a smaller scene or close the surface. The transport caps packets at 64 MiB, scenes at 131,072 commands and 1,048,576 path points. Upload process-local RGBA assets with `surface.upload_asset` before referencing their keys. [Integration tests](tests/windows.k) cover independent GPU readback, asset updates, stale owners and unexpected child exit.
 
-The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. Cross-process drag, composition updates and occlusion reporting still require work. The optional AppKit menu bar belongs to the process that installs it. Tests exercise hidden native windows on macOS.
+The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. Cross-process drag, cross-process composition updates and occlusion reporting still require work. The optional AppKit menu bar belongs to the process that installs it. Tests exercise hidden native windows on macOS.
 
 ## Use the library
 
@@ -116,7 +116,17 @@ Use `board.write_item(item)` and `board.read_item(item)` for structured data, or
 
 The [editor input API](domain/editing/ime.k) uses directed UTF-16 ranges. Call `replace_and_mark(text, selected, range)` with a selection relative to the incoming text and a replacement range in the visible document. Omitted replacements target the previous mark or current selection. `preview(display)` exposes the provisional text and selection to layout. Use `underline_marked_text` with the measured preview to decorate the mark, and `bounds_for_range` or `character_index_for_point` with the same origin for candidate placement and hit testing. `unmark_text()` accepts the preview. `commit_composition(text)` substitutes the final text. Cancellation leaves history intact.
 
-The K graphics toolkit delivers committed text one scalar at a time. `desktop::edit_batch` groups adjacent text events into one undo entry. In a compiled multiwindow app, enable `surface.text_input(true)` and call `surface.edit_frame(app, focus_id, editor)` between begin and finish for each field. Each route is consumed once using the focus at the event. The toolkit does not currently expose native preedit updates. Hosts with composition events can forward them using the API above. See the [range tests](tests/ime.k) and [multiwindow input tests](tests/windows.k).
+The K graphics toolkit delivers committed text one scalar at a time. `desktop::edit_batch` groups adjacent text events into one undo entry. In a compiled multiwindow app, enable `surface.text_input(true)` and call `surface.edit_frame(app, focus_id, editor)` between begin and finish for each field. Each route is consumed once using the focus at the event. The default graphics event stream only carries committed text. Hosts with composition events can forward them using the API above. See the [range tests](tests/ime.k) and [multiwindow input tests](tests/windows.k).
+
+### Native preedit on macOS
+
+Import `kgpui.macos_ime` with K v0.4.1 and an SDL3-backed gfx build that exposes the SDL symbols. On the main thread, open a `macos_ime::Input` with `input.open(host)` after opening one native desktop window. Opening fails if the symbols or window are unavailable. Close the input before closing the desktop host.
+
+1. Run `input.begin_frame(host, tree, bindings)` to poll and route both input streams.
+2. Call `input.edit_frame(host, focus_id, editor)` once per field, including fields that may have lost focus. An empty preedit cancels the mark. Commits still use the ordinary editor history.
+3. Measure the preview, draw its mark and pass the caret rectangle in viewport pixels to `input.candidate_area(host, caret)`. Finish with `host.finish_frame(scene, images)`.
+
+The [hidden-window test](tests/ime_macos.k) injects events through SDL3, reads back the input area and checks the rendered underline. The adapter handles one window in the current process. It cannot recover replacement ranges omitted by SDL. If focus is lost or the event streams disagree, the adapter drops the pending marks and preserves the graphics events. The `synchronized` field reports whether merging succeeded.
 
 ## Desktop glyph atlas
 
