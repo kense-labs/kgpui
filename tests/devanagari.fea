@@ -1,0 +1,12 @@
+# Synthetic dev2 font. The geometry comes from hebrew.ttf.
+languagesystem dev2 dflt;
+markClass reph <anchor 0 0> @Above;
+markClass halant <anchor 0 0> @Below;
+feature akhn { sub arch halant ssa by ksha; } akhn;
+feature rphf { sub ring halant by reph; } rphf;
+feature rkrf { sub arch halant ring by kra; } rkrf;
+feature half { sub arch halant by halfKa; } half;
+feature pres { sub vowelI' [arch ksha kra halfKa] by leftI; } pres;
+feature dist { pos halfKa pair -120; } dist;
+feature abvm { pos base arch <anchor 700 200> mark @Above; } abvm;
+feature blwm { pos base arch <anchor 300 -120> mark @Below; } blwm;
