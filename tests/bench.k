@@ -4,6 +4,7 @@ import os;
 import std;
 
 fn main() {
+    shadow_frames();
     dense_grid();
     subscriptions();
     typing();
@@ -118,4 +119,25 @@ fn dense_grid() {
     let elapsed = clock_ns() - start;
     assert(tree.order.len == 10001 && tree.nodes[0].intrinsic.height > 32000);
     print("10K dense grid items: ", elapsed / 1000, " us");
+}
+
+fn shadow_frames() {
+    var scene = kgpui::Scene { .. };
+    let clip = kgpui::Rect { 0, 0, 1280, 1024 };
+    let corners = kgpui::uniform_corners(10);
+    let layers = [
+        kgpui::BoxShadow { offset: kgpui::Point { 0, 2 }, blur_radius: 8, spread_radius: -1, opacity: 0.38, .. },
+        kgpui::BoxShadow { offset: kgpui::Point { 0, 1 }, blur_radius: 2, opacity: 0.28, .. },
+    ];
+    for scale in 1..3 {
+        scene.clear_shadow_cache();
+        let start = clock_ns();
+        for frame in 16 {
+            scene.reset();
+            let box = kgpui::Rect { 100 + frame, 100, 640, 400 };
+            assert(scene.paint_drop_shadows(clip, box, corners, layers, 100, scale));
+        }
+        assert(scene.shadow_tiles.count == 2 && scene.shadow_pixels.len == scene.bytes.len);
+        print("Two 640x400 shadow layers at ", scale, "x, mean ns including cold frame ", (clock_ns() - start) / 16);
+    }
 }

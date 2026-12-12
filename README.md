@@ -93,6 +93,12 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, Finder interoperability testing and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
+## Layered box shadows
+
+Call `scene.paint_drop_shadows(mask, box, corners, layers, first_key, scale, opacity)` before drawing the background. Call `scene.paint_inset_shadows` with the same arguments afterwards. Both calls return a success flag. Use `uniform_corners(8)` or clockwise `CornerRadii` starting at the top left. Each `BoxShadow` sets an offset, blur radius (Gaussian sigma), signed spread radius, RGB ink, opacity and inset flag in logical coordinates. Positive spread expands an outer silhouette and contracts an inset hole. The legacy `scene.shadow` keeps its three box filters.
+
+Reserve consecutive positive image keys starting at `first_key`, one per input layer including skipped entries. The [renderer](presentation/box_shadow.k) derives revisions from the visible geometry and paint. Scale defaults to 1 and accepts values up to 8. Each clipped layer can cover up to 4,194,304 device pixels with sides up to 8,192. A pass can add up to 16,777,216 pixels. Invalid layers or conflicting keys reject their pass before drawing. The scene keeps up to 16 MiB of shadow pixels across resets. Call `scene.clear_shadow_cache()` to discard those entries.
+
 ## Native accessibility on macOS
 
 Import `kgpui.macos` with K v0.4.1 on Apple Silicon. Use one `macos::AccessibilityHost` per process on the main thread. In a desktop window, build a `kgpui::Semantics` snapshot with `begin_semantics(focus_id)`, `add_semantic` and `describe_field`. Call `bridge.install(snapshot, host.viewport)` after layout. The bridge uses the single SDL3 window. An optional third argument supplies an AppKit content view directly. The bridge takes over its accessibility children while installed.
