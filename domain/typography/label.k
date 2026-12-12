@@ -14,16 +14,15 @@ root struct LabelLayout {
 }
 
 fn covering_face(faces: const TrueTypeFace[:], cluster: const u8[:], joining: bool = false) -> i64 {
+    var units: NormalScalar[>..<] = [];
     for i in faces.len {
+        if !joining && cluster.len > 1 {
+            if faces[i].mapped_scalars(cluster, units) { return i; }
+            continue;
+        }
         var at = 0;
         while at < cluster.len {
             let cp, n = utf8_decode(cluster, at);
-            if !joining && at + n < cluster.len && cluster[at + n] >= 128 {
-                let glyph, finish = faces[i].composed_glyph(cluster, cp, at + n);
-                if glyph == 0 { break; }
-                at = finish;
-                continue;
-            }
             if !(joining && (cp == 0x200c || cp == 0x200d)) && faces[i].glyph_id(cp) == 0 { break; }
             at += n;
         }
@@ -85,15 +84,25 @@ fn label_stops(layout: LabelLayout&, edges: const i64[:]) {
     layout.stops.push(LabelStop { 0, 0 });
     var next = 1;
     var x: f32 = 0;
-    for g in layout.glyphs {
+    var i = 0;
+    while i < layout.glyphs.len {
+        let g = layout.glyphs[i];
         if g.start >= layout.visible { break; }
+        var end = g.end;
+        var advance = g.advance;
+        i++;
+        while i < layout.glyphs.len && layout.glyphs[i].start < end {
+            end = max(end, layout.glyphs[i].end);
+            advance += layout.glyphs[i].advance;
+            i++;
+        }
         let first = next;
-        while next < edges.len && edges[next] <= g.end && edges[next] <= layout.visible { next++; }
+        while next < edges.len && edges[next] <= end && edges[next] <= layout.visible { next++; }
         let count = next - first;
         for j in count {
-            layout.stops.push(LabelStop { edges[first + j], x + g.advance * (j + 1) / count });
+            layout.stops.push(LabelStop { edges[first + j], x + advance * (j + 1) / count });
         }
-        x += g.advance;
+        x += advance;
     }
     if !layout.truncated && layout.stops.len > 1 { layout.stops[layout.stops.len - 1].x = layout.width; }
 }

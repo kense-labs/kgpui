@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -17,6 +17,9 @@ test: check
 	gzip -dc tests/reorder_cases.txt.gz > target/reorder.txt
 	$(K) build tests/reorder.k -o target/reorder
 	target/reorder < target/reorder.txt
+	gzip -dc tests/normalization.gz > target/normalization.txt
+	$(K) build tests/normalization.k -o target/normalization
+	target/normalization < target/normalization.txt
 	gzip -dc tests/png_cases.gz > target/png.txt
 	gzip -dc tests/png_expected.gz > target/expected.txt
 	$(K) --debug tests/png.k < target/png.txt > target/actual.txt
@@ -34,9 +37,10 @@ boundaries:
 	  probe() { entry=$$1; shift; printf 'namespace kgpui;\nimport %s;\n' "$$entry" >kgpui.k; \
 	    for test in "$$@"; do $(K) check "tests/$$test.k"; done; }; \
 	  probe domain.state events; \
+	  probe domain.shared normalize normalization; \
 	  probe domain.editing unicode editor ime reorder; \
 	  probe domain.graphics cff atlas document shaping svg; \
-	  probe domain.typography fallback visual_label arabic cursive collection variation gvar mapped; \
+	  probe domain.typography equivalence fallback visual_label arabic cursive collection variation gvar mapped; \
 	  probe domain.layout line grid list query; \
 	  probe domain.interaction position touch; \
 	  probe domain recycle; \

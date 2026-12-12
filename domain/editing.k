@@ -3,8 +3,6 @@ import domain.shared;
 import domain.editing.editor;
 import domain.editing.bidi;
 import domain.editing.bidi_data;
-import domain.editing.grapheme;
-import domain.editing.unicode_data;
 import domain.editing.paragraph;
 import domain.editing.linebreak;
 import domain.editing.line_data;
