@@ -6,14 +6,16 @@ import std;
 struct TrueTypeFace {
     substitutions: const u8[:], positions: const u8[:], definitions: const u8[:],
     mapping:       const u8[:], metrics: const u8[:], locations: const u8[:], outlines: const u8[:],
+    names:         const u8[:], weight: i64, italic: bool, width_class: i64,
     units:         i64, ascent: i64, descent: i64, count: i64, advances: i64, long_offsets: bool,
 }
 fn tt16(s: const u8[:], i: i64) -> i64 { binary::u16be(s, i) }
 fn tt32(s: const u8[:], i: i64) -> i64 { binary::u32be(s, i) }
 fn tt_signed(n: i64, limit: i64) -> i64 { if n >= limit / 2 { n - limit } else { n } }
-fn tt_table(s: const u8[:], tag: const u8[:]) -> const u8[:] {
-    for i in tt16(s, 4) {
-        let p = 12 + i * 16;
+fn tt_table(s: const u8[:], dir: i64, tag: const u8[:]) -> const u8[:] {
+    if dir < 0 || dir > s.len - 12 || dir + 12 + 16 * tt16(s, dir + 4) > s.len { return s[..0]; }
+    for i in tt16(s, dir + 4) {
+        let p = dir + 12 + i * 16;
         if s[p..p + 4] != tag { continue; }
         let a = tt32(s, p + 8);
         let b = a + tt32(s, p + 12);
@@ -46,16 +48,32 @@ fn tt_mapping(s: const u8[:]) -> const u8[:] {
 fn tt_location(f: TrueTypeFace, id: i64) -> i64 {
     if f.long_offsets { tt32(f.locations, id * 4) } else { 2 * tt16(f.locations, id * 2) }
 }
-fn truetype(s: const u8[:]) -> TrueTypeFace, bool {
-    let empty = TrueTypeFace { substitutions: s[..0], positions: s[..0], definitions: s[..0], mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], .. };
-    if s.len < 12 || tt32(s, 0) != 65536 || 12 + 16 * tt16(s, 4) > s.len { return empty, false; }
-    let head = tt_table(s, "head");
-    let hhea = tt_table(s, "hhea");
-    let maxp = tt_table(s, "maxp");
+fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
+    let empty = TrueTypeFace { substitutions: s[..0], positions: s[..0], definitions: s[..0], mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], names: s[..0], .. };
+    let dir = font_directory(s, index);
+    if dir < 0 { return empty, false; }
+    let head = tt_table(s, dir, "head");
+    let hhea = tt_table(s, dir, "hhea");
+    let maxp = tt_table(s, dir, "maxp");
     if head.len < 54 || hhea.len < 36 || maxp.len < 6 || tt16(head, 50) > 1 { return empty, false; }
+    let style = tt_table(s, dir, "OS/2");
+    let mac = tt16(head, 44);
+    var weight = if (mac & 1) != 0 { 700 } else { 400 };
+    var italic = (mac & 2) != 0;
+    var width = 5;
+    if style.len >= 8 {
+        let w = tt16(style, 4);
+        let c = tt16(style, 6);
+        if w >= 1 && w <= 1000 { weight = w; }
+        if c >= 1 && c <= 9 { width = c; }
+    }
+    if style.len >= 64 && (tt16(style, 62) & 513) != 0 { italic = true; }
+    let post = tt_table(s, dir, "post");
+    if post.len >= 8 && tt32(post, 4) != 0 { italic = true; }
     let f = TrueTypeFace {
-        tt_table(s, "GSUB"), tt_table(s, "GPOS"), tt_table(s, "GDEF"),
-        tt_mapping(tt_table(s, "cmap")), tt_table(s, "hmtx"), tt_table(s, "loca"), tt_table(s, "glyf"),
+        tt_table(s, dir, "GSUB"), tt_table(s, dir, "GPOS"), tt_table(s, dir, "GDEF"),
+        tt_mapping(tt_table(s, dir, "cmap")), tt_table(s, dir, "hmtx"), tt_table(s, dir, "loca"), tt_table(s, dir, "glyf"),
+        tt_table(s, dir, "name"), weight, italic, width,
         tt16(head, 18), tt_signed(tt16(hhea, 4), 65536), tt_signed(tt16(hhea, 6), 65536),
         tt16(maxp, 4), tt16(hhea, 34), tt16(head, 50) == 1,
     };

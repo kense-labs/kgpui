@@ -47,6 +47,8 @@ The contexts share value types through [domain/shared](domain/shared). Layout co
 
 The [Arabic joining pass](domain/graphics/arabic.k) computes form masks by logical UTF-8 offset from [Unicode 17 joining types](https://www.unicode.org/Public/17.0.0/ucd/extracted/DerivedJoiningType.txt). Typography passes masks across face changes and recomputes them for each candidate prefix. Graphics applies composition, positional forms, required ligatures and contextual features in stages. Skipped marks keep their ligature component for anchor positioning. The [joining model](verification/ArabicJoining.tla) checks the incremental state against nearest nontransparent neighbors for sequences of four joining types.
 
+Graphics interprets [collection directories](https://learn.microsoft.com/en-us/typography/opentype/spec/otff#font-collections) and borrowed font tables. Typography owns family selection and the ordering of width, slant and weight. The [font matching model](verification/FontMatch.tla) compares numeric ranks to a grouped search at weight boundaries. The K tests check the full integer weight range. The caller supplies bytes and owns their lifetime, so matching needs no filesystem or platform access.
+
 The graphics domain resolves cursive offsets in one traversal from the fixed end of each lookup. Contextual positioning shares the substitution rule matcher and bounds nested lookups by depth and operation count. The [cursive model](verification/CursivePosition.tla) checks baseline stability and anchor coincidence after each step in a three-glyph chain.
 
 ## Native window ownership

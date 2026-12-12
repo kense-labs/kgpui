@@ -42,6 +42,8 @@ fn main() {
     assert(host.finish_frame(scene, images, 0, arabic_fonts));
     assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == 6);
     let rendered = gfx::read_pixels(gfx::screen());
+    var reference: u8[>..<] = [];
+    reference.append(rendered);
     assert(rendered[..20000] == rendered[20000..]);
     let connected, loaded = kgpui::truetype(embed_file("cursive.ttf"));
     assert(loaded && host.begin_frame(tree, []));
@@ -57,6 +59,25 @@ fn main() {
     var covered = 0;
     for i in 5000 { if joined[4 * i] != 0 { covered++; } }
     assert(covered > 50);
+    // Select a face from a shared collection and render through the same
+    // atlas as the standalone reference. New revisions invalidate old tiles.
+    let data = embed_file("family.ttc");
+    let latin, latin_ok = kgpui::truetype(data);
+    let rtl, rtl_ok = kgpui::truetype(data, 4);
+    assert(latin_ok && rtl_ok && host.begin_frame(tree, []));
+    let catalog = [latin, rtl];
+    let index = kgpui::match_font(catalog, "Arabic");
+    assert(index == 1);
+    let selected = [catalog[index]];
+    let collection = desktop::Fonts { faces: selected, revision: 4, .. };
+    scene.reset();
+    scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+    scene.label(first, first, kgpui::gray(255), "ببب", 40, true, false, true);
+    scene.label(second, second, kgpui::gray(255), "OAB", 40, true);
+    assert(host.finish_frame(scene, images, 0, collection));
+    let from_collection = gfx::read_pixels(gfx::screen());
+    assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == 6);
+    assert(from_collection == reference);
     scene.reset();
     scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
     scene.label(first, first, kgpui::gray(255), "OA", 40, true);
