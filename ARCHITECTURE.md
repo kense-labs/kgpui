@@ -1,11 +1,12 @@
 # kgpui architecture
 
-The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) composes application and presentation modules. Platform adapters are opt-in through `kgpui.desktop`, `kgpui.background` and `kgpui.browser`. Consumers can use the core without a graphics device or a window server.
+The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) composes application and presentation modules. Platform adapters are opt-in through `kgpui.desktop`, `kgpui.windows`, `kgpui.background` and `kgpui.browser`. Consumers can use the core without a graphics device or a window server.
 
 ## Dependency direction
 
 ```mermaid
 flowchart TD
+  windows[Native window processes] --> desktop
   desktop[Desktop] --> app[Application]
   desktop --> view[Presentation]
   browser[Browser protocol] --> view
@@ -32,6 +33,10 @@ The arrows indicate source dependencies. The adapters accept and return types ow
 [Glyph runs](domain/graphics/opentype.k) own font-unit metrics and source byte intervals. [Typography](domain/typography/label.k) combines graphics metrics with editing boundaries to compute device coordinates. [Label presentation](presentation/font.k) turns the positioned glyphs into scene images. The [label fit model](verification/LabelFit.tla) checks prefix search with both monotone and nonmonotone widths. The [cluster model](verification/Clusters.tla) checks bounded cursor movement and byte coverage through nested ligature merges.
 
 The contexts share value types through [domain/shared](domain/shared). Layout consumes editing metrics, interaction uses layout hit targets and accessibility reads editor selections. Graphics and state do not require editing or presentation.
+
+## Native window ownership
+
+The application keeps window generations and [checks the surface root](application/surface.k) before routing events. The [window adapter](infrastructure/windows.k) creates a child process per graphics context. A launch nonce pairs its loopback stream with one parent surface. [Scene encoding](infrastructure/window_wire.k) sends drawing commands, points and bytes while retaining interaction and semantics in the parent. Decoding validates ranges before replacing the cached frame. An old transport can close only its own generation. The [surface model](verification/Surfaces.tla) exercises teardown, replay and slot reuse.
 
 ## Glyph texture ownership
 

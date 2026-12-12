@@ -12,6 +12,22 @@ k examples/counter.k
 
 Click **Increment**, press Space to activate the focused button or press R to reset. The [example](examples/counter.k) shows how to own the host, retain the scene across clean frames, publish button semantics and release textures before closing the device. It uses one graphics context per process.
 
+## Multiple native windows
+
+Build and run the [shared counter](examples/windows.k) from the repository root. Click either button to increment both counters, press R to reset, or close one window to continue in the other.
+
+```sh
+mkdir -p target
+k build examples/windows.k -o target/two-windows
+target/two-windows
+```
+
+Import `kgpui.windows` and call `if windows::serve() { return; }` at the start of the compiled program, before creating windows or workers. For font atlases, pass `desktop::Fonts` to `serve` in each process. The K graphics package has a process-wide context. Each surface launches the same executable with a dedicated native window and renderer. The parent owns the application, trees, focus routing, shortcuts and semantic data. This requires permission to spawn local children and bind a temporary loopback listener. Launch data goes to the child on stdin. No external server or separate bridge is needed.
+
+Keep one `windows::Surface` and one tree per window. Pass the tree root ID to `open` and defer `close`. Pair every successful `begin_frame` with `finish_frame`. A clean frame can replay the child's retained scene. If encoding fails, retry with a smaller scene or close the surface. The transport caps packets at 64 MiB, scenes at 131,072 commands and 1,048,576 path points. Upload process-local RGBA assets with `surface.upload_asset` before referencing their keys. [Integration tests](tests/windows.k) cover independent GPU readback, asset updates, stale owners and unexpected child exit.
+
+The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. Native menus, cross-process drag, composition updates and occlusion reporting still require work. Tests exercise hidden native windows on macOS.
+
 ## Use the library
 
 ```k
@@ -46,7 +62,7 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 - [Scenes](presentation/scene.k) include shapes, paths, textures and text. [SVG](domain/graphics/svg_draw.k) supports basic geometry, transforms, fills, strokes, linear gradients and local clipping. Clip silhouettes are unioned at 16 samples per pixel, then intersected with enclosing clips. External references, general CSS, filters, text in SVG and recursive use chains are unsupported.
 - [Semantics](domain/accessibility/semantics.k) builds an owned tree with hit testing, focus and revision-checked text actions. Assistive technology still needs a platform adapter. The browser module serializes commands and requires a host to display them.
 
-This is an initial independent implementation. Full Rust GPUI behavior, system menus, native accessibility integration, multiple physical windows and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
+This is an initial independent implementation. Full Rust GPUI behavior, system menus, native accessibility integration, OS-level drag between windows and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
 ## Desktop glyph atlas
 

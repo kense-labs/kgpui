@@ -8,6 +8,8 @@ fn starts(s: const u8[:], prefix: const u8[:]) -> bool {
 // can use their context and pure standard modules, never a platform driver.
 fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if dep == "std" || dep == "dictionary" || dep == "math" || dep == "binary" { return true; }
+    if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire"; }
+    if file == "infrastructure/windows.k" { return dep == "os" || dep == "net" || dep == "gfx" || dep == "ui"; }
     if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop" || dep == "infrastructure.glyphs"; }
     if file == "browser.k" { return dep == "presentation" || dep == "infrastructure.browser"; }
     if file == "background.k" { return dep == "application" || dep == "infrastructure.background"; }
