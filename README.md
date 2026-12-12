@@ -93,6 +93,14 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, Finder interoperability testing and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
+## Spring animation
+
+Use [Spring](domain/interaction/motion.k) with stiffness, damping and mass. Time in the motion API is in seconds. Use `advance` for a fixed target or `track` for a target moving at constant velocity. To update several motions with identical parameters and elapsed time, reuse `config.propagator(dt)` and call `step.apply_spring(state, target)` for each motion. Check the returned boolean before using the updated state.
+
+For window playback, keep one [SpringPlayer](application/spring_player.k) per animated value. Initialize a request with `config.animate_spring(initial)`. Call `app.play_spring(owner, player, request, target, now_ms, action)` during rendering. Read `player.animation.state.position` and `velocity`. The clock here is in milliseconds. Set `request.playback` to pause, stop, complete or cancel. Pausing preserves velocity. Stopping discards velocity. Completion follows the latest target and cancellation restores the initial value. Call `app.stop_spring(player)` on removal. See [timer tests](tests/spring_player.k) and [GPU playback](tests/spring_gpu.k).
+
+The settling estimate uses a conservative energy bound for a fixed target. A negative duration indicates no finite estimate. The normalized `sampled_easing` curve permits overshoot and falls back to linear interpolation without a finite duration. Run `make formal-spring` to check the continuous model with Z3. Floating-point integration is tested separately.
+
 ## Static and animated images
 
 Use one [ImageCache](application/image_cache.k) per app. Call `cache.fetch_image(name, options)` to prefetch or `app.use_image(cache, owner, name, options)` to request a frame when a pending load settles. A zero ticket serial means the cache refused the request. Start work only when `request.start` is true. The key includes the exact name, source kind, version, requested ICO size and SVG dimensions and color. Change the version when the source changes. Successful and failed loads remain until `app.remove_image(cache, ticket)` or `app.clear_images(cache)`. Defaults allow 4,096 entries and 256 MiB of names, frame records and RGBA payloads. Allocation overhead and in-flight work are separate.

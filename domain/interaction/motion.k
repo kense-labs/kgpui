@@ -4,20 +4,22 @@ import math;
 struct Spring { stiffness: f64, damping: f64, mass: f64 }
 struct Motion { position: f64, velocity: f64 }
 
-// Exact solution for a fixed target during this interval. Carry both state
-// components across retargets. Reject nonphysical parameters without mutation.
-fn advance(config: Spring, state: Motion&, target: f64, dt: f64, reduced: bool = false) -> bool {
-    if config.mass <= 0 || config.stiffness <= 0 || config.damping < 0 || dt < 0 { return false; }
-    for x in [config.mass, config.stiffness, config.damping, target, dt, state.position, state.velocity] {
-        if !is_finite(x) { return false; }
-    }
-    if reduced { state = Motion { target, 0 }; return true; }
-    if dt == 0 { return true; }
+// The matrix maps displacement and velocity over a fixed interval.
+// Reuse only for the same configuration and duration.
+struct SpringStep { xx: f64, xv: f64, vx: f64, vv: f64, valid: bool }
+fn canonical(config: Spring) -> f64, f64 {
+    if !is_finite(config.stiffness) || !is_finite(config.mass) || !is_finite(config.damping) || config.stiffness <= 0 || config.mass <= 0 || config.damping < 0 { return 0.0, 0.0; }
+    let omega = sqrt(config.stiffness / config.mass);
+    if omega == 0 || !is_finite(omega) { return 0.0, 0.0; }
+    return omega, (config.damping / config.mass) / (2 * omega);
+}
+fn propagator(config: Spring, dt: f64) -> SpringStep {
+    let omega, ratio = config.canonical();
+    if omega <= 0 || !is_finite(ratio) || dt < 0 || !is_finite(dt) { return SpringStep { .. }; }
+    if dt == 0 { return SpringStep { 1, 0, 0, 1, true }; }
     let omega2 = config.stiffness / config.mass;
-    let decay = config.damping / (2 * config.mass);
+    let decay = (config.damping / config.mass) * 0.5;
     let diff = decay * decay - omega2;
-    let x = state.position - target;
-    let v = state.velocity;
     var c = 0.0;
     var s = 0.0;
     if diff == 0 {
@@ -35,10 +37,101 @@ fn advance(config: Spring, state: Motion&, target: f64, dt: f64, reduced: bool =
         c = (slow + fast) / 2;
         s = slow * (-expm1(-2 * w * dt)) / (2 * w);
     }
-    let position = target + c * x + s * (decay * x + v);
-    let velocity = c * v - s * (omega2 * x + decay * v);
-    if !is_finite(position) || !is_finite(velocity) { return false; }
-    state = Motion { position, velocity };
+    let step = SpringStep { c + decay * s, s, -omega2 * s, c - decay * s, true };
+    if !is_finite(step.xx) || !is_finite(step.xv) || !is_finite(step.vx) || !is_finite(step.vv) { return SpringStep { .. }; }
+    step
+}
+fn apply_spring(step: SpringStep, state: Motion&, target: f64) -> bool {
+    if !step.valid { return false; }
+    let dx = state.position - target;
+    let next = Motion { target + step.xx * dx + step.xv * state.velocity, step.vx * dx + step.vv * state.velocity };
+    if !is_finite(next.position) || !is_finite(next.velocity) { return false; }
+    state = next;
+    true
+}
+fn advance(config: Spring, state: Motion&, target: f64, dt: f64, reduced: bool = false) -> bool {
+    if !is_finite(target) || !is_finite(state.position) || !is_finite(state.velocity) { return false; }
+    let step = config.propagator(dt);
+    if !step.valid { return false; }
+    if reduced { state = Motion { target, 0 }; return true; }
+    if dt == 0 { return true; }
+    step.apply_spring(state, target)
+}
+// Solve in the moving frame, offset by the steady viscous drag.
+fn track(config: Spring, state: Motion&, target: Motion, dt: f64, reduced: bool = false) -> bool {
+    if !is_finite(target.position) || !is_finite(target.velocity) || !is_finite(state.position) || !is_finite(state.velocity) { return false; }
+    let step = config.propagator(dt);
+    if !step.valid { return false; }
+    let end = target.position + dt * target.velocity;
+    if !is_finite(end) { return false; }
+    if reduced { state = Motion { end, 0 }; return true; }
+    if dt == 0 { return true; }
+    let offset = config.damping / config.stiffness * target.velocity;
+    var rel = Motion { state.position - target.position + offset, state.velocity - target.velocity };
+    if !step.apply_spring(rel, 0) { return false; }
+    let next = Motion { end - offset + rel.position, target.velocity + rel.velocity };
+    if !is_finite(next.position) || !is_finite(next.velocity) { return false; }
+    state = next;
+    true
+}
+fn is_settled(config: Spring, state: Motion, target: f64, epsilon: f64 = 0.001) -> bool {
+    let omega, ratio = config.canonical();
+    omega > 0 && is_finite(epsilon) && epsilon >= 0 && is_finite(state.velocity) && abs(state.position - target) <= epsilon && abs(state.velocity) <= omega * epsilon
+}
+// E = x² + (v / omega)² cannot increase at a fixed target. The first
+// entry into this disk bounds both future position and future speed.
+fn inside_energy(state: Motion, omega: f64, epsilon: f64) -> bool {
+    let x = state.position / epsilon;
+    let v = (state.velocity / omega) / epsilon;
+    x * x + v * v <= 1
+}
+fn settle_time(config: Spring, state: Motion, target: f64, epsilon: f64 = 0.001) -> f64 {
+    let omega, ratio = config.canonical();
+    if omega <= 0 || !is_finite(target) || !is_finite(state.position) || !is_finite(state.velocity) || !is_finite(epsilon) || epsilon < 0 { return -1.0; }
+    if state.position == target && state.velocity == 0 { return 0.0; }
+    if ratio <= 0 || epsilon == 0 { return -1.0; }
+    let initial = Motion { state.position - target, state.velocity };
+    if initial.inside_energy(omega, epsilon) { return 0.0; }
+    var lo = 0.0;
+    var hi = 1.0 / omega;
+    for i in 1024 {
+        var trial = initial;
+        if !config.advance(trial, 0, hi) { return -1.0; }
+        if trial.inside_energy(omega, epsilon) {
+            for j in 50 {
+                let mid = lo + (hi - lo) * 0.5;
+                trial = initial;
+                if !config.advance(trial, 0, mid) { return -1.0; }
+                if trial.inside_energy(omega, epsilon) { hi = mid; } else { lo = mid; }
+            }
+            return hi;
+        }
+        lo = hi; hi *= 2;
+    }
+    -1.0
+}
+enum SpringPlayback { Running, Paused, Stopped, Completed, Cancelled }
+struct SpringAnimation {
+    config: Spring, initial: f64, state: Motion, epsilon: f64 = 0.001, playback: SpringPlayback = SpringPlayback.Running,
+}
+fn animate_spring(config: Spring, initial: f64, epsilon: f64 = 0.001) -> SpringAnimation {
+    SpringAnimation { config, initial, Motion { initial, 0 }, epsilon, .. }
+}
+fn tick(animation: SpringAnimation&, target: f64, dt: f64, reduced: bool = false) -> bool {
+    var next = animation.state;
+    let config = animation.config;
+    if !is_finite(target) || !is_finite(animation.initial) || animation.epsilon < 0 || !is_finite(animation.epsilon) || !is_finite(dt) || dt < 0 { return false; }
+    match animation.playback {
+        Paused => { return true; },
+        Stopped => { next.velocity = 0; },
+        Completed => { next = Motion { target, 0 }; },
+        Cancelled => { next = Motion { animation.initial, 0 }; },
+        Running => {
+            if !config.advance(next, target, dt, reduced) { return false; }
+            if config.is_settled(next, target, animation.epsilon) { next = Motion { target, 0 }; }
+        },
+    }
+    animation.state = next;
     true
 }
 
@@ -110,4 +203,16 @@ fn sample(t: Tween, now: f64, reduced: bool) -> f32 {
     if now <= t.at { return t.start; }
     let x = ((now - t.at) / t.duration) as f32;
     t.start + (t.end - t.start) * x * x * (3 - 2 * x)
+}
+
+struct SpringEasing { config: Spring, seconds: f64 }
+fn sampled_easing(config: Spring, epsilon: f64 = 0.001) -> SpringEasing {
+    SpringEasing { config, config.settle_time(Motion { .. }, 1, epsilon) }
+}
+fn ease(curve: SpringEasing, progress: f64) -> f64 {
+    if progress <= 0 { return 0.0; }
+    if progress >= 1 || curve.seconds == 0 { return 1.0; }
+    var state = Motion { .. };
+    if curve.seconds < 0 || !curve.config.advance(state, 1, curve.seconds * progress) { return progress; }
+    state.position
 }
