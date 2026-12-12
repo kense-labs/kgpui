@@ -100,11 +100,33 @@ fn main() {
         if pass == 0 { reference.append(pixels); }
         else { assert(reference == pixels); }
     }
+    let axes, axis_ok = kgpui::truetype(embed_file("variable.otf"));
+    assert(axis_ok);
+    var previous_ink = 0;
+    for pass in 3 {
+        let weight = if pass == 0 { 400 } else { 700 };
+        let instance, ready_axis = axes.font_instance([kgpui::AxisSetting { "wght", weight }]);
+        assert(ready_axis && host.begin_frame(tree, []));
+        let chosen = [instance];
+        let axis_fonts = desktop::Fonts { faces: chosen, revision: if pass == 0 { 7 } else { 8 }, .. };
+        scene.reset();
+        scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+        scene.label(first, first, kgpui::gray(255), "A", 40, true, false, true);
+        assert(host.finish_frame(scene, images, 0, axis_fonts));
+        let pixels = gfx::read_pixels(gfx::screen());
+        var ink = 0;
+        for i in 5000 { if pixels[4 * i] != 0 { ink++; } }
+        assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == (if pass == 2 { 0 } else { 1 }));
+        if pass == 0 { assert(ink > 500); }
+        else if pass == 1 { assert(ink > previous_ink + 150); }
+        else { assert(ink == previous_ink && images.glyphs.hits == 1); }
+        previous_ink = ink;
+    }
     scene.reset();
     scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
     scene.label(first, first, kgpui::gray(255), "OA", 40, true);
     assert(scene.rasterize_label(0, font, 1, 1));
     assert(scene.rasterize_label(1, font, 2, 1));
     assert(scene.bytes[..6] == "אבOA" && scene.bytes[6..20006] == scene.bytes[20006..]);
-    print("CFF/CFF2, RTL atlas, warm reuse, GPU pixels, bitmap equivalence and semantic bytes passed");
+    print("Variable CFF2, RTL atlas, warm reuse, GPU pixels, bitmap equivalence and semantic bytes passed");
 }

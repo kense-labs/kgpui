@@ -7,7 +7,7 @@ struct TrueTypeFace {
     substitutions: const u8[:], positions: const u8[:], definitions: const u8[:],
     mapping:       const u8[:], metrics: const u8[:], locations: const u8[:], outlines: const u8[:],
     names:         const u8[:], weight: i64, italic: bool, width_class: i64,
-    units:         i64, ascent: i64, descent: i64, count: i64, advances: i64, long_offsets: bool, cff: CffFont,
+    units:         i64, ascent: i64, descent: i64, count: i64, advances: i64, long_offsets: bool, cff: CffFont, variation: FontVariation,
 }
 fn tt16(s: const u8[:], i: i64) -> i64 { binary::u16be(s, i) }
 fn tt32(s: const u8[:], i: i64) -> i64 { binary::u32be(s, i) }
@@ -50,7 +50,8 @@ fn tt_location(f: TrueTypeFace, id: i64) -> i64 {
     if f.long_offsets { tt32(f.locations, id * 4) } else { 2 * tt16(f.locations, id * 2) }
 }
 fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
-    let empty = TrueTypeFace { substitutions: s[..0], positions: s[..0], definitions: s[..0], mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], names: s[..0], .. };
+    let no_axes = FontVariation { axes: s[..0], mapping: s[..0], advances: s[..0], metrics: s[..0], .. };
+    let empty = TrueTypeFace { substitutions: s[..0], positions: s[..0], definitions: s[..0], mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], names: s[..0], variation: no_axes, .. };
     let dir = font_directory(s, index);
     if dir < 0 { return empty, false; }
     let head = tt_table(s, dir, "head");
@@ -78,12 +79,18 @@ fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
         if outlines.len == 0 { outlines = tt_table(s, dir, "CFF2"); }
         if !cff_open(outlines, tt16(maxp, 4), cff) { return empty, false; }
     }
+    let ascent = tt_signed(tt16(hhea, 4), 65536);
+    let descent = tt_signed(tt16(hhea, 6), 65536);
+    let variation = FontVariation {
+        axes:   tt_table(s, dir, "fvar"), mapping: tt_table(s, dir, "avar"), advances: tt_table(s, dir, "HVAR"), metrics: tt_table(s, dir, "MVAR"),
+        weight: weight, italic: italic, ascent: ascent, descent: descent, ..
+    };
     let f = TrueTypeFace {
         tt_table(s, dir, "GSUB"), tt_table(s, dir, "GPOS"), tt_table(s, dir, "GDEF"),
         tt_mapping(tt_table(s, dir, "cmap")), tt_table(s, dir, "hmtx"), tt_table(s, dir, "loca"), outlines,
         tt_table(s, dir, "name"), weight, italic, width,
-        tt16(head, 18), tt_signed(tt16(hhea, 4), 65536), tt_signed(tt16(hhea, 6), 65536),
-        tt16(maxp, 4), tt16(hhea, 34), tt16(head, 50) == 1, cff,
+        tt16(head, 18), ascent, descent,
+        tt16(maxp, 4), tt16(hhea, 34), tt16(head, 50) == 1, cff, variation,
     };
     let stride = if f.long_offsets { 4 } else { 2 };
     if f.units < 16 || f.units > 16384 || f.mapping.len == 0 || f.outlines.len == 0 ||
@@ -134,7 +141,7 @@ fn glyph_id(f: TrueTypeFace, cp: i64) -> i64 {
 }
 fn glyph_advance(f: TrueTypeFace, id: i64) -> i64 {
     if id < 0 || id >= f.count { return 0; }
-    tt16(f.metrics, 4 * min(id, f.advances - 1))
+    tt16(f.metrics, 4 * min(id, f.advances - 1)) + f.variation.advance_delta(id)
 }
 
 root struct GlyphOutline {

@@ -78,18 +78,8 @@ fn type_draw(p: TypePen&, path: PathBuilder&, op: i64, v: const f32[:]) -> bool 
     }
     true
 }
-// The default CFF2 instance has zero deltas. Read the active region count
-// so blend consumes exactly its own operands, leaving earlier values intact.
-fn blend_regions(s: const u8[:], store: i64, index: i64) -> i64 {
-    if store <= 0 || store + 10 > s.len || tt16(s, store + 2) != 1 || index < 0 || index >= tt16(s, store + 8) { return -1; }
-    let addr = store + 10 + index * 4;
-    if addr + 4 > s.len { return -1; }
-    let data = store + 2 + tt32(s, addr);
-    if data + 6 > s.len { return -1; }
-    tt16(s, data + 4)
-}
 struct TypeFrame { cursor: i64, end: i64 }
-fn run_type2(s: const u8[:], font: CffFont, local: CffIndex, id: i64, t: Affine, result: SvgPath&) -> bool {
+fn run_type2(s: const u8[:], font: CffFont, local: CffIndex, initial: i64, coords: const f32[:], id: i64, t: Affine, result: SvgPath&) -> bool {
     let start, limit = cff_item(s, font.chars, id);
     if start < 0 { return false; }
     var cursor = start;
@@ -102,7 +92,9 @@ fn run_type2(s: const u8[:], font: CffFont, local: CffIndex, id: i64, t: Affine,
     var n = 0;
     var hints = 0;
     var width = !font.wide;
-    var variation = 0;
+    var variation = initial;
+    var regions = -1;
+    var factors = [0.0 as f32; 513];
     var budget = 100000;
     loop {
         budget--;
@@ -130,10 +122,34 @@ fn run_type2(s: const u8[:], font: CffFont, local: CffIndex, id: i64, t: Affine,
             n--;
             if floor(values[n]) != values[n] { return false; }
             let index = values[n] as i64;
-            if op == 15 { variation = index; continue; }
+            if op == 15 { variation = index; regions = -1; continue; }
             if op == 16 {
-                let regions = blend_regions(s, font.store, variation);
+                if font.store == 0 { return false; }
+                // Region weights are constant until the next vsindex.
+                if regions < 0 {
+                    let set = delta_set(s, font.store + 2, variation);
+                    regions = set.count;
+                    if regions < 0 || regions >= factors.len { return false; }
+                    if coords.len > 0 {
+                        for j in regions {
+                            factors[j] = region_factor(s, set, j, coords);
+                            if factors[j] < 0 { return false; }
+                        }
+                    }
+                }
                 if regions < 0 || index < 1 || index * (regions + 1) > n { return false; }
+                // Defaults precede one contiguous vector of deltas per operand.
+                let base = n - index * (regions + 1);
+                if coords.len > 0 {
+                    budget -= index * regions;
+                    if budget < 0 { return false; }
+                    for j in regions {
+                        let factor = factors[j];
+                        for i in index {
+                            values[base + i] += factor * values[base + index + i * regions + j];
+                        }
+                    }
+                }
                 n -= index * regions;
                 continue;
             }
@@ -191,16 +207,18 @@ fn compact_path(f: TrueTypeFace, id: i64, t: Affine, out: SvgPath&) -> bool {
     let font = f.cff;
     let s = f.outlines;
     var local = font.locals;
+    var initial = font.initial;
     if font.fonts.count > 0 {
         let fd = cff_fd(s, font.select_at, id);
         let a, b = cff_item(s, font.fonts, fd);
         var d = CffDict { .. };
         if a < 0 || !cff_dict(s[a..b], d) { return false; }
-        local = cff_local(s, d, font.wide);
+        local = cff_local(s, d, font.wide, initial);
         if local.end < 0 { return false; }
     }
     var result = SvgPath { .. };
-    if !run_type2(s, font, local, id, t, result) { return false; }
+    let count = if f.variation.active { f.variation.count } else { 0 };
+    if !run_type2(s, font, local, initial, f.variation.coords[..count], id, t, result) { return false; }
     out.points.clear();
     out.starts.clear();
     out.points.append(result.points);
