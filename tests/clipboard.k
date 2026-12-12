@@ -47,5 +47,23 @@ fn main() {
     assert(editor.text == "safe" && editor.history.len == 0 && editor.select_range(4, 1) && editor.compose("x"));
     let refused = editor.clipboard_action(kgpui::ClipboardAction.Copy, false) { write, bytes => assert(false); true };
     assert(!refused && editor.composing && editor.text == "safe");
+    var item = kgpui::ClipboardItem { .. };
+    var value: u8[>..] = [];
+    assert(item.add_entry(kgpui::ClipboardKind.Path, "/first"));
+    assert(item.add_entry(kgpui::ClipboardKind.Path, "/second"));
+    assert(item.clipboard_string(value) && value == "/first/second");
+    assert(item.add_entry(kgpui::ClipboardKind.Png, invalid));
+    assert(item.add_entry(kgpui::ClipboardKind.Text, "abc", "json"));
+    assert(item.add_entry(kgpui::ClipboardKind.Text, "汉字"));
+    assert(item.clipboard_string(value) && value == "abc汉字" && !item.clipboard_metadata(value));
+    assert(editor.load_text("") && editor.paste_item(item) && editor.text == "abc汉字" && editor.undo());
+    item.reset_clipboard();
+    assert(!item.add_entry(kgpui::ClipboardKind.Path, "a\0b") && !item.add_entry(kgpui::ClipboardKind.Text, invalid));
+    assert(item.add_entry(kgpui::ClipboardKind.Text, "", "", "", true));
+    assert(item.clipboard_metadata(value) && value.len == 0 && !item.clipboard_string(value));
+    for i in 1..kgpui::MAX_CLIPBOARD_ENTRIES { assert(item.add_entry(kgpui::ClipboardKind.Text, "t")); }
+    assert(!item.add_entry(kgpui::ClipboardKind.Text, "over") && item.bytes.len == kgpui::MAX_CLIPBOARD_ENTRIES - 1);
+    item.entries[0].end = -1;
+    assert(!item.valid_item() && !item.clipboard_string(value));
     print(selections, " clipboard selection and acknowledgement cases passed");
 }

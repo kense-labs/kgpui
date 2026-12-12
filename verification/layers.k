@@ -8,6 +8,8 @@ fn starts(s: const u8[:], prefix: const u8[:]) -> bool {
 // can use their context and pure standard modules, never a platform driver.
 fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if dep == "std" || dep == "dictionary" || dep == "math" || dep == "binary" { return true; }
+    if file == "macos.k" { return dep == "application" || dep == "infrastructure.macos.abi" || dep == "infrastructure.macos.runtime" || dep == "infrastructure.macos.pasteboard"; }
+    if file == "infrastructure/macos/runtime.k" || file == "infrastructure/macos/pasteboard.k" { return dep == "ffi"; }
     if file == "windows.k" { return dep == "desktop" || dep == "infrastructure.windows" || dep == "infrastructure.window_wire"; }
     if file == "infrastructure/windows.k" { return dep == "os" || dep == "net" || dep == "gfx" || dep == "ui"; }
     if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop" || dep == "infrastructure.glyphs"; }
@@ -36,6 +38,24 @@ fn word(c: u8) -> bool {
 
 // Scan declarations regardless of indentation or line breaks. K permits
 // nested comments. Keep strings opaque so a path in a from clause fails.
+fn abi_declaration(src: const u8[:]) -> i64 {
+    for signature in [
+        "extern ptr fn pool_push(fp: u64) -> u64;",
+        "extern ptr fn pool_pop(fp: u64, token: u64);",
+        "extern ptr fn lookup(fp: u64, name: u64) -> u64;",
+        "extern ptr fn send0(fp: u64, obj: u64, sel: u64) -> u64;",
+        "extern ptr fn send1(fp: u64, obj: u64, sel: u64, a: u64) -> u64;",
+        "extern ptr fn send2(fp: u64, obj: u64, sel: u64, a: u64, b: u64) -> u64;",
+        "extern ptr fn notify0(fp: u64, obj: u64, sel: u64);",
+        "extern ptr fn notify1(fp: u64, obj: u64, sel: u64, a: u64);",
+        "extern ptr fn flag0(fp: u64, obj: u64, sel: u64) -> u8;",
+        "extern ptr fn flag1(fp: u64, obj: u64, sel: u64, a: u64) -> u8;",
+        "extern ptr fn flag2(fp: u64, obj: u64, sel: u64, a: u64, b: u64) -> u8;",
+    ] {
+        if starts(src, signature) { return signature.len; }
+    }
+    0
+}
 fn violation(file: const u8[:], src: const u8[:]) -> i64 {
     var i = 0;
     var pending = -1;
@@ -76,7 +96,13 @@ fn violation(file: const u8[:], src: const u8[:]) -> i64 {
             while i < src.len && word(src[i]) { i += 1; }
         }
         let token = src[start..i];
-        if token == "extern" { return start; }
+        if token == "extern" {
+            if file != "infrastructure/macos/abi.k" || pending >= 0 { return start; }
+            let length = abi_declaration(src[start..]);
+            if length == 0 { return start; }
+            i = start + length;
+            continue;
+        }
         if pending >= 0 {
             if c == ';' {
                 if dep.len == 0 || dep[dep.len - 1] == '.' || !allowed(file, dep) { return pending; }
@@ -101,6 +127,10 @@ fn main() {
     assert(violation(leaf, "  extern/*comment*/ fn x();") >= 0);
     assert(violation("domain.k", "import domain.shared from \"../KUI\";") >= 0);
     assert(violation("domain.k", "import domain.shared from kui;") >= 0);
+    assert(violation("infrastructure/macos/abi.k", "extern fn bad();") >= 0);
+    assert(violation("infrastructure/macos/abi.k", "extern ptr fn custom(fp: u64);") >= 0);
+    assert(violation(leaf, "import ffi;") >= 0);
+    assert(violation(leaf, "extern ptr fn pool_push(fp: u64) -> u64;") >= 0);
     let files = args();
     assert(files.len > 1);
     for i in 1..files.len {
