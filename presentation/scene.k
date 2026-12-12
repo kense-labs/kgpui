@@ -23,7 +23,8 @@ struct ButtonInfo {
 }
 struct ImageRef { version: i64, width: i64, height: i64, start: i64 }
 root struct Scene {
-    images: dictionary<i64, ImageRef>,
+    images:       dictionary<i64, ImageRef>,
+    shadow_tiles: dictionary<i64, i64>, shadow_pixels: u8[>..<],
     points: Point[>..<], buttons: ButtonInfo[>..<], commands: Command[>..<], bytes: u8[>..<] }
 
 fn reset(scene: Scene&) {
