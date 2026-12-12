@@ -95,7 +95,9 @@ This is an initial independent implementation. Full Rust GPUI behavior, system m
 
 ## Static and animated images
 
-Call `image.decode_image(bytes)` on a `RenderImage` to detect JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+Call `image.decode_image(bytes)` on a `RenderImage` to detect GIF, JPEG, PNG or [animated PNG](https://www.w3.org/TR/png-3/#animation-information). For raw straight RGBA8 use `image.set_rgba(width, height, pixels)`. Both preserve the existing image on failure.
+
+The [GIF decoder](domain/graphics/gif.k) reads GIF87a and GIF89a images with global or local palettes, interlacing, transparency, partial frames and disposal. The canvas starts transparent and background disposal clears to transparent. Missing or zero delays use 10 ms. Without a loop extension the sequence plays once. A positive Netscape repeat count adds that many plays after the first, and zero repeats forever. Text extensions are skipped. Input is limited to 64 MiB, 4096 pixels per axis, 4096 frames and 128 MiB of combined RGBA canvases.
 
 The K JPEG decoder accepts 8-bit Huffman sequential and progressive DCT streams. It supports grayscale, YCbCr, RGB, CMYK and Adobe YCCK. It returns pixels in stored orientation and ignores ICC profiles. Limits include 64 MiB of input, 4096 pixels per axis, 40 Mi samples across padded planes and 256 scans. Use `kgpui::decode_jpeg(pixels, bytes)` for width, height and success without constructing a render image. Arithmetic, lossless and higher precision JPEG are unsupported.
 
@@ -250,7 +252,7 @@ make macos K_MACOS=/path/to/k-0.4.1
 make macos-desktop K_MACOS=/path/to/k-0.4.1 GFX_PACKAGE=/path/to/klang/packages/gfx
 ```
 
-The [tests](tests) include Unicode conformance data, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
+The [tests](tests) include Unicode conformance data, GIF, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
 
 ## License
 
