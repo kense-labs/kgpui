@@ -12,8 +12,13 @@ root struct RenderImage {
 struct ImageSample { index: i64, wait_us: i64 }
 fn image_revision(data: const u8[:]) -> i64 {
     var h = 1;
-    for b in data { h = (h * 1021 + b) % 4503599627370449; }
-    h
+    // 2^52 is congruent to 47 modulo the image revision prime.
+    // The high part stays below 1022, so one final subtraction suffices.
+    for b in data {
+        let v = h * 1021 + b;
+        h = (v & 4503599627370495) + 47 * (v >> 52);
+    }
+    if h >= 4503599627370449 { h - 4503599627370449 } else { h }
 }
 fn set_rgba(image: RenderImage&, width: i64, height: i64, pixels: const u8[:]) -> bool {
     if width <= 0 || height <= 0 || width > 4096 || height > 4096 || width * height * 4 != pixels.len { return false; }
