@@ -93,6 +93,14 @@ The [architecture guide](ARCHITECTURE.md) describes domain invariants, applicati
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, cross-platform accessibility, Finder interoperability testing and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 
+## Timeline animation
+
+Pass a nonempty slice of [Animation](domain/interaction/animation.k) values to `app.play_animation(owner, player, chain, now_ms, action)`. Keep one [AnimationPlayer](application/animation_player.k) per animated element. Use the returned `index` to select the segment, `phase` for normalized time and `value` for the eased value. A negative index indicates invalid input. To supply a custom curve, use `play_animation_with` and return a finite value from the callback receiving the index, phase and built-in value. Overshoot is allowed.
+
+Use the same monotonic millisecond clock throughout an app. Set `app.animation_epoch_ms` once to choose a shared origin (default zero). A segment runs once by default. `Playback.Repeat` loops from its own start and `Playback.Synced` aligns all windows to the shared origin. Repeating segments never hand off. A completed one-shot renders its endpoint before advancing to the next segment. A zero duration displays a static endpoint immediately. With reduced motion, playback displays the last segment at its end for one-shots or its start for loops.
+
+Positive `steps` quantize time before easing and override `max_fps`. The player wakes at the first observable millisecond of the next step. Continuous segments use a 16 ms frame interval by default or round a positive finite frame cap up to a whole millisecond per frame. Use `app.stop_animation(player)` when removing an element or restarting a sequence. See [window scheduling](tests/animation_player.k) and [GPU playback](tests/animation_gpu.k). Run `make formal-animation` with Z3 to check the arithmetic.
+
 ## Spring animation
 
 Use [Spring](domain/interaction/motion.k) with stiffness, damping and mass. Time in the motion API is in seconds. Use `advance` for a fixed target or `track` for a target moving at constant velocity. To update several motions with identical parameters and elapsed time, reuse `config.propagator(dt)` and call `step.apply_spring(state, target)` for each motion. Check the returned boolean before using the updated state.

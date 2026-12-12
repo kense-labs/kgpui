@@ -13,3 +13,4 @@ import application.file_drop;
 import application.image_player;
 import application.image_cache;
 import application.spring_player;
+import application.animation_player;

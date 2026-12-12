@@ -162,3 +162,7 @@ Module composition lives in the layer and context entry files. Implementation fi
 ## Spring playback
 
 The [interaction domain](domain/interaction/motion.k) owns the oscillator state, transition matrix and playback rules. The [application player](application/spring_player.k) advances the previous target before accepting changes. It associates a single timer with a live window generation and suppresses scheduling while occluded. The presentation layer reads the sampled position. The [energy proof](verification/SpringEnergy.smt2) covers the continuous equation with nonnegative damping and positive stiffness and mass.
+
+## Timeline playback
+
+The [interaction domain](domain/interaction/animation.k) advances a timeline from explicit clock readings. It owns phase, easing, step boundaries and sequence handoff. The [application player](application/animation_player.k) supplies the app epoch and owns a window-scoped timer. An incidental repaint can bring a wakeup forward and cannot postpone an existing earlier wakeup for the same action. A handoff starts a fresh cadence. Occluded windows retain state without scheduling more frames. The [quotient proof](verification/PhaseRatio.smt2) checks one inductive step of overflow-safe multiplication and division. The [deadline proof](verification/StepDeadline.smt2) checks the first millisecond reaching the next step.
