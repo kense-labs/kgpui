@@ -50,6 +50,7 @@ fn serve(fonts: desktop::Fonts = desktop::Fonts { faces: [], .. }) -> bool {
             if index == 1 { input.open_window_input() }
             else { input.close(); true }
         } else if kind == windows::POLL_INPUT {
+            if !batch.offscreen { batch.observe_visibility(macos::window_visibility()); }
             if input.window == 0 { batch.capture_plain() }
             else {
                 let synced = input.collect(gfx::events());

@@ -26,7 +26,15 @@ Import `kgpui.windows` and call `if windows::serve() { return; }` at the start o
 
 Keep one `windows::Surface` and one tree per window. Pass the tree root ID to `open` and defer `close`. Pair every successful `begin_frame` with `finish_frame`. A clean frame can replay the child's retained scene. If encoding fails, retry with a smaller scene or close the surface. The transport caps packets at 64 MiB, scenes at 131,072 commands and 1,048,576 path points. Upload process-local RGBA assets with `surface.upload_asset` before referencing their keys. [Integration tests](tests/windows.k) cover independent GPU readback, asset updates, stale owners and unexpected child exit.
 
-The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. Cross-process drag and occlusion reporting still require work. The optional AppKit menu bar belongs to the process that installs it. Tests exercise hidden native windows on macOS.
+The adapter is synchronous and targets compiled desktop programs. Each window has its own process overhead and OS application identity. The optional AppKit menu bar belongs to the process that installs it. Tests exercise native windows on macOS.
+
+### Visibility and deferred drawing
+
+With `macos_windows::serve()`, on-screen children sample AppKit minimization and occlusion on input polls. Read `surface.visibility` after `begin_frame`. A partially visible window keeps drawing. A fully covered or minimized window releases pointer capture, stops replaying cached frames and retains pending repaint requests. Explicitly hidden and headless windows remain available for offscreen rendering.
+
+Keep pumping frames for all open surfaces. Use `app.take_frame(surface.owner)` to decide when to rebuild a scene and pass its return value as the fourth argument to `surface.finish_frame`. A suspended window can finish without a first scene. If you send a new scene while suspended, the child retains it for later presentation. The first frame after exposure requests a redraw.
+
+For a single on-screen `desktop::Host`, call `host.set_visibility(macos::window_visibility())` on the main thread before beginning each frame. The [AppKit test](tests/visibility_macos.k) briefly orders a small test window on and off screen. The [child test](tests/visibility_windows.k) uses controlled visibility changes and checks GPU pixels before and after recovery.
 
 ## Use the library
 

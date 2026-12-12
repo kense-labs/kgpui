@@ -5,12 +5,16 @@ namespace kgpui;
 fn surface_matches<G>(app: App<G>&, owner: Entity<Window>, tree: Tree&) -> bool {
     !app.stopped && valid(app.entries, owner) && tree.nodes.len > 0 && app.entries[owner.slot].value.root == tree.nodes[0].id
 }
-fn prepare_surface<G>(app: App<G>&, owner: Entity<Window>, tree: Tree&, viewport: Rect, resized: bool, gained: bool) -> bool {
+fn prepare_surface<G>(app: App<G>&, owner: Entity<Window>, tree: Tree&, viewport: Rect, resized: bool, gained: bool, sample: WindowVisibility = WindowVisibility { .. }) -> bool {
     if !app.surface_matches(owner, tree) { return false; }
-    if resized {
+    if sample.known {
+        let w = app.entries[owner.slot].value;
+        app.entries[owner.slot].value = w.sample_visibility(sample, viewport.w <= 0 || viewport.h <= 0);
+    } else if resized {
         let change = if viewport.w > 0 && viewport.h > 0 { WindowChange.Restore } else { WindowChange.Minimize };
         let visible = app.visibility(owner, change);
     }
+    if !app.drawable_window(owner) { return true; }
     if gained { let activated = app.activate_window(owner); }
     if resized || app.entries[owner.slot].value.repaint { tree.layout(viewport); }
     true

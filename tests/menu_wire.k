@@ -65,6 +65,14 @@ fn frame() {
     assert(s.decode_frame(data));
     s.resolve_menus(app);
     assert(!s.menu_opened && s.menu_events.len == 0);
+    for flags in [2, 64, 138, 140, 144, 255] {
+        data[12] = flags as u8;
+        assert(!s.decode_frame(data));
+    }
+    data[12] = 135;
+    assert(s.decode_frame(data) && s.visibility.minimized && s.visibility.occluded && !s.focused);
+    data[12] = 137;
+    assert(s.decode_frame(data) && s.resumed && s.focused && !s.visibility.suspended());
     data[12] = 1;
     data[data.len - 8] = 2;
     assert(!s.decode_frame(data));

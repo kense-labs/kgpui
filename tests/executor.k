@@ -80,6 +80,17 @@ fn host_budget() {
 }
 
 fn visibility_test() {
+    let ready = kgpui::WindowVisibility { true, false, false };
+    let initial = kgpui::Window { root: 1, .. };
+    assert(!initial.sample_visibility(ready, false).repaint);
+    let empty = initial.sample_visibility(ready, true);
+    assert(empty.minimized && !empty.drawable());
+    let covered = empty.sample_visibility(kgpui::WindowVisibility { true, false, true }, false);
+    assert(!covered.minimized && covered.occluded && covered.repaint);
+    let mini = covered.sample_visibility(kgpui::WindowVisibility { true, true, false }, false);
+    assert(mini.minimized && !mini.occluded && !mini.drawable());
+    assert(mini.sample_visibility(kgpui::WindowVisibility { .. }, false).minimized);
+    assert(mini.sample_visibility(ready, false).drawable());
     var app = kgpui::App<bool> { .. };
     let a = app.open_window(1);
     let b = app.open_window(2);
