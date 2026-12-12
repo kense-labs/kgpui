@@ -27,3 +27,5 @@ import domain.graphics.tracking;
 import domain.graphics.composition;
 import domain.graphics.devanagari;
 import domain.graphics.box_shadow;
+import domain.graphics.quad_fill;
+import domain.graphics.quad;

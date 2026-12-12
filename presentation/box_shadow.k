@@ -1,68 +1,42 @@
 namespace kgpui;
-import binary;
 import math;
 import std;
 
-// Keep the content revision exactly representable in a browser Number.
-// Translation by whole device pixels changes only the destination.
-fn shadow_mix(h: i64, v: f32) -> i64 {
-    let bits: i64 = binary::bits_of_f32(v);
-    (h * 1021 + bits) % 4503599627370449
-}
 fn shadow_revision(p: ShadowPlan) -> i64 {
     var h: i64 = (p.ink.r as i64) * 65536 + (p.ink.g as i64) * 256 + p.ink.b;
-    h = shadow_mix(h, p.opacity);
-    h = shadow_mix(h, p.pixels.w);
-    h = shadow_mix(h, p.pixels.h);
+    h = raster_mix(h, p.opacity);
+    h = raster_mix(h, p.pixels.w);
+    h = raster_mix(h, p.pixels.h);
     for i in 2 {
         if i == 1 && !p.inset { break; }
         let f = if i == 0 { p.shape } else { p.element };
         for v in [f.center.x - p.pixels.x, f.center.y - p.pixels.y, f.half.x, f.half.y, f.short_edge, f.inverse] {
-            h = shadow_mix(h, v);
+            h = raster_mix(h, v);
         }
         for c in f.corners {
-            h = shadow_mix(h, c.radius);
-            h = shadow_mix(h, c.power);
-            h = shadow_mix(h, c.peak);
+            h = raster_mix(h, c.radius);
+            h = raster_mix(h, c.power);
+            h = raster_mix(h, c.peak);
         }
     }
     h
 }
-// Shadow pixels outlive a frame. Commands always refer to scene.bytes,
-// so recycling this bounded cache cannot invalidate queued draws.
-fn clear_shadow_cache(scene: Scene&) {
-    scene.shadow_tiles.clear();
-    scene.shadow_pixels.clear();
-}
+fn clear_shadow_cache(scene: Scene&) { scene.clear_raster_cache(); }
 fn append_shadow(scene: Scene&, plan: ShadowPlan, version: i64) {
     let r = plan.pixels;
     let w = r.w as i64;
     let h = r.h as i64;
     let bytes = w * h * 4;
-    block {
-        let tile = scene.shadow_tiles.get(version);
-        if tile && tile + bytes <= scene.shadow_pixels.len {
-            scene.bytes.append(scene.shadow_pixels[tile..tile + bytes]);
-            return;
-        }
-    }
-    if bytes + scene.shadow_pixels.len > 16777216 || scene.shadow_tiles.count >= 1024 {
-        scene.clear_shadow_cache();
-    }
-    let start = scene.shadow_pixels.len;
-    scene.shadow_pixels.resize(start + bytes, 0);
+    let start = scene.begin_raster(version, bytes);
+    if start < 0 { return; }
     for y in h {
         for x in w {
             let idx = start + 4 * (w * y + x);
             let a = plan.shadow_alpha(r.x + x + 0.5, r.y + y + 0.5);
-            scene.shadow_pixels[idx] = plan.ink.r;
-            scene.shadow_pixels[idx + 1] = plan.ink.g;
-            scene.shadow_pixels[idx + 2] = plan.ink.b;
-            scene.shadow_pixels[idx + 3] = round(a * 255) as u8;
+            scene.raster_pixel(idx, plan.ink, round(a * 255) as u8);
         }
     }
-    let stored = scene.shadow_tiles.insert(version, start);
-    scene.bytes.append(scene.shadow_pixels[start..]);
+    scene.finish_raster(version, start);
 }
 struct ShadowDraw { key: i64, version: i64, start: i64, plan: ShadowPlan }
 // Reserve one image key per input layer, including skipped layers. Check

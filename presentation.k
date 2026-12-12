@@ -9,3 +9,5 @@ import presentation.inspect;
 import presentation.font;
 import presentation.glyph;
 import presentation.box_shadow;
+import presentation.raster_cache;
+import presentation.quad;

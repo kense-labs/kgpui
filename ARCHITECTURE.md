@@ -26,6 +26,12 @@ flowchart TD
 
 The arrows indicate source dependencies. The adapters accept and return types owned by the inner layers. For example, [desktop input](infrastructure/desktop.k) translates device events to [WindowInput](application/input.k). A test can submit the same events directly. The presentation layer emits a [Scene](presentation/scene.k) of draw commands, so rendering does not require platform handles in the layout tree.
 
+## Styled rectangles
+
+The [quad domain](domain/graphics/quad.k) snaps each edge once with half ties toward zero, computes elliptical inner corners and tracks dash phase around the perimeter. [Background sampling](domain/graphics/quad_fill.k) uses coordinates relative to the original rectangle. Ordered dithering uses absolute device coordinates. A crop changes the sampled interval without restarting the pattern. The [clip model](verification/QuadClip.tla) checks snapping, coverage and phase for either draw order across 945 one-dimensional splits. The [K tests](tests/quad.k) compare the same cases byte by byte.
+
+[Presentation](presentation/quad.k) includes the crop offset and gradient dither phase in its image revision. The [shared cache](presentation/raster_cache.k) reserves disjoint 52-bit ranges for quad and shadow revisions within the browser safe integer range. Desktop and browser adapters consume ordinary image commands. Opaque plain rectangles bypass rasterization.
+
 ## Box shadows
 
 The [graphics domain](domain/graphics/box_shadow.k) covers logical bounds in device pixels, resolves spread and clips the output before allocating pixels. The blur follows [Raph Levien’s rounded rectangle approximation](https://raphlinus.github.io/graphics/2020/04/21/blurred-rounded-rects.html). Inset alpha multiplies the element silhouette by the complement of the hole coverage. [Presentation](presentation/box_shadow.k) validates a complete pass and then issues ordinary RGBA images in layer order. Pixel cache recycling leaves queued scene bytes intact. Integer translations reuse a revision when the cropped silhouette is unchanged. The [bounded model](verification/BoxShadow.tla) and [batch tests](tests/box_shadow.k) check 64 three-layer combinations for ordering, key conflicts and budget rollback.
