@@ -1,0 +1,13 @@
+languagesystem latn dflt;
+feature liga {
+    sub arch ring by pair;
+} liga;
+feature calt {
+    ignore sub space ring' arch;
+    sub ring' arch by pair;
+} calt;
+feature kern {
+    pos arch arch -100;
+    pos pair <20 -30 -80 0> ring <10 0 -50 0>;
+    pos [arch pair] [space ring] -40;
+} kern;
