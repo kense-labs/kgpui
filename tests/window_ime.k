@@ -48,7 +48,12 @@ fn main() {
     assert(a.inject_click(10, 10) && b.inject_click(10, 10));
     assert(a.inject_preedit("first") && b.inject_preedit("か", 0, 1));
     assert(a.inject_preedit("😀拼", 1, 1));
-    assert(a.begin_frame(app, first, []) && a.marks.len == 2);
+    assert(first.attach_listener(kgpui::EventListener { owner: 1, id: 51, kind: kgpui::EventKind.FocusIn, phase: kgpui::Phase.Capture, .. }));
+    let ready = a.begin_element_frame(app, first) { id, event =>
+        assert(event.current == 10);
+        kgpui::EventReply { action: id, .. }
+    };
+    assert(ready && a.actions == [51, 10] && a.marks.len == 2);
     assert(a.edit_frame(app, 10, left) && !a.edit_frame(app, 10, left));
     assert(left.text == "old" && left.preedit == "😀拼" && left.selected_text_range().anchor == 2 && left.selected_text_range().cursor == 3);
     let caret = kgpui::Rect { 15, 11, 1, 20 };

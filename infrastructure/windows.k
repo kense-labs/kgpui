@@ -233,31 +233,48 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
     s.geometry = geometry;
     true
 }
-fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
-    if s.process <= 0 || s.drawing || tree.nodes.len == 0 { return false; }
-    if !kgpui::valid(app.entries, s.owner) { s.close(app); return false; }
-    if !app.surface_matches(s.owner, tree) { return false; }
+fn prepare_input<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&) -> bool, bool {
+    if s.process <= 0 || s.drawing || tree.nodes.len == 0 { return false, false; }
+    if !kgpui::valid(app.entries, s.owner) { s.close(app); return false, false; }
+    if !app.surface_matches(s.owner, tree) { return false, false; }
     let old = s.viewport;
     let old_scale = s.scale;
     let focused = s.focused;
-    if !s.collect_frame() { s.close(app); return false; }
+    if !s.collect_frame() { s.close(app); return false, false; }
     let resized = old.w != s.viewport.w || old.h != s.viewport.h;
     if s.resumed || s.geometry_changed || old_scale != s.scale { let repaint = app.request_frame(s.owner); }
     if !app.prepare_surface(s.owner, tree, s.viewport, resized, s.focused && !focused, s.visibility) {
         s.close(app);
-        return false;
+        return false, false;
     }
     s.focused = s.focused && app.drawable_window(s.owner);
     s.next_route = 0;
     s.resolve_menus(app);
     if !s.focused || !kgpui::same_window(s.owner, app.active) { s.discard_requests(); }
-    let changed = desktop::route_with_edits(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes, s.menu_events);
+    return true, resized;
+}
+fn finish_input<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, resized: bool, changed: bool) -> bool {
     s.menu_events.clear();
     let shape = s.cursor.cursor_frame(tree, s.pointer, s.events, s.routes, s.focused);
     let applied = s.update_cursor(shape);
     if resized || changed || s.drop_events.len != 0 || s.ax_events.len != 0 || s.menu_opened || !s.cached { let redraw = app.request_frame(s.owner); }
     s.drawing = true;
     true
+}
+fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
+    let ready, resized = s.prepare_input(app, tree);
+    if !ready { return false; }
+    let changed = desktop::route_with_edits(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes, s.menu_events);
+    s.finish_input(app, tree, resized, changed)
+}
+fn begin_element_frame<G, F>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:] = []) -> bool {
+    let ready, resized = s.prepare_input(app, tree);
+    if !ready { return false; }
+    let changed = desktop::route_listeners(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes, s.menu_events) { signal =>
+        tree.dispatch_listeners(signal, s.actions) { listener, event => F(listener, event) }
+    };
+    if !kgpui::valid(app.entries, s.owner) { s.close(app); return false; }
+    s.finish_input(app, tree, resized, changed)
 }
 fn acknowledge(s: Surface&, data: const u8[:]) -> bool {
     var reply: u8[>..] = [];
