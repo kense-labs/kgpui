@@ -44,6 +44,16 @@ fn main() {
         };
         assert(hit);
     }
+    let pnm = cache.fetch_image("sample").ticket;
+    assert(app.complete_image(cache, pnm, "P6 1 1 255 abc"));
+    scene.reset();
+    assert(host.begin_frame(tree, []));
+    let ready = cache.with_image(pnm) { info, frames, source =>
+        assert(scene.paint_frames(host.viewport, kgpui::Rect { 0, 0, 1, 1 }, info, frames, source, 2));
+    };
+    assert(ready && host.finish_frame(scene, images));
+    let pixel = gfx::read_pixels(gfx::screen());
+    assert(pixel[..3] == "abc");
     app.shutdown();
-    print("Cached GIF timer, transparency, disposal and GPU playback passed");
+    print("Netpbm pixels, cached GIF timer, transparency, disposal and GPU playback passed");
 }

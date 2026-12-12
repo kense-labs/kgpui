@@ -25,7 +25,7 @@ fn paste_text(e: Editor&, text: const u8[:], single_line: bool = false) -> bool 
     line.len > 0 && e.insert_text(line)
 }
 
-enum ClipboardKind { Text, Path, Png, Jpeg, Tiff, Gif, Webp, Svg, Bmp }
+enum ClipboardKind { Text, Path, Png, Jpeg, Tiff, Gif, Webp, Svg, Bmp, Ico, Pnm }
 struct ClipboardEntry {
     kind: ClipboardKind, start: i64, end: i64, meta_end: i64, html_end: i64, has_metadata: bool,
 }
@@ -95,4 +95,36 @@ fn clipboard_metadata(item: ClipboardItem&, out: u8[>..]&) -> bool {
 fn paste_item(editor: Editor&, item: ClipboardItem&, single_line: bool = false) -> bool {
     var text: u8[>..] = [];
     item.clipboard_string(text) && editor.paste_text(text, single_line)
+}
+
+let CLIPBOARD_IMAGES = [ClipboardKind.Png, ClipboardKind.Jpeg, ClipboardKind.Webp, ClipboardKind.Gif, ClipboardKind.Svg, ClipboardKind.Bmp, ClipboardKind.Tiff, ClipboardKind.Ico, ClipboardKind.Pnm];
+fn image_mime(kind: ClipboardKind) -> const u8[:] { match kind {
+    Png => "image/png",
+    Jpeg => "image/jpeg",
+    Webp => "image/webp",
+    Gif => "image/gif",
+    Svg => "image/svg+xml",
+    Bmp => "image/bmp",
+    Tiff => "image/tiff",
+    Ico => "image/ico",
+    Pnm => "image/x-portable-anymap",
+    _ => "",
+} }
+fn image_extension(kind: ClipboardKind) -> const u8[:] { match kind {
+    Png => "png",
+    Jpeg => "jpg",
+    Webp => "webp",
+    Gif => "gif",
+    Svg => "svg",
+    Bmp => "bmp",
+    Tiff => "tiff",
+    Ico => "ico",
+    Pnm => "pnm",
+    _ => "",
+} }
+fn clipboard_image_kind(mime: const u8[:]) -> ClipboardKind, bool {
+    if mime == "image/jpg" { return ClipboardKind.Jpeg, true; }
+    if mime == "image/tif" { return ClipboardKind.Tiff, true; }
+    for kind in CLIPBOARD_IMAGES { if kind.image_mime() == mime { return kind, true; } }
+    return ClipboardKind.Text, false;
 }

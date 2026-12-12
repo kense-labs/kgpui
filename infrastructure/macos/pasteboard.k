@@ -61,7 +61,7 @@ fn uti(kind: kgpui::ClipboardKind) -> const u8[:] {
     match kind {
         Text => "public.utf8-plain-text", Path => "public.file-url", Png => "public.png",
         Jpeg => "public.jpeg", Tiff => "public.tiff", Gif => "com.compuserve.gif",
-        Webp => "org.webmproject.webp", Svg => "public.svg-image", Bmp => "com.microsoft.bmp",
+        Webp => "org.webmproject.webp", Svg => "public.svg-image", Bmp => "com.microsoft.bmp", Ico => "com.microsoft.ico", Pnm => "public.pbm",
     }
 }
 fn put_data(obj: u64, kind: const u8[:], bytes: const u8[:]) -> bool {
@@ -167,7 +167,7 @@ fn decode_entry(obj: u64, legacy: u64, draft: kgpui::ClipboardItem&) -> bool {
         return draft.add_entry(kgpui::ClipboardKind.Text, bytes, metadata, html, valid);
     }
     if supported { return true; }
-    for kind in [kgpui::ClipboardKind.Png, kgpui::ClipboardKind.Jpeg, kgpui::ClipboardKind.Tiff, kgpui::ClipboardKind.Gif, kgpui::ClipboardKind.Webp, kgpui::ClipboardKind.Svg, kgpui::ClipboardKind.Bmp] {
+    for kind in kgpui::CLIPBOARD_IMAGES {
         if has_type(types, uti(kind)) { return fetch(obj, uti(kind), bytes) && draft.add_entry(kind, bytes); }
     }
     true
