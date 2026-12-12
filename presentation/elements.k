@@ -1,0 +1,213 @@
+namespace kgpui;
+import std;
+import math;
+
+// A value describes one element. Its ID survives reordering. Layout indices
+// and offsets into the associated text arena are local to one render.
+struct Element {
+    id:         i64, style: Style, content: Size,
+    background: QuadBackground, hover_fill: Rgba, pressed_fill: Rgba, disabled_fill: Rgba,
+    has_hover:  bool, has_pressed: bool, has_disabled: bool,
+    corners:    CornerRadii, border: Rgba, widths: BorderWidths, stroke: BorderStyle = BorderStyle.Solid,
+    ink:        Color, own_ink: bool, size: f32, left: bool, ellipsis: bool,
+    action:     i64, focusable: bool, disabled: bool, busy: bool, hidden: bool,
+    cursor:     CursorStyle = CursorStyle.Inherit, role: Role = Role.Group, checked: i64 = -1,
+    ring:       Color, ring_width: f32,
+}
+fn div(id: i64, style: Style = Style { .. }) -> Element { Element { id: id, style: style, .. } }
+fn row(e: Element, gap: f32 = 0) -> Element { var out = e; out.style.flow = Flow.Row; out.style.gap = gap; out }
+fn column(e: Element, gap: f32 = 0) -> Element { var out = e; out.style.flow = Flow.Column; out.style.gap = gap; out }
+fn padding(e: Element, x: f32, y: f32) -> Element { var out = e; out.style.inset_x = x; out.style.inset_y = y; out }
+fn bg(e: Element, fill: QuadBackground) -> Element { var out = e; out.background = fill; out }
+fn bg(e: Element, fill: Rgba) -> Element { e.bg(solid_background(fill)) }
+fn bg(e: Element, fill: Hsla) -> Element { e.bg(solid_background(fill)) }
+fn rounded(e: Element, radius: f32) -> Element { var out = e; out.corners = uniform_corners(radius); out }
+fn outline(e: Element, ink: Rgba, width: f32, style: BorderStyle = BorderStyle.Solid) -> Element {
+    var out = e; out.border = ink; out.widths = uniform_border(width); out.stroke = style; out
+}
+fn foreground(e: Element, ink: Color, size: f32 = 0) -> Element { var out = e; out.ink = ink; out.own_ink = true; out.size = size; out }
+fn hover(e: Element, fill: Rgba) -> Element { var out = e; out.hover_fill = fill; out.has_hover = true; out }
+fn pressed(e: Element, fill: Rgba) -> Element { var out = e; out.pressed_fill = fill; out.has_pressed = true; out }
+fn when_disabled(e: Element, fill: Rgba) -> Element { var out = e; out.disabled_fill = fill; out.has_disabled = true; out }
+fn focus_ring(e: Element, ink: Color, width: f32 = 2) -> Element { var out = e; out.ring = ink; out.ring_width = width; out }
+fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
+    var out = e; out.action = if action > 0 { action } else { -1 }; out.focusable = focusable;
+    if out.role == Role.Group { out.role = Role.Button; }
+    if out.cursor == CursorStyle.Inherit { out.cursor = CursorStyle.PointingHand; }
+    out
+}
+fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.role = role; out.checked = checked; out }
+struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64 }
+root struct Elements {
+    failed: bool, records: ElementRecord[>..<], bytes: u8[>..<],
+}
+fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", name: const u8[:] = "") -> i64 {
+    let i = ui.records.len;
+    var e = element;
+    if ui.failed || parent < -1 || parent >= i || (parent == -1) != (i == 0) || e.id <= 0 || e.id > 9007199254740991 || e.action < 0 ||
+        e.checked < -1 || e.checked > 1 || !valid_utf8(text) || !valid_utf8(name) {
+        ui.failed = true; return -1;
+    }
+    for n in [e.size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
+        if n < 0 || n > 1000000 || !is_finite(n) { ui.failed = true; return -1; }
+    }
+    for alpha in [e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha] {
+        if !(alpha >= 0 && alpha <= 1) { ui.failed = true; return -1; }
+    }
+    let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
+    if !valid || e.size > 512 { ui.failed = true; return -1; }
+    if parent >= 0 {
+        let p = ui.records[parent].element;
+        if !e.own_ink { e.ink = p.ink; }
+        if e.size == 0 { e.size = p.size; }
+        e.disabled = e.disabled || p.disabled || p.busy;
+    } else if e.role == Role.Group { e.role = Role.Window; }
+    if e.role == Role.Group && text.len > 0 { e.role = Role.Label; }
+    let start = ui.bytes.len;
+    ui.bytes.append(text);
+    let split = ui.bytes.len;
+    ui.bytes.append(name);
+    ui.records.push(ElementRecord { e, parent, start, split, ui.bytes.len });
+    i
+}
+fn container<F>(ui: Elements&, parent: i64, element: Element, name: const u8[:] = "") -> i64 {
+    let index = ui.child(parent, element, "", name);
+    if index >= 0 { F(&ui, index); }
+    index
+}
+fn measure_elements<F>(ui: Elements&) -> bool {
+    if ui.failed { return false; }
+    for i in ui.records.len {
+        let record = ui.records[i];
+        let content = record.element.content;
+        if record.name == record.text || (content.width > 0 && content.height > 0) { continue; }
+        let size = F(ui.bytes[record.text..record.name], record.element.size);
+        if !(size.width >= 0 && size.width <= 1000000 && size.height >= 0 && size.height <= 1000000) { ui.failed = true; return false; }
+        if content.width == 0 { ui.records[i].element.content.width = size.width; }
+        if content.height == 0 { ui.records[i].element.content.height = size.height; }
+    }
+    true
+}
+fn mount_elements(ui: Elements&, tree: Tree&, state: State&, viewport: Rect) -> bool {
+    ui.mount_elements_with(tree, state, viewport) { draft => true }
+}
+fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect) -> bool {
+    if ui.failed || ui.records.len == 0 || viewport.w <= 0 || viewport.h <= 0 || !is_finite(viewport.x + viewport.w) || !is_finite(viewport.y + viewport.h) { return false; }
+    let prior_hover = state.hover;
+    let committed = tree.rebuild(state, viewport) { draft =>
+        var valid = true;
+        for record in ui.records {
+            let e = record.element;
+            let index = draft.add(record.parent, e.id, e.style);
+            if index < 0 { valid = false; break; }
+            draft.nodes[index].hidden = e.hidden;
+            draft.nodes[index].content = e.content;
+            draft.nodes[index].cursor_style = e.cursor;
+            if e.action > 0 || e.focusable || e.has_hover {
+                let enabled = !e.disabled && !e.busy;
+                draft.interact(index, e.focusable && enabled, enabled);
+            }
+        }
+        if valid { valid = F(&draft) && ui.matches_tree(draft); }
+        valid
+    };
+    if committed && prior_hover != 0 {
+        for t in tree.targets { if t.id == prior_hover && t.enabled { state.hover = prior_hover; break; } }
+    }
+    committed
+}
+// Build a complete draft before publishing either side of the mapping.
+fn render_elements<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect) -> bool {
+    var draft = Elements { .. };
+    F(&draft);
+    if !draft.mount_elements(tree, state, viewport) { return false; }
+    ui.failed = false;
+    ui.records.clear();
+    ui.records.append(draft.records);
+    ui.bytes.clear();
+    ui.bytes.append(draft.bytes);
+    true
+}
+fn element_action(ui: Elements&, tree: Tree&, id: i64) -> i64 {
+    let found = tree.ids.get(id);
+    guard found else { return 0; }
+    let i: i64 = found;
+    if i >= ui.records.len || !tree.nodes[i].active || !tree.nodes[i].enabled { return 0; }
+    let e = ui.records[i].element;
+    if e.id != id { return 0; }
+    e.action
+}
+fn element_fill(e: Element, state: State) -> QuadBackground {
+    if e.disabled || e.busy {
+        if e.has_disabled { return solid_background(e.disabled_fill); }
+    } else if e.has_pressed && state.capture == e.id && state.hover == e.id { return solid_background(e.pressed_fill); }
+    else if e.has_hover && state.hover == e.id { return solid_background(e.hover_fill); }
+    e.background
+}
+fn matches_tree(ui: Elements&, tree: Tree&) -> bool {
+    if ui.failed || ui.records.len == 0 || tree.nodes.len != ui.records.len { return false; }
+    for i in ui.records.len {
+        if ui.records[i].element.id != tree.nodes[i].id || ui.records[i].parent != tree.nodes[i].parent { return false; }
+    }
+    true
+}
+fn describe_elements(ui: Elements&, tree: Tree&, state: State, snapshot: Semantics&) -> bool {
+    if !ui.matches_tree(tree) { return false; }
+    snapshot.begin_semantics();
+    var parents: i64[>..<] = [];
+    parents.resize(ui.records.len, -1);
+    for i in tree.order {
+        let node = tree.nodes[i];
+        let record = ui.records[i];
+        let e = record.element;
+        var parent = if i == 0 { -1 } else { parents[node.parent] };
+        parents[i] = parent;
+        if i != 0 && !node.active { continue; }
+        var bounds = intersection(node.mask, node.bounds);
+        if parent >= 0 { bounds = intersection(snapshot.nodes[parent].bounds, bounds); }
+        if bounds.w <= 0 || bounds.h <= 0 { continue; }
+        if i > 0 && parent < 0 { continue; }
+        if e.role == Role.Group && record.text == record.end && !e.focusable { continue; }
+        let label = if record.name == record.end { record.text } else { record.name };
+        let semantic = SemanticNode { id: e.id, parent: parent, role: e.role, bounds: bounds, enabled: !e.disabled, focusable: node.focusable, busy: e.busy, checked: e.checked, .. };
+        let index = snapshot.add_semantic(semantic, ui.bytes[label..record.end]);
+        if index < 0 { return false; }
+        parents[i] = index;
+        if e.id == state.focus && node.focusable { snapshot.focus = e.id; }
+    }
+    true
+}
+fn paint_elements(ui: Elements&, tree: Tree&, state: State, scene: Scene&, scale: f32 = 1) -> bool {
+    ui.paint_elements_with(tree, state, scene, scale) { canvas, index, node => true }
+}
+fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene&, scale: f32 = 1) -> bool {
+    if !ui.matches_tree(tree) || !is_finite(scale) || scale <= 0 || scale > 8 { return false; }
+    scene.reset();
+    for i in tree.order {
+        let n = tree.nodes[i];
+        let box = n.bounds;
+        let visible = intersection(n.mask, box);
+        if visible.w <= 0 || visible.h <= 0 { continue; }
+        let record = ui.records[i];
+        let e = record.element;
+        let fill = e.element_fill(state);
+        if !fill.is_transparent() || !e.border.is_transparent() {
+            let q = PaintQuad { box, e.corners, fill, e.widths, e.border, e.stroke };
+            if !scene.paint_quad(n.mask, q, e.id, scale) { return false; }
+        }
+        if record.name > record.text {
+            let x = n.style.inset_x;
+            let y = n.style.inset_y;
+            let text_box = Rect { box.x + x, box.y + y, box.w - 2 * x, box.h - 2 * y };
+            if text_box.w > 0 && text_box.h > 0 {
+                scene.label(visible, text_box, e.ink, ui.bytes[record.text..record.name], e.size, e.left, e.ellipsis, n.style.rtl);
+            }
+        }
+        if !F(&scene, i, n) { return false; }
+        if n.active && state.keyboard && e.id == state.focus && e.ring_width > 0 {
+            let w = e.ring_width;
+            scene.draw(n.mask, Rect { box.x - w, box.y - w, box.w + 2 * w, box.h + 2 * w }, e.ring, Paint.Stroke { e.corners.top_left + w, w });
+        }
+    }
+    true
+}

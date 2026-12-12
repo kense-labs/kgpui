@@ -170,3 +170,11 @@ The [interaction domain](domain/interaction/animation.k) advances a timeline fro
 ## Contextual key dispatch
 
 The [keymap](domain/interaction/keymap.k) owns its predicate syntax, first-key index, binding precedence and active context data. The [router](application/key_router.k) associates pending input with a window generation, focus and map and context versions. The [desktop adapter](infrastructure/desktop.k) translates native events before default key handling and pumps timeouts on empty frames. The [bounded model](verification/KeyRouter.tla) checks conservation of strokes, invalidation and timer ownership for overlapping shortcuts. The [application test](tests/key_router.k) expands dispatched actions and compares 729 six-stroke inputs with their replay.
+
+## Declarative view lifecycle
+
+The [presentation layer](presentation/elements.k) owns element values and copies labels and accessible names into a per-view byte buffer. A render builds a draft, validates its records and asks the domain tree to rebuild. Failed declarations leave the previous view, layout and input state intact. The domain matches stable IDs on rebuild, keeps eligible focus and capture, and clamps scroll offsets. The desktop adapter refreshes hover from the pointer after layout. Headless callers can dispatch a pointer update when geometry changes.
+
+The caller owns the tree, scene, semantics and interaction state. Keep one tree paired with each view. Use `mount_elements_with` to configure layout constraints on the draft before layout while preserving its IDs and parents. Paint callbacks run after each visible element's background and label and before its focus ring. Reserve element IDs as texture keys for quad rasterization. Check the paint return value before presenting the scene. Accessibility snapshots flatten anonymous groups, omit hidden elements and restrict interaction to the active scope.
+
+The [bounded rebuild model](verification/ElementRebuild.tla) explores two child IDs, one scroll container, eligibility changes and duplicate declarations. The [K tests](tests/elements.k) exercise the actual layout, input, paint and accessibility paths.
