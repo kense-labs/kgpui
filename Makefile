@@ -1,7 +1,7 @@
 K ?= k
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = assets clip document editor events executor grid inspect interaction kgpui list path position query recycle routing semantics shutdown svg text touch unicode visual
+TESTS = assets clip document editor events executor font grid inspect interaction kgpui list path position query recycle routing semantics shutdown svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop formal bench
@@ -39,7 +39,7 @@ boundaries:
 	  probe domain.interaction position touch; \
 	  probe domain recycle; \
 	  probe application executor shutdown semantics interaction routing; \
-	  probe presentation assets text visual bidi inspect path
+	  probe presentation assets font text visual bidi inspect path
 
 desktop:
 	$(K) --debug tests/refresh.k
