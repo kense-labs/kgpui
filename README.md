@@ -31,13 +31,17 @@ fn main() {
 
 Use a commit SHA in place of `main` for reproducible builds. A sibling checkout can be imported with `import kgpui from "../kgpui";`. Import `kgpui.desktop`, `kgpui.background` or `kgpui.browser` explicitly for desktop presentation, worker queues or the scene command stream.
 
+## Architecture
+
+The [architecture guide](ARCHITECTURE.md) describes domain invariants, application use cases, presentation and infrastructure adapters. Run `make boundaries` to check imports and compile consumers against isolated parts of the library.
+
 ## Capabilities and limits
 
-- [Runtime](runtime.k), [windows](app.k) and [jobs](executor.k) use generation-checked handles, subscriptions, timers and cancellable work. The [worker pool](background.k) delivers typed results to live views.
-- [Layout](layout.k) includes flex, grid, absolute positioning, container queries and scroll clipping. [Lists](list.k) support variable row heights. The tests cover selected layout behavior. Intrinsic sizing cycles still need broader validation.
-- [Editing](editor.k) tracks grapheme boundaries and UTF-16 offsets. [Bidirectional ordering](reorder.k) and [line breaking](linebreak.k) use Unicode 17 data. The width-based text path cannot reproduce every contextual glyph or font fallback. Host shaping can supply visual edges.
-- [Scenes](scene.k) include shapes, paths, textures and text. [SVG](svg_draw.k) supports basic geometry, transforms, fills, strokes, linear gradients and local clipping. Clip silhouettes are unioned at 16 samples per pixel, then intersected with enclosing clips. External references, general CSS, filters, text in SVG and recursive use chains are unsupported.
-- [Semantics](semantics.k) builds an owned tree with hit testing, focus and revision-checked text actions. Assistive technology still needs a platform adapter. The browser module serializes commands and requires a host to display them.
+- [Runtime](domain/state/store.k), [windows](application/app.k) and [jobs](application/executor.k) use generation-checked handles, subscriptions, timers and cancellable work. The [worker pool](infrastructure/background.k) delivers typed results to live views.
+- [Layout](domain/layout/tree.k) includes flex, grid, absolute positioning, container queries and scroll clipping. [Lists](domain/layout/list.k) support variable row heights. The tests cover selected layout behavior. Intrinsic sizing cycles still need broader validation.
+- [Editing](domain/editing/editor.k) tracks grapheme boundaries and UTF-16 offsets. [Bidirectional ordering](domain/editing/reorder.k) and [line breaking](domain/editing/linebreak.k) use Unicode 17 data. The width-based text path cannot reproduce every contextual glyph or font fallback. Host shaping can supply visual edges.
+- [Scenes](presentation/scene.k) include shapes, paths, textures and text. [SVG](domain/graphics/svg_draw.k) supports basic geometry, transforms, fills, strokes, linear gradients and local clipping. Clip silhouettes are unioned at 16 samples per pixel, then intersected with enclosing clips. External references, general CSS, filters, text in SVG and recursive use chains are unsupported.
+- [Semantics](domain/accessibility/semantics.k) builds an owned tree with hit testing, focus and revision-checked text actions. Assistive technology still needs a platform adapter. The browser module serializes commands and requires a host to display them.
 
 This is an initial independent implementation. Full Rust GPUI behavior, system menus, native accessibility integration, multiple physical windows and cross-platform rendering parity remain open. Existing Rust clients require migration to the K API.
 

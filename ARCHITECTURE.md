@@ -1,0 +1,43 @@
+# kgpui architecture
+
+The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) composes application and presentation modules. Platform adapters are opt-in through `kgpui.desktop`, `kgpui.background` and `kgpui.browser`. Consumers can use the core without a graphics device or a window server.
+
+## Dependency direction
+
+```mermaid
+flowchart TD
+  desktop[Desktop] --> app[Application]
+  desktop --> view[Presentation]
+  browser[Browser protocol] --> view
+  workers[Worker queues] --> app
+  app --> domain[Domain]
+  view --> domain
+```
+
+The arrows indicate source dependencies. The adapters accept and return types owned by the inner layers. For example, [desktop input](infrastructure/desktop.k) translates device events to [WindowInput](application/input.k). A test can submit the same events directly. The presentation layer emits a [Scene](presentation/scene.k) of draw commands, so rendering does not require platform handles in the layout tree.
+
+## Domain contexts
+
+| Context | Owns | Invariant |
+| --- | --- | --- |
+| [Shared](domain/shared.k) | Geometry, input values, scalar decoding | Rectangle hit tests include the minimum edges and exclude the maximum edges. |
+| [State](domain/state.k) | Store, entity handles, attachment revisions, subscriptions, window state | A recycled slot invalidates its previous handle. Rebinding a model invalidates its previous view. |
+| [Editing](domain/editing.k) | Editor, history, grapheme boundaries, visual carets and line plans | Logical indices address graphemes. UTF-16 conversion and validation happen before a replacement mutates history. |
+| [Layout](domain/layout.k) | Tree, styles, grid tracks, paragraph measurements and list heights | A node has a positive unique ID and a parent that already exists. A fitted paragraph belongs to the measured width and editor revision. |
+| [Interaction](domain/interaction.k) | Input dispatch, gestures, touch sessions, shortcuts, motion | Pointer release activates the captured target only while it remains enabled and under the pointer. |
+| [Graphics](domain/graphics.k) | Paths, masks, SVG, PNG and image fitting | Decoding or rasterizing an invalid resource leaves the last complete image intact. |
+| [Accessibility](domain/accessibility.k) | Semantic tree, role, name, bounds and action target | A target belongs to one snapshot. Reusing the node ID in another snapshot cannot revive it. |
+
+The contexts share value types through [domain/shared](domain/shared). Layout consumes editing metrics, interaction uses layout hit targets and accessibility reads editor selections. Graphics and state do not require editing or presentation.
+
+## Application transactions
+
+- [View attachment](application/view.k) validates a live window, delegates revision changes to the store and requests redraws of both source and destination windows. Publication rechecks attachment after the callback because callbacks can close a window or move a view.
+- [Input routing](application/input.k) resolves events in order. A focus change influences shortcuts later in the same frame. Blur cancels capture and terminates the batch. Start a new batch after regaining focus.
+- [Accessible actions](application/accessible_actions.k) check snapshot identity, role and editor revision before handing the replacement to the editor. A platform bridge must publish a fresh snapshot after a change.
+
+## Enforcement
+
+Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check assumes formatted, one-per-line imports. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
+
+`make boundaries` also compiles selected consumers with a temporary package entry point exposing only the context or layer under test. Infrastructure is absent. This catches implicit references on the exercised paths. Include a focused consumer in that matrix when adding a context. Run `make test desktop` against the public facade and `make formal` for the protocol models.
