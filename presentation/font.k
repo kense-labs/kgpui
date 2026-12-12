@@ -22,7 +22,7 @@ fn rasterize_label_fonts(scene: Scene&, index: i64, faces: const TrueTypeFace[:]
             var layout = LabelLayout { .. };
             let limit: f32 = if t.ellipsis { r.w * scale } else { -1.0 };
             if !layout.layout_weighted(faces, text, size, t.weight, limit, if t.rtl { Direction.Rtl } else { Direction.Ltr }) { return false; }
-            if !bitmap.label_mask(layout, faces, size, r, scale, t.left) { return false; }
+            if !bitmap.label_mask(layout, faces, size, r, scale, t.left, t.right) { return false; }
         },
         _ => { return false; },
     }
@@ -34,10 +34,10 @@ fn rasterize_label_fonts(scene: Scene&, index: i64, faces: const TrueTypeFace[:]
     true
 }
 
-fn label_mask(bitmap: StrokeMask&, layout: LabelLayout&, faces: const TrueTypeFace[:], size: f32, r: Rect, scale: i64, left: bool) -> bool {
+fn label_mask(bitmap: StrokeMask&, layout: LabelLayout&, faces: const TrueTypeFace[:], size: f32, r: Rect, scale: i64, left: bool, right: bool = false) -> bool {
     if scale < 1 || scale > 8 || !(r.w > 0 && r.h > 0 && r.w * scale <= 4096 && r.h * scale <= 4096) { return false; }
     if !bitmap.reset(ceil(r.w * scale) as i64, ceil(r.h * scale) as i64) { return false; }
-    let x: f32 = if left { 0.0 } else { (bitmap.width - layout.width) / 2 };
+    let x: f32 = label_offset(bitmap.width - layout.width, left, right);
     let baseline = (bitmap.height + layout.ascent + layout.descent) / 2;
     var path = SvgPath { .. };
     for glyph in layout.glyphs {

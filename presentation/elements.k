@@ -5,6 +5,7 @@ import math;
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
+    alignment:         TextAlign = TextAlign.Inherit, space: WhiteSpace = WhiteSpace.Inherit, max_lines: i64,
     tab:               TabPolicy,
     prepaint_listener: i64,
     id:                i64, style: Style, content: Size,
@@ -83,9 +84,10 @@ fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
     out
 }
 fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.role = role; out.checked = checked; out }
-struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64 }
+struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. } }
 root struct Elements {
-    failed: bool, records: ElementRecord[>..<], bytes: u8[>..<],
+    metrics: ClusterMetric[>..<], offsets: i64[>..<],
+    failed:  bool, records: ElementRecord[>..<], bytes: u8[>..<],
 }
 fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", name: const u8[:] = "") -> i64 {
     let i = ui.records.len;
@@ -101,9 +103,14 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
         if !(alpha >= 0 && alpha <= 1) { ui.failed = true; return -1; }
     }
     let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
-    if !valid || e.size > 512 || e.weight < 0 || e.weight > 1000 { ui.failed = true; return -1; }
+    if !valid || e.max_lines < 0 || e.size > 512 || e.weight < 0 || e.weight > 1000 { ui.failed = true; return -1; }
+    if e.left { e.alignment = TextAlign.Left; }
     if parent >= 0 {
         let p = ui.records[parent].element;
+        if e.alignment == TextAlign.Inherit { e.alignment = p.alignment; e.left = p.left; }
+        if e.space == WhiteSpace.Inherit { e.space = p.space; }
+        if e.max_lines == 0 { e.max_lines = p.max_lines; }
+        e.ellipsis = e.ellipsis || p.ellipsis;
         e.alpha *= p.alpha;
         if !e.own_ink { e.ink = p.ink; e.ink_alpha = p.ink_alpha; }
         if e.weight == 0 { e.weight = p.weight; }
@@ -111,6 +118,7 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
         if e.size == 0 { e.size = p.size; }
         e.disabled = e.disabled || p.disabled || p.busy;
     } else if e.role == Role.Group { e.role = Role.Window; }
+    if e.max_lines > 0 && e.space == WhiteSpace.Inherit { e.space = WhiteSpace.Normal; }
     if e.role == Role.Group && text.len > 0 { e.role = Role.Label; }
     let start = ui.bytes.len;
     ui.bytes.append(text);
@@ -129,7 +137,8 @@ fn label_row(text: const u8[:], start: i64) -> i64, i64 {
     var i = start;
     while i < text.len {
         if text[i] == 13 && i + 1 < text.len && text[i + 1] == 10 { return i, i + 2; }
-        if text[i] == 10 || text[i] == 13 { return i, i + 1; }
+        if text[i] == 0xc2 && i + 1 < text.len && text[i + 1] == 0x85 { return i, i + 2; }
+        if text[i] >= 10 && text[i] <= 13 { return i, i + 1; }
         if text[i] == 0xe2 && i + 2 < text.len && text[i + 1] == 0x80 && (text[i + 2] == 0xa8 || text[i + 2] == 0xa9) { return i, i + 3; }
         i++;
     }
@@ -149,30 +158,73 @@ fn measure_elements<F>(ui: Elements&) -> bool {
     ui.measure_styled() { text, e => F(text, e.size) }
 }
 fn measure_fonts(ui: Elements&, faces: const TrueTypeFace[:], default_size: f32 = 14, scale: i64 = 1) -> bool {
-    ui.measure_styled() { text, e =>
+    ui.measure_runs() { text, e, widths =>
         let size = if e.size > 0 { e.size } else { default_size };
         var layout = LabelLayout { .. };
         if scale < 1 || scale > 8 || !(size > 0 && size <= 512) { Size { -1, -1 } }
         else if text.len == 0 { Size { 0, size } }
         else if !layout.layout_weighted(faces, text, size * scale, e.weight, -1, if e.style.rtl { Direction.Rtl } else { Direction.Ltr }) { Size { -1, -1 } }
+        else if e.space == WhiteSpace.Normal && !layout.cluster_advances(text, scale, widths) { Size { -1, -1 } }
         else { Size { layout.width / scale, (layout.ascent - layout.descent) / scale } }
     }
 }
 fn measure_styled<F>(ui: Elements&) -> bool {
+    ui.measure_runs() { text, e, widths =>
+        let size = F(text, e);
+        if e.space == WhiteSpace.Normal {
+            var at = 0;
+            while at < text.len {
+                let end = next_grapheme(text, at);
+                widths.push(F(text[at..end], e).width);
+                at = end;
+            }
+        }
+        size
+    }
+}
+fn measure_runs<F>(ui: Elements&) -> bool {
+    var widths: f32[>..<] = [];
+    var flags:  u8[>..<]  = [];
+    ui.metrics.clear();
+    ui.offsets.clear();
     if ui.failed { return false; }
     for i in ui.records.len {
         let record = ui.records[i];
         let e = record.element;
         let content = e.content;
-        if record.name == record.text || (content.width > 0 && content.height > 0) { continue; }
+        let wrap = e.space == WhiteSpace.Normal;
+        if record.name == record.text || (!wrap && content.width > 0 && content.height > 0) { continue; }
         let text = ui.bytes[record.text..record.name];
-        var width:  f32 = 0;
-        var height: f32 = 0;
+        let first = ui.metrics.len;
+        if wrap { line_breaks(text, flags); }
+        var minimum: f32 = 0;
+        var width:   f32 = 0;
+        var height:  f32 = 0;
         var start = 0;
         var rows = 0;
         while start <= text.len {
             let end, next = label_row(text, start);
-            let size = F(text[start..end], e);
+            widths.clear();
+            let size = F(text[start..end], e, &widths);
+            if wrap {
+                var pos = start;
+                var word: f32 = 0;
+                for w in widths {
+                    if pos >= end || !(w >= 0 && w <= 1000000) { ui.failed = true; return false; }
+                    ui.offsets.push(pos);
+                    pos = next_grapheme(text, pos);
+                    let soft = flags[pos] != 0;
+                    ui.metrics.push(ClusterMetric { w, false, soft });
+                    word += w;
+                    minimum = max(minimum, word);
+                    if soft { word = 0; }
+                }
+                if pos != end { ui.failed = true; return false; }
+                if end < text.len {
+                    ui.offsets.push(end);
+                    ui.metrics.push(ClusterMetric { 0, true, false });
+                }
+            }
             if !(size.width >= 0 && size.width <= 1000000 && size.height >= 0 && size.height <= 1000000) { ui.failed = true; return false; }
             width = max(width, size.width);
             height = max(height, size.height);
@@ -180,6 +232,11 @@ fn measure_styled<F>(ui: Elements&) -> bool {
             start = next;
         }
         if e.leading > 0 { height = e.leading; }
+        if e.max_lines > 0 { rows = min(rows, e.max_lines); }
+        if wrap {
+            if height <= 0 { ui.failed = true; return false; }
+            ui.records[i].paragraph = ParagraphMeasure { start: first, count: ui.metrics.len - first, minimum: minimum, height: height, limit: e.max_lines, .. };
+        }
         if height * rows > 1000000 { ui.failed = true; return false; }
         if content.width == 0 { ui.records[i].element.content.width = width; }
         if content.height == 0 { ui.records[i].element.content.height = height * rows; }
@@ -201,11 +258,20 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
             draft.nodes[index].tab = e.tab;
             draft.nodes[index].hidden = e.hidden;
             draft.nodes[index].content = e.content;
-            if record.name > record.text && e.content.height == 0 && e.leading > 0 { draft.nodes[index].content.height = e.leading * label_rows(ui.bytes[record.text..record.name]); }
+            if record.name > record.text && e.content.height == 0 && e.leading > 0 {
+                let count = label_rows(ui.bytes[record.text..record.name]);
+                draft.nodes[index].content.height = e.leading * (if e.max_lines > 0 { min(count, e.max_lines) } else { count });
+            }
             draft.nodes[index].cursor_style = e.cursor;
             if e.action > 0 || e.focusable || e.has_hover || e.pointer_target || e.has_pressed {
                 let enabled = !e.disabled && !e.busy;
                 draft.interact(index, e.focusable && !e.disabled, enabled);
+            }
+        }
+        if valid && ui.metrics.len > 0 {
+            draft.clusters.append(ui.metrics);
+            for i in ui.records.len {
+                if draft.nodes[i].tail < 0 { draft.nodes[i].paragraph = ui.records[i].paragraph; }
             }
         }
         if valid { valid = F(&draft) && ui.matches_tree(draft); }
@@ -226,6 +292,10 @@ fn render_elements<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect)
     ui.records.append(draft.records);
     ui.bytes.clear();
     ui.bytes.append(draft.bytes);
+    ui.metrics.clear();
+    ui.metrics.append(draft.metrics);
+    ui.offsets.clear();
+    ui.offsets.append(draft.offsets);
     true
 }
 fn element_action(ui: Elements&, tree: Tree&, id: i64) -> i64 {
@@ -305,20 +375,7 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
             let y = n.style.inset_y;
             let text_box = Rect { box.x + x, box.y + y, box.w - 2 * x, box.h - 2 * y };
             if text_box.w > 0 && text_box.h > 0 {
-                let text = ui.bytes[record.text..record.name];
-                let rows = label_rows(text);
-                let height = if e.leading > 0 { e.leading } else { text_box.h / rows };
-                let top = text_box.y + (text_box.h - height * rows) / 2;
-                var offset = 0;
-                for row in rows {
-                    let end, next = label_row(text, offset);
-                    let line = Rect { text_box.x, top + height * row, text_box.w, height };
-                    if end > offset {
-                        scene.label(visible, line, e.ink, text[offset..end], e.size, e.left, e.ellipsis, n.style.rtl, e.weight);
-                        scene.commands[scene.commands.len - 1].opacity = e.ink_alpha;
-                    }
-                    offset = next;
-                }
+                ui.paint_label_rows(record, scene, visible, text_box, n.style.rtl);
             }
         }
         if !F(&scene, i, n) { return false; }

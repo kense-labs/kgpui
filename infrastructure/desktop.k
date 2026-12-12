@@ -237,12 +237,12 @@ fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images:
                     }
                     let fit = str(text[..editor.boundaries[lo]], "…");
                     let fitted = ui::text_width(font, fit);
-                    let box = ui::rect(if t.left { r.x } else { r.x + (r.w - fitted) / 2 }, r.y + (r.h - 20) / 2, fitted + 1, 20);
+                    let box = ui::rect(r.x + kgpui::label_offset(r.w - fitted, t.left, t.right), r.y + (r.h - 20) / 2, fitted + 1, 20);
                     ui::draw_text(ctx, box, fit, font, ui::rgba(0, 0, 0, 0), ink);
                     continue;
                 }
                 let width = ui::text_width(font, text);
-                let line = ui::rect(if t.left { r.x } else { r.x + (r.w - width) / 2 }, r.y + (r.h - 20) / 2, width + 1, 20);
+                let line = ui::rect(r.x + kgpui::label_offset(r.w - width, t.left, t.right), r.y + (r.h - 20) / 2, width + 1, 20);
                 ui::draw_text(ctx, line, text, font, ui::rgba(0, 0, 0, 0), ink);
             },
         }

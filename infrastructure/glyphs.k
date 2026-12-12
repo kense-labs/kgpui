@@ -63,12 +63,12 @@ fn cache_glyph(images: Images&, face: kgpui::TrueTypeFace, id: i64, stamp: kgpui
 
 // If every page is pinned, preserve K shaping in a temporary whole-label
 // texture. Negative keys cannot collide with public scene image keys.
-fn spill_label(images: Images&, ctx: ui::Context, c: kgpui::Command, fonts: Fonts, layout: kgpui::LabelLayout&, size: f32, left: bool) -> bool {
+fn spill_label(images: Images&, ctx: ui::Context, c: kgpui::Command, fonts: Fonts, layout: kgpui::LabelLayout&, size: f32, left: bool, right: bool) -> bool {
     let r = c.rect;
     let pixels = ceil(r.w * fonts.scale) * ceil(r.h * fonts.scale);
     if !(pixels > 0 && images.glyphs.spill_bytes + pixels * 4 <= 16777216) { return false; }
     var mask = kgpui::StrokeMask { .. };
-    if !mask.label_mask(layout, fonts.faces, size, r, fonts.scale, left) { return false; }
+    if !mask.label_mask(layout, fonts.faces, size, r, fonts.scale, left, right) { return false; }
     mask.tint(kgpui::gray(255));
     let handle = images.retain(-1 - images.glyphs.spills, images.frame, mask.width, mask.height, mask.rgba);
     if handle.id == 0 { return false; }
@@ -93,13 +93,13 @@ fn draw_label(images: Images&, ctx: ui::Context, c: kgpui::Command, text: const 
             let limit: f32 = if t.ellipsis { r.w * scale } else { -1.0 };
             var layout = kgpui::LabelLayout { .. };
             if !layout.layout_weighted(fonts.faces, text, size, t.weight, limit, if t.rtl { kgpui::Direction.Rtl } else { kgpui::Direction.Ltr }) { return false; }
-            let x = r.x * scale + (if t.left { 0.0 } else { (r.w * scale - layout.width) / 2 });
+            let x = r.x * scale + kgpui::label_offset(r.w * scale - layout.width, t.left, t.right);
             let y = r.y * scale + (r.h * scale + layout.ascent + layout.descent) / 2;
             for glyph in layout.glyphs {
                 let origin = kgpui::Point { x + glyph.x, y + glyph.y };
                 let stamp = kgpui::glyph_stamp(glyph, origin, size, scale);
                 let tile, ready = images.cache_glyph(fonts.faces[glyph.face], glyph.id, stamp, scale);
-                if !ready { return images.spill_label(ctx, c, fonts, layout, size, t.left); }
+                if !ready { return images.spill_label(ctx, c, fonts, layout, size, t.left, t.right); }
                 if tile.region.w > 0 { draws.push(GlyphDraw { tile, stamp.x, stamp.y }); }
             }
         },

@@ -180,3 +180,26 @@ fn label_hit(layout: LabelLayout&, x: f32, prefer_left: bool = false) -> i64 {
     }
     layout.stops[nearest].offset
 }
+
+// Project visual glyphs back to logical graphemes before breaking lines.
+// Distribute ligatures with the same equal-share rule as caret placement.
+fn cluster_advances(layout: LabelLayout&, text: const u8[:], scale: i64, widths: f32[>..<]&) -> bool {
+    if scale < 1 || layout.truncated || layout.visible != text.len { return false; }
+    var owner: i64[>..<] = [];
+    var start = 0;
+    widths.clear();
+    while start < text.len {
+        let end = next_grapheme(text, start);
+        for i in start..end { owner.push(widths.len); }
+        widths.push(0);
+        start = end;
+    }
+    for glyph in layout.glyphs {
+        if glyph.start < 0 || glyph.end <= glyph.start || glyph.end > text.len { return false; }
+        let first = owner[glyph.start];
+        let end = owner[glyph.end - 1] + 1;
+        let step = glyph.advance / ((end - first) * scale);
+        for i in first..end { widths[i] += step; }
+    }
+    true
+}

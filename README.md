@@ -53,6 +53,14 @@ Chain `text_size(16).line_height(24).font_weight(600).text_color(rgb(0x171717))`
 
 Pass the same `desktop::Fonts` to `host.render_view(tree, elements, fonts)` and `host.finish_frame(scene, images, 0, fonts)` for matching measurement and drawing. Headless views can call `draft.measure_fonts(faces)`. Include the actual font variants in the face list. Weights 1–1000 prefer siblings with the same family name, width and slant, preserving fallback slots and atlas IDs. Without an explicit weight, face order is unchanged. Unnamed faces retain their slots. The default built-in desktop font is fixed size and weight. Canvas text records may append a weight after the RTL flag.
 
+### Wrapping and alignment
+
+Use `text_left()`, `text_center()` or `text_right()` on a label or ancestor. Explicit physical alignment is independent of bidirectional shaping. In Canvas records the alignment field uses 0 for center, 1 for left and 2 for right.
+
+Use `whitespace_normal()` to wrap at Unicode opportunities, falling back to whole graphemes for overlong words. Use `whitespace_nowrap()` to keep only hard breaks (the legacy default). A `line_clamp(2)` enables wrapping when whitespace is unspecified and marks a hidden suffix with an ellipsis. Use `truncate()` for clipped single-line overflow, or `text_ellipsis()` to enable end truncation without changing whitespace. Accessible names retain the full input.
+
+Desktop `render_view` performs measurement. In headless builds call `measure_fonts` or `measure_elements` on the draft before mounting to supply advances for soft wrapping. The custom measurement callback must accept individual graphemes as well as full lines. A measured leaf keeps its advances through viewport resizing. Shaping occurs again per displayed row, so contextual forms at new boundaries can change the final ink width.
+
 Use `div(1).opacity(0.5)` to fade an element and its descendants. The factor must be finite and in [0, 1]. Nested factors multiply per draw command, including text, custom paint and focus rings. Fully transparent controls retain layout, input and accessibility. Desktop and window clients apply the factor when drawing, so cached textures can be reused. Canvas hosts should strip the optional `opacity <factor> ` prefix before parsing each drawing record and multiply canvas global alpha inside the saved drawing state.
 
 Use `tab_index(n)` to make an element focusable and include it in keyboard traversal. Signed indices sort in ascending order, including negative values. Equal paths retain paint order. Use `tab_stop(false)` after `tab_index` to keep a control available to pointer and programmatic focus while skipping it during Tab traversal. A busy control can retain focus while activation is disabled. A `tab_group()` contributes its index to the path of every nested focus target, including its own handle.
