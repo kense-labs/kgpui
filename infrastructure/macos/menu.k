@@ -11,15 +11,18 @@ var menu_events: i64[>..<] = [];
 var opened_menu: bool      = false;
 let TAG_STEP = 8192;
 fn receive_command(target: u64, command: u64, sender: u64) {
-    if target != menu_target || sender == 0 || installed == 0 { return; }
+    if target != menu_target || sender == 0 || (installed == 0 && dock_epoch == 0) { return; }
     if command == selector("menuWillOpen:") {
         var root = sender;
         while get(root, "supermenu") != 0 { root = get(root, "supermenu"); }
-        if root == get(get(cls("NSApplication"), "sharedApplication"), "mainMenu") { opened_menu = true; }
+        if root == dock_root && dock_epoch != 0 { dock_opened = true; return; }
+        if installed != 0 && root == get(get(cls("NSApplication"), "sharedApplication"), "mainMenu") { opened_menu = true; }
         return;
     }
     let tag = get(sender, "tag") as! i64;
-    if tag <= 0 || tag / TAG_STEP != installed || flag0(system.msg, sender, selector("isEnabled")) == 0 { return; }
+    if tag < TAG_STEP || flag0(system.msg, sender, selector("isEnabled")) == 0 { return; }
+    if tag / TAG_STEP == dock_epoch { dock_events.push(tag); return; }
+    if tag / TAG_STEP != installed { return; }
     // Standard Edit commands belong to the responder of an open native panel.
     if command != selector("kgpuiCommand:") {
         let app = get(cls("NSApplication"), "sharedApplication");
@@ -104,19 +107,7 @@ fn restore_services(host: MenuHost&, app: u64) {
     }
     if host.previous_services == 0 { set_value(app, "setServicesMenu:", 0); }
 }
-fn install(host: MenuHost&, bar: kgpui::MenuBar&) -> bool {
-    if host.generation != installed || !bar.valid_menu() || !load_appkit() || serial >= 0x3ffffffffffff { return false; }
-    let pool = pool_push(system.push);
-    defer pool_pop(system.pop, pool);
-    let app = get(cls("NSApplication"), "sharedApplication");
-    if app == 0 || !ensure_menu_target() { return false; }
-    if installed != 0 && get(app, "mainMenu") != host.main { return false; }
-    let main_menu = menu_object("");
-    if main_menu == 0 { return false; }
-    var items:    NativeItem[>..<] = [];
-    var services: u64              = 0;
-    var service_index = -1;
-    let epoch = serial + 1;
+fn build_items(main_menu: u64, bar: kgpui::MenuBar&, epoch: i64, items: NativeItem[>..<]&, service_index: i64&) -> bool {
     for i in bar.items.len {
         let entry = bar.items[i];
         let parent = if entry.parent < 0 { main_menu } else { items[entry.parent].submenu };
@@ -146,13 +137,29 @@ fn install(host: MenuHost&, bar: kgpui::MenuBar&) -> bool {
                 set_value(item, "setTitle:", string(name));
                 match entry.kind { Submenu => { set_value(submenu, "setDelegate:", menu_target); }, _ => {} }
                 set_value(item, "setSubmenu:", submenu);
-                match entry.kind { Services => { services = submenu; service_index = i; }, _ => {} }
+                match entry.kind { Services => { service_index = i; }, _ => {} }
             },
         }
         set_value(parent, "addItem:", item);
         set_value(item, "setEnabled:", if enabled { 1 } else { 0 });
         items.push(NativeItem { item, submenu, if enabled { entry.action } else { 0 }, enabled });
     }
+    true
+}
+fn install(host: MenuHost&, bar: kgpui::MenuBar&) -> bool {
+    if bar.dock || host.generation != installed || !bar.valid_menu() || !load_appkit() || serial >= 0x3ffffffffffff { return false; }
+    let pool = pool_push(system.push);
+    defer pool_pop(system.pop, pool);
+    let app = get(cls("NSApplication"), "sharedApplication");
+    if app == 0 || !ensure_menu_target() { return false; }
+    if installed != 0 && get(app, "mainMenu") != host.main { return false; }
+    let main_menu = menu_object("");
+    if main_menu == 0 { return false; }
+    var items: NativeItem[>..<] = [];
+    var service_index = -1;
+    let epoch = serial + 1;
+    if !build_items(main_menu, bar, epoch, items, service_index) { return false; }
+    var services: u64 = if service_index >= 0 { items[service_index].submenu } else { 0 };
     if installed == 0 {
         host.previous = get(get(app, "mainMenu"), "retain");
         host.previous_services = get(get(app, "servicesMenu"), "retain");
@@ -213,7 +220,9 @@ fn perform(host: MenuHost&, index: i64) -> bool {
     let pool = pool_push(system.push);
     defer pool_pop(system.pop, pool);
     if get(get(cls("NSApplication"), "sharedApplication"), "mainMenu") != host.main { return false; }
-    let item = host.items[index].item;
+    perform_item(host.items[index].item)
+}
+fn perform_item(item: u64) -> bool {
     if flag0(system.msg, item, selector("isEnabled")) == 0 { return false; }
     let menu = get(item, "menu");
     let pos = call(menu, "indexOfItem:", item);
@@ -237,14 +246,17 @@ fn drain(host: MenuHost&, actions: i64[>..<]&) -> i64 {
 }
 fn drain_pending(host: MenuHost&, actions: i64[>..<]&) -> i64 {
     if installed == 0 || installed != host.generation { return 0; }
+    drain_items(host.items, installed, menu_events, actions)
+}
+fn drain_items(items: NativeItem[>..<]&, epoch: i64, events: i64[>..<]&, actions: i64[>..<]&) -> i64 {
     let before = actions.len;
-    for tag in menu_events {
+    for tag in events {
         let index = tag % TAG_STEP - 1;
-        if tag / TAG_STEP != installed || index < 0 || index >= host.items.len { continue; }
-        let action = host.items[index].action;
+        if tag / TAG_STEP != epoch || index < 0 || index >= items.len { continue; }
+        let action = items[index].action;
         if action > 0 { actions.push(action); }
     }
-    menu_events.clear();
+    events.clear();
     actions.len - before
 }
 

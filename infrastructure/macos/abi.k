@@ -21,3 +21,17 @@ extern ptr fn flag3(fp: u64, obj: u64, sel: u64, a: u64, b: u64, c: u64) -> u8;
 export raw "kgpui_menu_command" fn menu_command(target: u64, command: u64, sender: u64) {
     receive_command(target, command, sender);
 }
+
+export raw "kgpui_dock_menu" fn dock_callback(target: u64, command: u64, app: u64) -> u64 {
+    if target != dock_proxy || dock_epoch == 0 { return 0; }
+    dock_root
+}
+export raw "kgpui_dock_responds" fn dock_responds(target: u64, command: u64, requested: u64) -> u8 {
+    if flag1(system.msg, dock_type, selector("instancesRespondToSelector:"), requested) != 0 { return 1; }
+    if target != dock_proxy { return 0; }
+    flag1(system.msg, prior_delegate, command, requested)
+}
+export raw "kgpui_dock_forward" fn dock_forward(target: u64, command: u64, requested: u64) -> u64 {
+    if target != dock_proxy || flag1(system.msg, prior_delegate, selector("respondsToSelector:"), requested) == 0 { return 0; }
+    prior_delegate
+}
