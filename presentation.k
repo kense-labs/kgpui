@@ -11,3 +11,4 @@ import presentation.glyph;
 import presentation.box_shadow;
 import presentation.raster_cache;
 import presentation.quad;
+import presentation.image;

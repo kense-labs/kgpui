@@ -10,3 +10,4 @@ import application.surface;
 import application.clipboard;
 import application.menu;
 import application.file_drop;
+import application.image_player;
