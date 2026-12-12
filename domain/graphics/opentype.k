@@ -2,7 +2,7 @@ namespace kgpui;
 
 // Units are font design units. Clusters are half-open UTF-8 byte ranges.
 struct PositionedGlyph {
-    id: i64, start: i64, end: i64, advance: i64, dx: i64, dy: i64,
+    id: i64, start: i64, end: i64, advance: i64, dx: i64, dy: i64, attached: bool,
 }
 root struct GlyphRun { glyphs: PositionedGlyph[>..<], width: i64 }
 
@@ -55,11 +55,11 @@ fn ot_index(s: const u8[:], id: i64, classes: bool = false) -> i64 {
     missing
 }
 
-// Select default Latin features, deduplicate references and preserve LookupList order.
-fn ot_plan(s: const u8[:], substitutions: bool, active: bool[:]) -> bool {
+// Select default script features, deduplicate references and preserve LookupList order.
+fn ot_plan(s: const u8[:], substitutions: bool, active: bool[:], script_tag: const u8[:] = "latn") -> bool {
     if s.len < 10 || tt16(s, 0) != 1 { return false; }
     let scripts = ot_child(s, 4);
-    var script = ot_find(scripts, "latn");
+    var script = ot_find(scripts, script_tag);
     if script.len == 0 { script = ot_find(scripts, "DFLT"); }
     if script.len == 0 { return true; }
     let lang = ot_child(script, 0);
@@ -141,8 +141,33 @@ fn ot_pair(s: const u8[:], glyphs: PositionedGlyph[:], a: i64, b: i64) -> i64 {
     if v2 != 0 { b - a + 1 } else { b - a }
 }
 
-fn ot_ligature(s: const u8[:], run: GlyphRun&, at: i64, coverage: i64, count: i64, budget: i64&) -> bool {
+// GSUB may match a base and a later mark across non-participating marks.
+// Leave skipped marks in logical order for the subsequent GPOS pass.
+struct LigatureFilter { flags: i64, classes: const u8[:], marks: const u8[:], attachment: const u8[:] }
+fn skip_component(filter: LigatureFilter, id: i64) -> bool {
+    if filter.flags == 0 { return false; }
+    let kind = ot_index(filter.classes, id, true);
+    if kind == 1 { return (filter.flags & 2) != 0; }
+    if kind == 2 { return (filter.flags & 4) != 0; }
+    if kind != 3 { return false; }
+    if (filter.flags & 8) != 0 { return true; }
+    if (filter.flags & 16) != 0 { return ot_index(filter.marks, id) < 0; }
+    filter.flags >= 256 && ot_index(filter.attachment, id, true) != filter.flags / 256
+}
+fn ot_ligature(s: const u8[:], gdef: const u8[:], lookup: const u8[:], run: GlyphRun&, at: i64, coverage: i64, count: i64, budget: i64&) -> bool {
     if s.len < 6 || tt16(s, 0) != 1 || coverage >= tt16(s, 4) { return false; }
+    let flags = tt16(lookup, 2);
+    var filter = LigatureFilter { flags, ot_child(gdef, 4), gdef[..0], ot_child(gdef, 10) };
+    if flags != 0 {
+        if (flags & 224) != 0 || filter.classes.len == 0 { return false; }
+        if (flags & 16) != 0 {
+            let offset = 6 + 2 * tt16(lookup, 4);
+            if offset + 2 > lookup.len { return false; }
+            filter.marks = mark_filter(gdef, tt16(lookup, offset));
+            if filter.marks.len == 0 { return false; }
+        } else if flags >= 256 && filter.attachment.len == 0 { return false; }
+        if filter.skip_component(run.glyphs[at].id) { return false; }
+    }
     let group = ot_child(s, 6 + 2 * coverage);
     if group.len < 2 { return false; }
     for i in tt16(group, 0) {
@@ -153,16 +178,33 @@ fn ot_ligature(s: const u8[:], run: GlyphRun&, at: i64, coverage: i64, count: i6
         let id = tt16(lig, 0);
         let n = tt16(lig, 2);
         if id >= count || n < 2 || n > run.glyphs.len - at || 2 + 2 * n > lig.len { continue; }
-        var match_all = true;
-        for j in 1..n {
+        var pos = at + 1;
+        var matched = 1;
+        while matched < n && pos < run.glyphs.len {
             budget--;
             if budget < 0 { return false; }
-            if tt16(lig, 2 + 2 * j) != run.glyphs[at + j].id { match_all = false; break; }
+            let component = run.glyphs[pos].id;
+            if !filter.skip_component(component) {
+                if tt16(lig, 2 + 2 * matched) != component { break; }
+                matched++;
+            }
+            pos++;
         }
-        if !match_all { continue; }
+        if matched != n { continue; }
         run.glyphs[at].id = id;
-        run.glyphs[at].end = run.glyphs[at + n - 1].end;
-        for j in at + n..run.glyphs.len { run.glyphs[j - n + 1] = run.glyphs[j]; }
+        run.glyphs[at].end = run.glyphs[pos - 1].end;
+        var write = at + 1;
+        if pos > at + n {
+            for j in at + 1..pos {
+                if filter.skip_component(run.glyphs[j].id) {
+                    run.glyphs[write] = run.glyphs[j];
+                    run.glyphs[write].start = run.glyphs[at].start;
+                    run.glyphs[write].end = run.glyphs[at].end;
+                    write++;
+                }
+            }
+        }
+        for j in pos..run.glyphs.len { run.glyphs[write] = run.glyphs[j]; write++; }
         for j in 1..n { let removed = run.glyphs.pop(); }
         return true;
     }
@@ -236,8 +278,9 @@ fn ot_context(s: const u8[:], glyphs: const PositionedGlyph[:], at: i64, chain: 
     }
     return 0, empty;
 }
-recursive fn ot_substitute(list: const u8[:], lookup: const u8[:], run: GlyphRun&, at: i64, count: i64, budget: i64&, depth: i64) -> i64 {
-    if depth >= 8 || lookup.len < 6 || tt16(lookup, 2) != 0 { return 0; }
+recursive fn ot_substitute(gdef: const u8[:], list: const u8[:], lookup: const u8[:], run: GlyphRun&, at: i64, count: i64, budget: i64&, depth: i64) -> i64 {
+    if depth >= 8 || lookup.len < 6 || at < 0 || at >= run.glyphs.len { return 0; }
+    let flags = tt16(lookup, 2);
     for i in tt16(lookup, 4) {
         budget--;
         if budget < 0 { return 0; }
@@ -251,6 +294,7 @@ recursive fn ot_substitute(list: const u8[:], lookup: const u8[:], run: GlyphRun
         }
         if s.len < 6 { continue; }
         if kind == 5 || kind == 6 {
+            if flags != 0 { continue; }
             let n, records = ot_context(s, run.glyphs, at, kind == 6, budget);
             if n == 0 { continue; }
             // A matched rule with no records suppresses later rules.
@@ -262,7 +306,7 @@ recursive fn ot_substitute(list: const u8[:], lookup: const u8[:], run: GlyphRun
                 if index >= end { continue; }
                 let nested = ot_item(list, tt16(records, 2 + 4 * j));
                 let before = run.glyphs.len;
-                let step = ot_substitute(list, nested, run, index, count, budget, depth + 1);
+                let step = ot_substitute(gdef, list, nested, run, index, count, budget, depth + 1);
                 end = max(at, end - (before - run.glyphs.len));
             }
             return max(1, end - at);
@@ -270,8 +314,8 @@ recursive fn ot_substitute(list: const u8[:], lookup: const u8[:], run: GlyphRun
         let id = run.glyphs[at].id;
         let coverage = ot_index(ot_child(s, 2), id);
         if coverage < 0 { continue; }
-        if kind == 4 && ot_ligature(s, run, at, coverage, count, budget) { return 1; }
-        if kind == 1 {
+        if kind == 4 && ot_ligature(s, gdef, lookup, run, at, coverage, count, budget) { return 1; }
+        if kind == 1 && flags == 0 {
             var next = count;
             if tt16(s, 0) == 1 { next = (id + tt16(s, 4)) % 65536; }
             if tt16(s, 0) == 2 && coverage < tt16(s, 4) && 8 + 2 * coverage <= s.len {
@@ -282,13 +326,13 @@ recursive fn ot_substitute(list: const u8[:], lookup: const u8[:], run: GlyphRun
     }
     0
 }
-fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool) -> bool {
+fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool, script_tag: const u8[:] = "latn") -> bool {
     let table = if substitutions { face.substitutions } else { face.positions };
     if table.len == 0 { return true; }
     let list = ot_child(table, 8);
     let classes = ot_child(face.definitions, 4);
     var active = [false; 1024];
-    if !ot_plan(table, substitutions, active) || list.len < 2 { return false; }
+    if !ot_plan(table, substitutions, active, script_tag) || list.len < 2 { return false; }
     var budget = 2000000;
     for i in active.len {
         if !active[i] { continue; }
@@ -309,7 +353,7 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool) -> bool {
             budget--;
             if budget < 0 { return false; }
             if substitutions {
-                let step = ot_substitute(list, lookup, run, at, face.count, budget, 0);
+                let step = ot_substitute(face.definitions, list, lookup, run, at, face.count, budget, 0);
                 at += max(1, step);
                 continue;
             }
@@ -337,7 +381,10 @@ fn ot_apply(face: TrueTypeFace, run: GlyphRun&, substitutions: bool) -> bool {
     budget >= 0
 }
 fn shape_latin(face: TrueTypeFace, text: const u8[:], out: GlyphRun&) -> bool {
-    if text.len > 4096 || !valid_utf8(text) { return false; }
+    face.shape_script(text, out, "latn")
+}
+fn shape_script(face: TrueTypeFace, text: const u8[:], out: GlyphRun&, script_tag: const u8[:]) -> bool {
+    if script_tag.len != 4 || text.len > 4096 || !valid_utf8(text) { return false; }
     var run = GlyphRun { .. };
     var at = 0;
     while at < text.len {
@@ -347,9 +394,9 @@ fn shape_latin(face: TrueTypeFace, text: const u8[:], out: GlyphRun&) -> bool {
         run.glyphs.push(PositionedGlyph { id: id, start: at, end: at + n, .. });
         at += n;
     }
-    if !face.ot_apply(run, true) { return false; }
+    if !face.ot_apply(run, true, script_tag) { return false; }
     for i in run.glyphs.len { run.glyphs[i].advance = face.glyph_advance(run.glyphs[i].id); }
-    if !face.ot_apply(run, false) { return false; }
+    if !face.ot_apply(run, false, script_tag) { return false; }
     out.glyphs.clear();
     out.glyphs.append(run.glyphs);
     out.width = 0;

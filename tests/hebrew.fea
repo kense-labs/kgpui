@@ -1,0 +1,20 @@
+# Original geometric outlines from fallback.ttf. The second mark copies
+# acute. Map alef, bet, gimel to arch, ring, pair and U+05B0/U+05BC to
+# acute/dot. Parentheses and digits 1/2 use arch/ring.
+languagesystem hebr dflt;
+@Dot = [dot];
+markClass acute <anchor 100 0> @TOP;
+markClass dot <anchor 50 0> @DOTS;
+feature ccmp {
+    lookupflag UseMarkFilteringSet @Dot;
+    sub arch dot by pair;
+} ccmp;
+feature mark {
+    pos base arch <anchor 400 800> mark @TOP;
+    pos base pair <anchor 500 800> mark @TOP;
+    pos base ring <anchor 100 0> mark @DOTS;
+} mark;
+feature mkmk {
+    lookupflag UseMarkFilteringSet @TOP;
+    pos mark acute <anchor 120 250> mark @TOP;
+} mkmk;

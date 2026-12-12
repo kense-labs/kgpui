@@ -25,17 +25,22 @@ fn covering_face(faces: const TrueTypeFace[:], cluster: const u8[:]) -> i64 {
     }
     -1
 }
-fn append_label_run(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, text: const u8[:], base: i64) -> bool {
+fn append_label_run(layout: LabelLayout&, face: TrueTypeFace, index: i64, size: f32, text: const u8[:], base: i64, script_tag: const u8[:] = "latn", odd: bool = false) -> bool {
     var run = GlyphRun { .. };
-    if !face.shape_latin(text, run) { return false; }
+    if !face.shape_script(text, run, script_tag) { return false; }
     let unit = size / face.units;
     layout.ascent = max(layout.ascent, face.ascent * unit);
     layout.descent = min(layout.descent, face.descent * unit);
     let x = layout.width;
     var pen = 0;
+    var base_pen = 0;
     for g in run.glyphs {
+        // A zero-advance RTL mark without an anchor precedes the base
+        // in visual order. Attached marks already carry the GPOS delta.
+        if g.advance != 0 { base_pen = pen; }
+        let origin = if odd && g.advance == 0 && !g.attached { base_pen } else { pen };
         layout.glyphs.push(LabelGlyph { index, g.id, base + g.start, base + g.end,
-            x + (pen + g.dx) * unit, -g.dy * unit, g.advance * unit });
+            x + (origin + g.dx) * unit, -g.dy * unit, g.advance * unit });
         pen += g.advance;
     }
     layout.width = x + pen * unit;
@@ -86,17 +91,16 @@ fn label_stops(layout: LabelLayout&, edges: const i64[:]) {
     }
     if !layout.truncated && layout.stops.len > 1 { layout.stops[layout.stops.len - 1].x = layout.width; }
 }
-fn fit_prefix(layout: LabelLayout&, faces: const TrueTypeFace[:], text: const u8[:], size: f32, cut: i64) -> bool {
-    let face = covering_face(faces, "…");
-    if face < 0 || !layout.compose_label(faces, text[..cut], size) { return false; }
-    // Keep the synthetic suffix separate from the last source cluster.
-    if !layout.append_label_run(faces[face], face, size, "…", cut) { return false; }
-    layout.truncated = true;
-    layout.glyphs[layout.glyphs.len - 1].end = text.len;
+fn compose_prefix(layout: LabelLayout&, faces: const TrueTypeFace[:], text: const u8[:], size: f32, edges: const i64[:], visual: bool, base: i64) -> bool {
+    if visual { return layout.compose_visual(faces, text, size, edges, base); }
+    let cut = edges[edges.len - 1];
+    if !layout.compose_label(faces, text[..cut], size) { return false; }
+    layout.truncated = cut < text.len;
+    if layout.truncated && !layout.visual_ellipsis(faces, size, text.len) { return false; }
     true
 }
 // A negative limit disables ellipsis. Keep the previous layout on failure.
-fn layout_label(out: LabelLayout&, faces: const TrueTypeFace[:], text: const u8[:], size: f32, limit: f32 = -1) -> bool {
+fn layout_label(out: LabelLayout&, faces: const TrueTypeFace[:], text: const u8[:], size: f32, limit: f32 = -1, direction: Direction = Direction.Auto) -> bool {
     if faces.len == 0 || faces.len > 64 || text.len > 4096 || !valid_utf8(text) ||
         !(size > 0 && size <= 4096) || !is_finite(limit) { return false; }
     for face in faces { if face.units <= 0 { return false; } }
@@ -108,19 +112,20 @@ fn layout_label(out: LabelLayout&, faces: const TrueTypeFace[:], text: const u8[
         edges.push(at);
     }
     var layout = LabelLayout { .. };
-    if !layout.compose_label(faces, text, size) { return false; }
+    let use_bidi, base = label_direction(text, direction);
+    if !layout.compose_prefix(faces, text, size, edges, use_bidi, base) { return false; }
     if limit >= 0 && layout.width > limit {
-        if !layout.fit_prefix(faces, text, size, 0) || layout.width > limit { return false; }
+        if !layout.compose_prefix(faces, text, size, edges[..1], use_bidi, base) || layout.width > limit { return false; }
         var lo = 0;
         var hi = edges.len - 1;
         while lo + 1 < hi {
             let mid = (lo + hi) / 2;
-            if !layout.fit_prefix(faces, text, size, edges[mid]) { return false; }
+            if !layout.compose_prefix(faces, text, size, edges[..mid + 1], use_bidi, base) { return false; }
             if layout.width <= limit { lo = mid; } else { hi = mid; }
         }
-        if layout.visible != edges[lo] && !layout.fit_prefix(faces, text, size, edges[lo]) { return false; }
+        if layout.visible != edges[lo] && !layout.compose_prefix(faces, text, size, edges[..lo + 1], use_bidi, base) { return false; }
     }
-    layout.label_stops(edges);
+    if !use_bidi { layout.label_stops(edges); }
     out.glyphs.clear();
     out.glyphs.append(layout.glyphs);
     out.stops.clear();
@@ -132,11 +137,31 @@ fn layout_label(out: LabelLayout&, faces: const TrueTypeFace[:], text: const u8[
     out.truncated = layout.truncated;
     true
 }
-fn label_hit(layout: LabelLayout&, x: f32) -> i64 {
+// Direction changes can give one byte boundary two visual positions,
+// or two boundaries a common position. Choose a side explicitly.
+fn label_caret(layout: LabelLayout&, offset: i64, prefer_left: bool = false) -> f32 {
+    var position: f32 = -1;
+    for stop in layout.stops {
+        if stop.offset == offset {
+            position = stop.x;
+            if prefer_left { break; }
+        }
+    }
+    position
+}
+fn label_hit(layout: LabelLayout&, x: f32, prefer_left: bool = false) -> i64 {
     if layout.stops.len == 0 || !is_finite(x) { return 0; }
+    if layout.truncated && layout.glyphs.len > 0 {
+        let first = layout.glyphs[0];
+        let last = layout.glyphs[layout.glyphs.len - 1];
+        if first.start == layout.visible && x <= first.advance { return layout.visible; }
+        if last.start == layout.visible && x >= layout.width - last.advance { return layout.visible; }
+    }
     var nearest = 0;
     for i in 1..layout.stops.len {
-        if abs(layout.stops[i].x - x) <= abs(layout.stops[nearest].x - x) { nearest = i; }
+        let distance = abs(layout.stops[i].x - x);
+        let previous = abs(layout.stops[nearest].x - x);
+        if distance < previous || (distance == previous && !prefer_left) { nearest = i; }
     }
     layout.stops[nearest].offset
 }

@@ -15,13 +15,13 @@ fn rasterize_label_fonts(scene: Scene&, index: i64, faces: const TrueTypeFace[:]
     var bitmap = StrokeMask { .. };
     match cmd.paint {
         Text t => {
-            if t.rtl || t.start < 0 || t.length < 1 || t.length > 4096 || t.start > scene.bytes.len - t.length { return false; }
+            if t.start < 0 || t.length < 1 || t.length > 4096 || t.start > scene.bytes.len - t.length { return false; }
             let text = scene.bytes[t.start..t.start + t.length];
             let size = (if t.size > 0 { t.size } else { default_size }) * scale;
             if !(size > 0 && size <= 4096) { return false; }
             var layout = LabelLayout { .. };
             let limit: f32 = if t.ellipsis { r.w * scale } else { -1.0 };
-            if !layout.layout_label(faces, text, size, limit) { return false; }
+            if !layout.layout_label(faces, text, size, limit, if t.rtl { Direction.Rtl } else { Direction.Ltr }) { return false; }
             if !bitmap.label_mask(layout, faces, size, r, scale, t.left) { return false; }
         },
         _ => { return false; },

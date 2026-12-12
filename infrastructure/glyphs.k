@@ -89,11 +89,10 @@ fn draw_label(images: Images&, ctx: ui::Context, c: kgpui::Command, text: const 
     var draws: GlyphDraw[>..] = [];
     match c.paint {
         Text t => {
-            if t.rtl { return false; }
             let size = (if t.size > 0 { t.size } else { fonts.default_size }) * scale;
             let limit: f32 = if t.ellipsis { r.w * scale } else { -1.0 };
             var layout = kgpui::LabelLayout { .. };
-            if !layout.layout_label(fonts.faces, text, size, limit) { return false; }
+            if !layout.layout_label(fonts.faces, text, size, limit, if t.rtl { kgpui::Direction.Rtl } else { kgpui::Direction.Ltr }) { return false; }
             let x = r.x * scale + (if t.left { 0.0 } else { (r.w * scale - layout.width) / 2 });
             let y = r.y * scale + (r.h * scale + layout.ascent + layout.descent) / 2;
             for glyph in layout.glyphs {
