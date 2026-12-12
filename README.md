@@ -72,7 +72,15 @@ On macOS, import `kgpui.macos` and call `menus.install(bar)` on a `macos::MenuHo
 
 Drain before replacing the menu. A successful installation discards commands from the previous snapshot. A failed validation keeps the installed menu. Reinstall after changing labels, checkmarks, shortcuts or enabled state. Call `menus.close()` before shutting down the host to restore the previous menu. AppKit can retain the first Services menu for the process lifetime, so the adapter moves it between menu trees and restores its original parent.
 
-See [the native example](examples/menu.k). The View menu toggles the background with Command+B and resets it with Command+R. It uses the optional K v0.4.1 toolchain described below. This adapter covers the process menu bar. Dock menus and forwarding commands between window processes are still open.
+See [the native example](examples/menu.k). The View menu toggles the background with Command+B and resets it with Command+R. It uses the optional K v0.4.1 toolchain described below. Dock menus remain open.
+
+### Menus in multiple windows
+
+For native AppKit menus in compiled multiwindow applications, import `kgpui.macos_windows` and call `if macos_windows::serve() { return; }` before creating the app. This optional entry point needs the same K v0.4.1 toolchain and graphics packages as the native example. The portable `windows::serve()` entry point returns a negative acknowledgement for menu installations.
+
+Call `surface.set_menus(app, bar)` for each open surface. After `surface.begin_frame`, read `surface.actions` for ordinary and menu actions and `surface.menu_opened` for menu-open notifications. Call `surface.remove_menus(app)` to restore the child's original menu. Replacement and removal discard pending menu commands. Only the focused, active, drawable window receives commands. Each child has its own menu installation, even if two surfaces use the same item indices.
+
+The [two-window test](tests/window_menus.k) exercises native AppKit dispatch through the hidden-window test hook, action ordering, GPU readback and window reuse. Commands are ordered at graphics polling boundaries. The graphics backend does not expose finer timing within a single event batch.
 
 ## System cursors
 

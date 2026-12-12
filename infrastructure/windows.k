@@ -6,7 +6,7 @@ import os;
 import std;
 import binary;
 
-let CHILD = "--kgpui-window-v1";
+let CHILD = "--kgpui-window-v2";
 let BEGIN:    u8 = 1;
 let DRAW:     u8 = 2;
 let REPLAY:   u8 = 3;
@@ -67,6 +67,7 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
+    menu_route: kgpui::MenuRoute, menu_map: i64[>..<], menu_events: desktop::CommandAt[>..<], menu_opened: bool, menu_version: i64,
     next_route: i64,
     cursor:     desktop::CursorState,
     process:    i64, fd: i64, owner: kgpui::Entity<kgpui::Window>,
@@ -127,6 +128,11 @@ fn close<G>(s: Surface&, app: kgpui::App<G>&) {
     s.events.clear();
     s.actions.clear();
     s.routes.clear();
+    s.menu_route = kgpui::MenuRoute { .. };
+    s.menu_map.clear();
+    s.menu_events.clear();
+    s.menu_version = 0;
+    s.menu_opened = false;
 }
 
 fn write_event(data: u8[>..]&, e: gfx::Event) {
@@ -160,14 +166,35 @@ fn read_event(c: Cursor&) -> gfx::Event {
 fn collect_frame(s: Surface&) -> bool {
     let request = [BEGIN];
     var reply: u8[>..] = [];
-    if !send_packet(s.fd, request) || !receive(s.fd, reply) || reply.len < 13 || (reply.len - 13) % 38 != 0 || reply.len > 13 + 38 * 65536 { return false; }
+    if !send_packet(s.fd, request) || !receive(s.fd, reply) { return false; }
+    s.decode_frame(reply)
+}
+fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
     var c = Cursor { bytes: reply, .. };
     s.viewport.w = c.scalar();
     s.viewport.h = c.scalar();
     s.scale = c.scalar();
-    s.focused = c.byte() != 0;
+    let focus = c.byte();
+    if focus > 1 { return false; }
+    s.focused = focus == 1;
+    let event_count = c.number();
+    s.menu_version = c.long();
+    let opened = c.byte();
+    let menus = c.number();
+    if c.failed || event_count > 65536 || menus > MAX_MENU_EVENTS || opened > 1 || s.menu_version < 0 ||
+        reply.len - c.pos != 38 * event_count + 8 * menus { return false; }
+    s.menu_opened = opened != 0;
     s.events.clear();
-    for i in 0..(reply.len - 13) / 38 { s.events.push(c.read_event()); }
+    for i in event_count { s.events.push(c.read_event()); }
+    s.menu_events.clear();
+    var previous = 0;
+    for i in menus {
+        let before = c.number();
+        let slot = c.number();
+        if before < previous || before > event_count || slot < 1 || slot > kgpui::MENU_LIMIT { return false; }
+        previous = before;
+        s.menu_events.push(desktop::CommandAt { before, slot });
+    }
     c.done()
 }
 fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:]) -> bool {
@@ -183,10 +210,12 @@ fn begin_frame<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&, bindings
         return false;
     }
     s.next_route = 0;
-    let changed = desktop::route_with_edits(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes);
+    s.resolve_menus(app);
+    let changed = desktop::route_with_edits(tree, app.entries[s.owner.slot].value.input, s.pointer, s.actions, bindings, s.events, s.focused, s.routes, s.menu_events);
+    s.menu_events.clear();
     let shape = s.cursor.cursor_frame(tree, s.pointer, s.events, s.routes, s.focused);
     let applied = s.update_cursor(shape);
-    if resized || changed || !s.cached { let redraw = app.request_frame(s.owner); }
+    if resized || changed || s.menu_opened || !s.cached { let redraw = app.request_frame(s.owner); }
     s.drawing = true;
     true
 }
@@ -382,14 +411,20 @@ fn pump(events: gfx::Event[>..<]&) -> bool {
     events.append(batch);
     true
 }
-fn report(fd: i64, events: const gfx::Event[:]) -> bool {
+fn report(fd: i64, events: const gfx::Event[:], generation: i64, opened: bool, menus: const desktop::CommandAt[:]) -> bool {
+    if menus.len > MAX_MENU_EVENTS { return false; }
     var reply: u8[>..] = [];
     let size = gfx::screen_size();
     binary::write_f32le(reply, size.x);
     binary::write_f32le(reply, size.y);
     binary::write_f32le(reply, gfx::display_scale());
     reply.push(if gfx::focused() { 1 } else { 0 });
+    put(reply, events.len);
+    binary::write_i64le(reply, generation);
+    reply.push(if opened { 1 } else { 0 });
+    put(reply, menus.len);
     for e in events { write_event(reply, e); }
+    for command in menus { put(reply, command.before); put(reply, command.id); }
     send_packet(fd, reply)
 }
 fn display(ctx: ui::Context, images: desktop::Images&, scene: kgpui::Scene&, fonts: desktop::Fonts) {
@@ -398,7 +433,7 @@ fn display(ctx: ui::Context, images: desktop::Images&, scene: kgpui::Scene&, fon
     ui::input_from_gfx(ctx);
     desktop::present(ctx, scene, kgpui::Rect { 0, 0, size.x, size.y }, images, gfx::time(), fonts);
 }
-fn run_child(fonts: desktop::Fonts) {
+fn run_child<F>(fonts: desktop::Fonts) {
     var config: u8[>..] = [];
     read_stdin(config);
     if config.len < 45 || config.len > 4141 { return; }
@@ -415,6 +450,13 @@ fn run_child(fonts: desktop::Fonts) {
     let opened = if config[44] == 2 { gfx::open_headless(width, height) } else { gfx::open(config[45..], width, height, flags) };
     if !opened { return; }
     defer gfx::close();
+    var bar = kgpui::MenuBar { .. };
+    var menu_events: i64[>..<] = [];
+    var generation = 0;
+    var has_menu = false;
+    var will_open = false;
+    var commands: desktop::CommandAt[>..<] = [];
+    defer { if has_menu { let removed = F(REMOVE_MENU, bar, -1, menu_events); } }
     let ctx = ui::create(14);
     if ctx.id == 0 { return; }
     defer ui::destroy(ctx);
@@ -428,21 +470,53 @@ fn run_child(fonts: desktop::Fonts) {
     loop {
         let ready = net::poll_read(fd, 16);
         if ready < 0 { return; }
-        if ready == 0 {
-            if !pump(events) { return; }
-            if cached { display(ctx, images, scene, fonts); }
-            continue;
-        }
         var packet: u8[>..] = [];
-        if !receive(fd, packet) { return; }
-        let kind = packet[0];
-        if kind == BEGIN {
-            if pending || !pump(events) || !report(fd, events) { return; }
-            events.clear();
-            pending = true;
+        if ready != 0 && !receive(fd, packet) { return; }
+        let kind = if ready == 0 { 0 as u8 } else { packet[0] };
+        if kind == BEGIN && pending { return; }
+        if ready == 0 || kind == BEGIN || kind == PERFORM_MENU {
+            if !pump(events) { return; }
+            var performed = false;
+            if kind == PERFORM_MENU && has_menu && hidden && packet.len == 5 {
+                let index: i64 = binary::u32le(packet, 1);
+                performed = F(kind, bar, index, menu_events);
+            }
+            if has_menu {
+                menu_events.clear();
+                let opened_now = F(POLL_MENU, bar, -1, menu_events);
+                will_open = opened_now || will_open;
+                if commands.len + menu_events.len > MAX_MENU_EVENTS { return; }
+                for slot in menu_events { commands.push(desktop::CommandAt { events.len, slot }); }
+            }
+            if ready == 0 {
+                if cached { display(ctx, images, scene, fonts); }
+            } else if kind == PERFORM_MENU {
+                let response = [if performed { 1 as u8 } else { 0 as u8 }];
+                if !send_packet(fd, response) { return; }
+            } else {
+                if !report(fd, events, generation, will_open, commands) { return; }
+                events.clear();
+                commands.clear();
+                will_open = false;
+                pending = true;
+            }
             continue;
         }
         let ack = [1 as u8];
+        if kind == INSTALL_MENU || kind == REMOVE_MENU {
+            var ok = false;
+            if kind == INSTALL_MENU {
+                ok = decode_menu(packet[1..], bar) && F(kind, bar, -1, menu_events);
+                if ok { generation++; has_menu = true; }
+            } else if kind == REMOVE_MENU && has_menu && packet.len == 1 {
+                ok = F(kind, bar, -1, menu_events);
+                if ok { generation++; has_menu = false; }
+            }
+            if ok { commands.clear(); will_open = false; }
+            let response = [if ok { 1 as u8 } else { 0 as u8 }];
+            if !send_packet(fd, response) { return; }
+            continue;
+        }
         if kind == DRAW || kind == REPLAY {
             if !pending { return; }
             if kind == DRAW {
@@ -522,7 +596,7 @@ fn run_child(fonts: desktop::Fonts) {
 // Call before opening graphics or starting workers in a compiled application.
 fn serve(fonts: desktop::Fonts = desktop::Fonts { faces: [], .. }) -> bool {
     if !is_child() { return false; }
-    run_child(fonts);
+    run_child(fonts) { kind, bar, index, commands => false }
     true
 }
 fn is_child() -> bool {

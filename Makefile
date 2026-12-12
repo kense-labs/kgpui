@@ -23,7 +23,7 @@ test: check
 	cmp target/expected.txt target/actual.txt
 
 check: boundaries
-	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/menu.k infrastructure/macos/pasteboard.k tests examples verification
+	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/menu.k infrastructure/macos/window_menus.k infrastructure/macos/pasteboard.k tests examples verification
 
 boundaries:
 	$(K) --debug verification/layers.k -- *.k $$(find domain application presentation infrastructure -name '*.k' -type f)
@@ -45,7 +45,7 @@ boundaries:
 
 macos:
 	@mkdir -p target
-	$(K_MACOS) format --check macos.k infrastructure/macos tests/pasteboard.k tests/menu_macos.k examples/menu.k
+	$(K_MACOS) format --check macos.k macos_windows.k infrastructure/macos tests/window_menus.k tests/pasteboard.k tests/menu_macos.k examples/menu.k
 	$(K_MACOS) --debug tests/menu_macos.k
 	$(K_MACOS) build tests/menu_macos.k -o target/menu-macos
 	target/menu-macos
@@ -60,7 +60,7 @@ macos-desktop:
 	    mkdir "$$work/app" "$$work/ui"; ln -s "$$PWD" "$$work/kgpui"; \
 	    ln -s "$$(cd "$(GFX_PACKAGE)" && pwd)" "$$work/gfx"; cp "$$work/gfx/ui.k" "$$work/ui/"; \
 	  fi; \
-	  for program in tests/pasteboard_gpu.k examples/menu.k; do \
+	  for program in tests/pasteboard_gpu.k examples/menu.k tests/window_menus.k; do \
 	    source="$$program"; output="target/$$(basename "$$program" .k)-mac"; \
 	    if test -n "$(GFX_PACKAGE)"; then \
 	      source="$$work/app/$$(basename "$$program")"; \
@@ -73,6 +73,7 @@ desktop:
 	@mkdir -p target
 	$(K) build --debug tests/clipboard_windows.k -o target/clipboard-windows
 	target/clipboard-windows
+	$(K) --debug tests/menu_wire.k
 	$(K) build --debug tests/windows.k -o target/windows
 	target/windows
 	$(K) build --debug examples/windows.k -o target/windows-example

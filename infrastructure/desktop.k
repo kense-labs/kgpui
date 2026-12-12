@@ -15,8 +15,10 @@ fn route_events(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, act
     var routes: EditRoute[>..<] = [];
     route_with_edits(tree, state, pointer, actions, bindings, events, focused, routes)
 }
+// A native command occurs between two graphics input batches.
+struct CommandAt { before: i64, id: i64 }
 struct EditRoute { target: i64, blur: i64, keyboard_action: bool }
-fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&) -> bool {
+fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:] = []) -> bool {
     routes.clear();
     routes.resize(events.len, EditRoute { .. });
     var batch = kgpui::begin_input(state, kgpui::Point { pointer.x, pointer.y }, actions);
@@ -30,11 +32,17 @@ fn route_with_edits(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&,
         batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions);
     }
     else {
-        for i in events.len {
+        var next = 0;
+        for i in 0..events.len + 1 {
+            if batch.blurred { break; }
+            while next < commands.len && commands[next].before == i {
+                if commands[next].id > 0 { actions.push(commands[next].id); }
+                next++;
+            }
+            if i == events.len { break; }
             let e = events[i];
             let focus = state.focus;
             let before = actions.len;
-            if batch.blurred { break; }
             if e.kind == gfx::EVENT_FOCUS_LOST {
                 batch.route(tree, state, kgpui::WindowInput.Blur, bindings, actions);
             } else if e.kind == gfx::EVENT_MOUSE_BUTTON || e.kind == gfx::EVENT_MOUSE_MOTION {

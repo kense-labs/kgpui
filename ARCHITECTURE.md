@@ -10,7 +10,9 @@ The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) compos
 
 ```mermaid
 flowchart TD
-  windows[Native window processes] --> desktop
+  macWindows[AppKit window entry] --> windows[Native window processes]
+  macWindows --> macos
+  windows --> desktop
   desktop[Desktop] --> app[Application]
   desktop --> view[Presentation]
   browser[Browser protocol] --> view
@@ -60,6 +62,8 @@ The [editing domain](domain/editing/ime.k) tracks a provisional splice against t
 ## Menu ownership
 
 The [interaction model](domain/interaction/menu.k) owns a parent-before-child list and a byte buffer for labels. The macOS adapter builds the complete menu offscreen and installs one process-wide snapshot. Native callbacks enqueue tagged item indices. The installation generation prevents a delayed callback from selecting the same index in a new menu. The [application handler](application/menu.k) separately verifies the window generation and activation before requesting a frame. No native callback holds a reference to the application or editor.
+
+The optional `kgpui.macos_windows` entry connects the portable child loop to a process-local AppKit menu. The [wire codec](infrastructure/window_menu.k) transmits validated labels and options. The parent retains application action IDs, which can exceed 32 bits. The child returns one-based item slots tagged with the number of preceding graphics events. Installation versions advance only after a successful change. The parent checks the source window and version before merging commands with the input stream. The [bounded model](verification/MenuTransport.tla) compares that merge to direct event dispatch.
 
 ## Clipboard ownership
 
