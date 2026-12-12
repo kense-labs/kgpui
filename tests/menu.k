@@ -1,6 +1,12 @@
 import kgpui from "..";
 import std;
 fn main() {
+    var dock = kgpui::MenuBar { dock: true, .. };
+    assert(dock.add_menu_action(-1, "Show", 1) == 0 && dock.add_separator(-1) == 1);
+    let group = dock.add_menu(-1, "More");
+    assert(group == 2 && dock.add_services(group, "Services") == -1 && dock.valid_menu());
+    dock.dock = false;
+    assert(!dock.valid_menu());
     var bar = kgpui::MenuBar { .. };
     assert(bar.add_menu_action(-1, "Orphan", 1) == -1 && !bar.valid_menu());
     let root = bar.add_menu(-1, "应用");

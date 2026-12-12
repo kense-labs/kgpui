@@ -63,6 +63,8 @@ The [editing domain](domain/editing/ime.k) tracks a provisional splice against t
 
 The [interaction model](domain/interaction/menu.k) owns a parent-before-child list and a byte buffer for labels. The macOS adapter builds the complete menu offscreen and installs one process-wide snapshot. Native callbacks enqueue tagged item indices. The installation generation prevents a delayed callback from selecting the same index in a new menu. The [application handler](application/menu.k) separately verifies the window generation and activation before requesting a frame. No native callback holds a reference to the application or editor.
 
+The [Dock adapter](infrastructure/macos/dock.k) shares the native item builder and generation counter with the main menu. It keeps a separate root, queue and lifetime for application commands. Its delegate proxy forwards callbacks to the previous delegate and restores that delegate on close only while the proxy still owns the slot. The [Dock model](verification/Dock.tla) checks callback isolation and delegate ownership over four installations, including external replacement.
+
 The optional `kgpui.macos_windows` entry connects the portable child loop to a process-local AppKit menu. The [wire codec](infrastructure/window_menu.k) transmits validated labels and options. The parent retains application action IDs, which can exceed 32 bits. The child returns one-based item slots tagged with the number of preceding graphics events. Installation versions advance only after a successful change. The parent checks the source window and version before merging commands with the input stream. The [bounded model](verification/MenuTransport.tla) compares that merge to direct event dispatch.
 
 ## Clipboard ownership

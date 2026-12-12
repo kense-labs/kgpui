@@ -9,7 +9,7 @@ let PERFORM_MENU: u8 = 20;
 let POLL_MENU:    u8 = 21;
 let MAX_MENU_EVENTS = 65536;
 fn encode_menu(bar: kgpui::MenuBar&, out: u8[>..]&) -> bool {
-    if !bar.valid_menu() || out.len + 4 + 16 * bar.items.len + bar.bytes.len > MAX_PACKET { return false; }
+    if bar.dock || !bar.valid_menu() || out.len + 4 + 16 * bar.items.len + bar.bytes.len > MAX_PACKET { return false; }
     put(out, bar.items.len);
     for e in bar.items {
         put(out, e.parent + 1);

@@ -23,7 +23,7 @@ test: check
 	cmp target/expected.txt target/actual.txt
 
 check: boundaries
-	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/menu.k infrastructure/macos/window_menus.k infrastructure/macos/pasteboard.k tests examples verification
+	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/dock.k infrastructure/macos/menu.k infrastructure/macos/window_menus.k infrastructure/macos/pasteboard.k tests examples verification
 
 boundaries:
 	$(K) --debug verification/layers.k -- *.k $$(find domain application presentation infrastructure -name '*.k' -type f)
@@ -45,7 +45,10 @@ boundaries:
 
 macos:
 	@mkdir -p target
-	$(K_MACOS) format --check macos.k macos_windows.k infrastructure/macos tests/window_menus.k tests/pasteboard.k tests/menu_macos.k examples/menu.k
+	$(K_MACOS) format --check macos.k macos_windows.k infrastructure/macos tests/window_menus.k tests/pasteboard.k tests/menu_macos.k tests/dock_macos.k examples/menu.k
+	$(K_MACOS) --debug tests/dock_macos.k
+	$(K_MACOS) build tests/dock_macos.k -o target/dock-macos
+	target/dock-macos
 	$(K_MACOS) --debug tests/menu_macos.k
 	$(K_MACOS) build tests/menu_macos.k -o target/menu-macos
 	target/menu-macos

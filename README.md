@@ -72,7 +72,13 @@ On macOS, import `kgpui.macos` and call `menus.install(bar)` on a `macos::MenuHo
 
 Drain before replacing the menu. A successful installation discards commands from the previous snapshot. A failed validation keeps the installed menu. Reinstall after changing labels, checkmarks, shortcuts or enabled state. Call `menus.close()` before shutting down the host to restore the previous menu. AppKit can retain the first Services menu for the process lifetime, so the adapter moves it between menu trees and restores its original parent.
 
-See [the native example](examples/menu.k). The View menu toggles the background with Command+B and resets it with Command+R. It uses the optional K v0.4.1 toolchain described below. Dock menus remain open.
+See [the native example](examples/menu.k). The View menu toggles the background with Command+B and resets it with Command+R. It uses the optional K v0.4.1 toolchain described below.
+
+### Dock menus on macOS
+
+Create a separate `kgpui::MenuBar { dock: true, .. }` and install it with a `macos::DockHost`. The Dock accepts actions, separators and submenus at the root. Services belong to the main menu. Use `dock.drain(actions)` for application commands even when no window is active. Each host has its own pending commands and `take_will_open()` flag. The [example](examples/menu.k) updates the same checkmark in both menus.
+
+Install on the main thread after the desktop host opens. Call `dock.close()` before closing that host. The adapter temporarily takes over the application delegate and forwards optional methods to the previous delegate. Avoid replacing the delegate while the menu is installed. Dock commands stay in the current process and are excluded from the window menu protocol.
 
 ### Menus in multiple windows
 

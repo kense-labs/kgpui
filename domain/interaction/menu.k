@@ -15,7 +15,7 @@ struct MenuItem {
     start:  i64, end: i64, key_end: i64,
 }
 root struct MenuBar {
-    items: MenuItem[>..<], bytes: u8[>..<],
+    items: MenuItem[>..<], bytes: u8[>..<], dock: bool,
 }
 fn menu_string(text: const u8[:]) -> bool {
     for c in text { if c == 0 { return false; } }
@@ -25,7 +25,8 @@ fn valid_menu_item(bar: MenuBar&, index: i64, parent: i64, kind: MenuKind, name:
     if index >= MENU_LIMIT || parent < -1 || parent >= index || !menu_string(name) || !menu_string(key) { return false; }
     if parent != -1 {
         match bar.items[parent].kind { Submenu => {}, _ => { return false; } }
-    } else { match kind { Submenu => {}, _ => { return false; } } }
+    } else if !bar.dock { match kind { Submenu => {}, _ => { return false; } } }
+    if bar.dock { match kind { Services => { return false; }, _ => {} } }
     if options.modifiers < 0 || options.modifiers > 15 || (key.len == 0 && options.modifiers != 0) { return false; }
     match kind {
         Action => { return action > 0 && name.len > 0; },

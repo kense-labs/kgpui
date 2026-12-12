@@ -24,6 +24,14 @@ fn main() {
     bar.items[reset].options.disabled = true;
     assert(menus.install(bar));
     defer menus.close();
+    var dock = macos::DockHost { .. };
+    var model = kgpui::MenuBar { dock: true, .. };
+    let blue_item = model.add_menu_action(-1, "Blue background", 2);
+    let native_app = macos::get(macos::cls("NSApplication"), "sharedApplication");
+    let previous = macos::get(native_app, "delegate");
+    assert(dock.install(model));
+    defer dock.close();
+    assert(macos::call(macos::get(native_app, "delegate"), "applicationDockMenu:", native_app) != 0);
     var tree = kgpui::Tree { .. };
     let root = tree.add(-1, 1, kgpui::Style { .. });
     var scene = kgpui::Scene { .. };
@@ -31,7 +39,7 @@ fn main() {
     var blue = false;
     var frames = 0;
     while host.begin_frame(tree, bindings) {
-        let received = menus.drain(host.actions);
+        let received = menus.drain(host.actions) + dock.drain(host.actions);
         var done = false;
         for action in host.actions {
             if action == 2 { blue = !blue; }
@@ -41,7 +49,8 @@ fn main() {
         if received > 0 && !done {
             bar.items[toggle].options.checked = blue;
             bar.items[reset].options.disabled = !blue;
-            assert(menus.install(bar));
+            model.items[blue_item].options.checked = blue;
+            assert(menus.install(bar) && dock.install(model));
             host.dirty = true;
         }
         if host.dirty {
@@ -53,14 +62,17 @@ fn main() {
         assert(host.finish_frame(scene, images));
         if smoke {
             let pixels = gfx::read_pixels(gfx::screen());
-            assert(pixels.len == 320 * 144 * 4 && pixels[2] == (if frames == 1 { 190 } else { 30 }));
+            assert(pixels.len == 320 * 144 * 4 && pixels[2] == (if frames == 1 || frames >= 3 { 190 } else { 30 }));
             if frames == 0 { assert(!menus.perform(reset) && menus.perform(toggle)); }
             if frames == 1 { assert(blue && menus.perform(reset)); }
-            if frames == 2 { assert(!blue && !menus.perform(reset) && menus.perform(quit)); }
-            assert(frames < 4);
+            if frames == 2 { assert(!blue && !menus.perform(reset) && dock.perform(blue_item)); }
+            if frames == 3 { assert(blue && menus.perform(quit)); }
+            assert(frames < 5);
         }
         frames++;
         if done { break; }
     }
-    if smoke { assert(frames == 4); print("AppKit menu actions, live state and GPU pixel readback passed"); }
+    dock.close();
+    assert(macos::get(native_app, "delegate") == previous);
+    if smoke { assert(frames == 5); print("AppKit main and Dock menu actions, live state and GPU pixel readback passed"); }
 }

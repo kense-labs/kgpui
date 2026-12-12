@@ -15,6 +15,8 @@ fn codec() {
         assert(source.add_menu_action(child, "中文👋", 900 + i, "x", opts) == i + 4);
     }
     var encoded: u8[>..] = [];
+    var dock = kgpui::MenuBar { dock: true, .. };
+    assert(dock.add_menu_action(-1, "New", 1) == 0 && !windows::encode_menu(dock, encoded) && encoded.len == 0);
     var decoded = kgpui::MenuBar { .. };
     assert(windows::encode_menu(source, encoded) && windows::decode_menu(encoded, decoded));
     assert(decoded.bytes == source.bytes && decoded.items.len == source.items.len && decoded.items[5].action == 6);
