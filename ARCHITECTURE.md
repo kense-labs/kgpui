@@ -1,6 +1,6 @@
 # kgpui architecture
 
-The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) composes application and presentation modules. Platform adapters are opt-in through `kgpui.desktop`, `kgpui.windows`, `kgpui.background` and `kgpui.browser`. Consumers can use the core without a graphics device or a window server.
+The package has one public namespace, `kgpui`. Its [entry point](kgpui.k) composes application and presentation modules. Platform adapters are opt-in through `kgpui.desktop`, `kgpui.windows`, `kgpui.background`, `kgpui.browser` and `kgpui.macos`. Consumers can use the core without a graphics device or a window server.
 
 ## Repository boundary
 
@@ -15,6 +15,7 @@ flowchart TD
   desktop --> view[Presentation]
   browser[Browser protocol] --> view
   workers[Worker queues] --> app
+  macos[AppKit pasteboard] --> app
   app --> domain[Domain]
   view --> domain
 ```
@@ -56,8 +57,12 @@ The [editing domain](domain/editing/ime.k) tracks a provisional splice against t
 - [Input routing](application/input.k) resolves events in order. A focus change influences shortcuts later in the same frame. Blur cancels capture and terminates the batch. Start a new batch after regaining focus.
 - [Accessible actions](application/accessible_actions.k) check snapshot identity, role and editor revision before handing the replacement to the editor. A platform bridge must publish a fresh snapshot after a change.
 
+## Clipboard ownership
+
+The editing domain owns the bytes and offsets for each entry. The application layer waits for an acknowledged write before deleting a selection. The macOS adapter reads a snapshot into a temporary item, verifies the pasteboard change count, then replaces the destination. Text hashes associate GPUI metadata with the copied text. They do not authenticate its origin. Treat HTML, paths and image data as untrusted input. Native handles stay inside the adapter.
+
 ## Enforcement
 
-Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check scans K declarations across lines, skips literals and nested comments, and rejects external package sources and foreign declarations. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
+Module composition lives in the layer and context entry files. Implementation files import only the standard modules allowed by [the dependency check](verification/layers.k). The check scans K declarations across lines, skips literals and nested comments, and rejects external package sources. Only the optional [macOS ABI module](infrastructure/macos/abi.k) may declare foreign function pointer signatures. The checker matches each signature exactly. Only the macOS runtime and pasteboard adapters may import `ffi`. The shared namespace allows implicit references between loaded modules, so import checks alone are insufficient.
 
 `make boundaries` also compiles selected consumers with a temporary package entry point exposing only the context or layer under test. Infrastructure is absent. This catches implicit references on the exercised paths. Include a focused consumer in that matrix when adding a context. Run `make test desktop` against the public facade and `make formal` for the protocol models.

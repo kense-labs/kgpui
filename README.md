@@ -1,6 +1,6 @@
 # kgpui
 
-kgpui is an experimental GUI library written in K. It provides an application runtime, layout, input dispatch, scene construction, text editing and a desktop adapter. The package has no Rust GPUI dependency. The desktop adapter uses the K toolchain's `gfx` and `ui` packages, which use native platform code. The library itself declares no foreign functions.
+kgpui is an experimental GUI library written in K. It provides an application runtime, layout, input dispatch, scene construction, text editing and a desktop adapter. The package has no Rust GPUI dependency. The desktop adapter uses the K toolchain's `gfx` and `ui` packages, which use native platform code. The core declares no foreign functions. The optional macOS adapter uses K function pointer declarations to call AppKit. All library source is K.
 
 ## Run the counter
 
@@ -80,6 +80,14 @@ For direct access use `surface.set_clipboard_text(text)` and `surface.clipboard_
 
 The [child process test](tests/clipboard_windows.k) opens a headless surface with the last argument of `open` set to true. Each headless process uses a private clipboard. A hidden native window still uses the system clipboard.
 
+### Native macOS pasteboards
+
+Import `kgpui.macos` with a K compiler supporting `extern ptr fn` and `ffi::dlopen` (tested on Apple Silicon with K v0.4.1). Use this adapter on the main thread. Open a `macos::Pasteboard` with `macos::BoardKind.General`, `Find` or `Private` and call `close()` when done. The private option creates a separate AppKit pasteboard with a unique name.
+
+Build a `kgpui::ClipboardItem` using `add_entry(kind, data, metadata, html)`. Metadata and HTML are optional for text. Paths must be absolute on macOS. Encoded images retain their bytes. Supported types include PNG, JPEG, TIFF, GIF, WebP, SVG and BMP. A single text entry supports Rust GPUI metadata through the legacy pasteboard names and SeaHash. Text takes priority over paths for plain-text paste. Image bytes require a separate decoder. Items are limited to 1,024 entries and 64 MiB in total.
+
+Use `board.write_item(item)` and `board.read_item(item)` for structured data, or `board.edit_clipboard(editor, action)` to cut, copy or paste text. See the [AppKit round trip](tests/pasteboard.k) and [desktop keyboard integration](tests/pasteboard_gpu.k). This adapter is opt-in. The default gfx clipboard remains text-only. The adapter validates entries before clearing the board. A platform failure after clearing can still lose previous clipboard contents.
+
 ## Platform text input
 
 The [editor input API](domain/editing/ime.k) uses directed UTF-16 ranges. Call `replace_and_mark(text, selected, range)` with a selection relative to the incoming text and a replacement range in the visible document. Omitted replacements target the previous mark or current selection. `preview(display)` exposes the provisional text and selection to layout. Use `underline_marked_text` with the measured preview to decorate the mark, and `bounds_for_range` or `character_index_for_point` with the same origin for candidate placement and hit testing. `unmark_text()` accepts the preview. `commit_composition(text)` substitutes the final text. Cancellation leaves history intact.
@@ -103,6 +111,9 @@ make test
 make desktop
 make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar
 make bench
+# Optional AppKit support on macOS
+make macos K_MACOS=/path/to/k-0.4.1
+make macos-desktop K_MACOS=/path/to/k-0.4.1 GFX_PACKAGE=/path/to/klang/packages/gfx
 ```
 
 The [tests](tests) include Unicode conformance data, known PNG samples, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
