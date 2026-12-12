@@ -47,11 +47,23 @@ fn main() {
     let pixel = [90 as u8, 50, 160, 255];
     assert(a.upload_asset(asset, pixel));
     assert(!a.upload_asset(asset, pixel[..3]));
+    assert(one.attach_listener(kgpui::EventListener { owner: child, id: 41, kind: kgpui::EventKind.Click, phase: kgpui::Phase.Bubble, .. }));
+    assert(two.attach_listener(kgpui::EventListener { owner: button, id: 42, kind: kgpui::EventKind.KeyDown, phase: kgpui::Phase.Bubble, .. }));
     assert(a.inject_click(32, 30));
     assert(b.inject_click(30, 40));
     assert(b.inject_key("R"));
-    assert(a.begin_frame(app, one, bindings));
-    assert(b.begin_frame(app, two, bindings));
+    var trace: i64[>..<] = [];
+    let first_ready = a.begin_element_frame(app, one) { id, event =>
+        assert(event.current == 10);
+        trace.push(id);
+        kgpui::EventReply { action: 77, prevent: true, .. }
+    };
+    let second_ready = b.begin_element_frame(app, two, bindings) { id, event =>
+        assert(event.current == 20 && event.code == gfx::scancode("R"));
+        trace.push(id);
+        kgpui::EventReply { action: 78, .. }
+    };
+    assert(first_ready && second_ready && trace == [41, 42]);
     assert(a.cursor.applied == gfx::CURSOR_POINTER && b.cursor.applied == gfx::CURSOR_TEXT);
     assert(a.is_cursor_visible() && !b.is_cursor_visible());
     assert(a.hide_cursor_until_mouse_moves() && !a.is_cursor_visible());
@@ -66,8 +78,8 @@ fn main() {
     var q: u8[>..] = [];
     assert(a.read_pixels(p) && b.read_pixels(q));
     assert(a.process != b.process && !kgpui::same_window(a.owner, b.owner));
-    assert(a.actions.len == 1 && a.actions[0] == 10);
-    assert(b.actions.len == 2 && b.actions[0] == 20 && b.actions[1] == 21);
+    assert(a.actions == [77]);
+    assert(b.actions == [20, 78, 21]);
     let w = a.viewport.w as i64;
     assert(p[4 * (24 * w + 24)] == 90 && p[4 * (24 * w + 24) + 2] == 160);
     assert(p[4 * (22 * w + 52)] == 255 && p[4 * (28 * w + 58)] == 30);

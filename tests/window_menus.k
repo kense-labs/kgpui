@@ -36,9 +36,14 @@ fn main() {
     let keys = [kgpui::Binding { 0, gfx::scancode("R"), 0, 44 }];
     assert(a.inject_click(10, 10) && a.inject_menu(item));
     assert(a.inject_key("R") && a.inject_menu(item));
-    assert(a.begin_frame(app, first, keys));
-    assert(a.actions.len == 3 && a.actions[0] == 4294967315 && a.actions[1] == 44 && a.actions[2] == 4294967315);
-    a.paint(app, (a.actions[2] % 256) as u8);
+    assert(first.attach_listener(kgpui::EventListener { owner: root1, id: 47, kind: kgpui::EventKind.KeyDown, phase: kgpui::Phase.Bubble, .. }));
+    let ready = a.begin_element_frame(app, first, keys) { id, event =>
+        assert(event.current == 1 && event.code == gfx::scancode("R"));
+        kgpui::EventReply { action: id, .. }
+    };
+    assert(ready);
+    assert(a.actions == [4294967315, 47, 44, 4294967315]);
+    a.paint(app, (a.actions[3] % 256) as u8);
     assert(b.inject_click(10, 10) && b.inject_menu(item));
     assert(b.begin_frame(app, second, keys) && b.actions.len == 1 && b.actions[0] == 31);
     b.paint(app, b.actions[0] as u8);

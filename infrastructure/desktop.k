@@ -105,8 +105,8 @@ fn route_stream<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, 
     batch.end_input(tree, state, actions)
 }
 
-fn route_listeners<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&) -> bool {
-    route_stream(tree, state, pointer, actions, events, focused, routes, []) { i, batch, current, output, step =>
+fn route_listeners<F>(tree: kgpui::Tree&, state: kgpui::State&, pointer: Pointer&, actions: i64[>..<]&, bindings: const kgpui::Binding[:], events: const gfx::Event[:], focused: bool, routes: EditRoute[>..<]&, commands: const CommandAt[:] = []) -> bool {
+    route_stream(tree, state, pointer, actions, events, focused, routes, commands) { i, batch, current, output, step =>
         let stage: StreamStep = step; match stage {
             Before => {
                 if i == events.len {
