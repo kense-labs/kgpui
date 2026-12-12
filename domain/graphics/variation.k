@@ -6,7 +6,7 @@ import math;
 struct AxisSetting { tag: const u8[:], value: f32 }
 struct FontAxis { tag: const u8[:], low: f32, normal: f32, high: f32, name_id: i64, hidden: bool }
 struct FontVariation {
-    axes:   const u8[:], mapping: const u8[:], advances: const u8[:], metrics: const u8[:],
+    axes:   const u8[:], mapping: const u8[:], advances: const u8[:], metrics: const u8[:], glyphs: const u8[:],
     coords: f32[16], count: i64, active: bool, weight: i64, italic: bool, ascent: i64, descent: i64,
 }
 fn axis_count(face: TrueTypeFace) -> i64 {
@@ -68,7 +68,8 @@ fn font_instance(face: TrueTypeFace, settings: const AxisSetting[:]) -> TrueType
     var result = face;
     var v = face.variation;
     v.count = face.axis_count();
-    if !face.cff.wide || v.count < 1 || v.count > v.coords.len || settings.len > v.count { return face, false; }
+    if v.count < 1 || v.count > v.coords.len || settings.len > v.count { return face, false; }
+    if !face.cff.wide && !gvar_valid(v.glyphs, v.count, face.count) { return face, false; }
     result.weight = v.weight;
     result.italic = v.italic;
     v.active = false;

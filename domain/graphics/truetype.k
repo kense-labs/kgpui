@@ -50,7 +50,7 @@ fn tt_location(f: TrueTypeFace, id: i64) -> i64 {
     if f.long_offsets { tt32(f.locations, id * 4) } else { 2 * tt16(f.locations, id * 2) }
 }
 fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
-    let no_axes = FontVariation { axes: s[..0], mapping: s[..0], advances: s[..0], metrics: s[..0], .. };
+    let no_axes = FontVariation { axes: s[..0], mapping: s[..0], advances: s[..0], metrics: s[..0], glyphs: s[..0], .. };
     let empty = TrueTypeFace { substitutions: s[..0], positions: s[..0], definitions: s[..0], mapping: s[..0], metrics: s[..0], locations: s[..0], outlines: s[..0], names: s[..0], variation: no_axes, .. };
     let dir = font_directory(s, index);
     if dir < 0 { return empty, false; }
@@ -82,7 +82,7 @@ fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
     let ascent = tt_signed(tt16(hhea, 4), 65536);
     let descent = tt_signed(tt16(hhea, 6), 65536);
     let variation = FontVariation {
-        axes:   tt_table(s, dir, "fvar"), mapping: tt_table(s, dir, "avar"), advances: tt_table(s, dir, "HVAR"), metrics: tt_table(s, dir, "MVAR"),
+        axes:   tt_table(s, dir, "fvar"), mapping: tt_table(s, dir, "avar"), advances: tt_table(s, dir, "HVAR"), metrics: tt_table(s, dir, "MVAR"), glyphs: tt_table(s, dir, "gvar"),
         weight: weight, italic: italic, ascent: ascent, descent: descent, ..
     };
     let f = TrueTypeFace {
@@ -141,11 +141,14 @@ fn glyph_id(f: TrueTypeFace, cp: i64) -> i64 {
 }
 fn glyph_advance(f: TrueTypeFace, id: i64) -> i64 {
     if id < 0 || id >= f.count { return 0; }
-    tt16(f.metrics, 4 * min(id, f.advances - 1)) + f.variation.advance_delta(id)
+    let width = tt16(f.metrics, 4 * min(id, f.advances - 1));
+    if !f.variation.active { return width; }
+    if f.variation.advances.len == 0 && !f.cff.wide { return width + f.phantom_advance(id); }
+    width + f.variation.advance_delta(id)
 }
 
 root struct GlyphOutline {
-    points: Point[>..<], flags: i64[>..<], ends: i64[>..<], components: i64,
+    points: Point[>..<], flags: i64[>..<], ends: i64[>..<], components: i64, left_shift: f32,
 }
 fn tt_simple(g: GlyphOutline&, s: const u8[:], contours: i64) -> bool {
     if contours == 0 { return true; }
@@ -204,8 +207,31 @@ recursive fn tt_outline(f: TrueTypeFace, g: GlyphOutline&, id: i64, depth: i64) 
     if s.len == 0 { return true; }
     if s.len < 10 { return false; }
     let contours = tt_signed(tt16(s, 0), 65536);
-    if contours >= 0 { return g.tt_simple(s, contours); }
     let base = g.points.len;
+    if contours >= 0 {
+        var delta: Point[>..<] = [];
+        let first_end = g.ends.len;
+        if !g.tt_simple(s, contours) { return false; }
+        if !f.variation.active { return true; }
+        let n = g.points.len - base;
+        if !f.glyph_deltas(id, n, g.points[base..], g.ends[first_end..], base, delta) { return false; }
+        if depth == 0 { g.left_shift = delta[n].x; }
+        for i in n {
+            g.points[base + i].x += delta[i].x;
+            g.points[base + i].y += delta[i].y;
+        }
+        return true;
+    }
+    var component = 0;
+    var adjustments = [Point { .. }; 256];
+    var count = 0;
+    if f.variation.active {
+        var delta: Point[>..<] = [];
+        count = variation_points(s);
+        if !f.glyph_deltas(id, count, [], [], 0, delta) { return false; }
+        if depth == 0 { g.left_shift = delta[count].x; }
+        for i in count { adjustments[i] = delta[i]; }
+    }
     var p = 10;
     while true {
         if p + 6 > s.len { return false; }
@@ -234,6 +260,11 @@ recursive fn tt_outline(f: TrueTypeFace, g: GlyphOutline&, id: i64, depth: i64) 
         if xy {
             let limit = if words { 65536 } else { 256 };
             offset = Point { tt_signed(x, limit), tt_signed(y, limit) };
+            if f.variation.active {
+                if component >= count { return false; }
+                offset.x += adjustments[component].x;
+                offset.y += adjustments[component].y;
+            }
             if (flags & 0x800) != 0 { offset = t.map_point(offset); }
         } else {
             if base + x >= first || first + y >= g.points.len { return false; }
@@ -241,6 +272,7 @@ recursive fn tt_outline(f: TrueTypeFace, g: GlyphOutline&, id: i64, depth: i64) 
             let b = t.map_point(g.points[first + y]);
             offset = Point { a.x - b.x, a.y - b.y };
         }
+        component++;
         t.e = offset.x;
         t.f = offset.y;
         for i in first..g.points.len { g.points[i] = t.map_point(g.points[i]); }
@@ -258,7 +290,12 @@ fn glyph_path(f: TrueTypeFace, id: i64, origin: Point, size: f32, out: SvgPath&)
     if f.cff.chars.count > 0 { return f.compact_path(id, t, out); }
     var g = GlyphOutline { .. };
     if !f.tt_outline(g, id, 0) { return false; }
-    for i in g.points.len { g.points[i] = t.map_point(g.points[i]); }
+    // Component translations are in the parent design space. Subtract
+    // the left phantom displacement only once, at the final pen origin.
+    for i in g.points.len {
+        g.points[i].x -= g.left_shift;
+        g.points[i] = t.map_point(g.points[i]);
+    }
     var path = PathBuilder { .. };
     var result = SvgPath { .. };
     var base = 0;
