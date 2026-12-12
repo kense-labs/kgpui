@@ -157,7 +157,3 @@ fn decode_render_jpeg(image: RenderImage&, data: const u8[:]) -> bool {
     let w, h, ok = decode_jpeg(pixels, data);
     ok && image.set_rgba(w, h, pixels)
 }
-fn decode_image(image: RenderImage&, data: const u8[:]) -> bool {
-    if data.len >= 2 && data[0] == 255 && data[1] == 216 { return image.decode_render_jpeg(data); }
-    image.decode_render_png(data)
-}

@@ -34,3 +34,5 @@ import domain.graphics.apng;
 import domain.graphics.jpeg;
 import domain.graphics.jpeg_scan;
 import domain.graphics.jpeg_pixels;
+import domain.graphics.animation;
+import domain.graphics.gif;
