@@ -166,3 +166,7 @@ The [interaction domain](domain/interaction/motion.k) owns the oscillator state,
 ## Timeline playback
 
 The [interaction domain](domain/interaction/animation.k) advances a timeline from explicit clock readings. It owns phase, easing, step boundaries and sequence handoff. The [application player](application/animation_player.k) supplies the app epoch and owns a window-scoped timer. An incidental repaint can bring a wakeup forward and cannot postpone an existing earlier wakeup for the same action. A handoff starts a fresh cadence. Occluded windows retain state without scheduling more frames. The [quotient proof](verification/PhaseRatio.smt2) checks one inductive step of overflow-safe multiplication and division. The [deadline proof](verification/StepDeadline.smt2) checks the first millisecond reaching the next step.
+
+## Contextual key dispatch
+
+The [keymap](domain/interaction/keymap.k) owns its predicate syntax, first-key index, binding precedence and active context data. The [router](application/key_router.k) associates pending input with a window generation, focus and map and context versions. The [desktop adapter](infrastructure/desktop.k) translates native events before default key handling and pumps timeouts on empty frames. The [bounded model](verification/KeyRouter.tla) checks conservation of strokes, invalidation and timer ownership for overlapping shortcuts. The [application test](tests/key_router.k) expands dispatched actions and compares 729 six-stroke inputs with their replay.
