@@ -123,7 +123,8 @@ fn absolute_axis(parent: Style, n: Node, horizontal: bool, extent: f32, dimensio
     if !first.automatic() { return a + before, size; }
     if !last.automatic() { return span - b - outer + before - size, size; }
     let padding = match parent.flow { Grid => 0.0, _ => if horizontal { parent.inset_x } else { parent.inset_y } };
-    return padding + before + static_alignment(parent, s, horizontal) * (extent - 2 * padding - outer - size), size;
+    let origin = match parent.flow { Grid => 0.0, _ => parent.edge_start(horizontal) };
+    return origin + before + static_alignment(parent, s, horizontal) * (extent - 2 * padding - outer - size), size;
 }
 fn absolute_box(p: Node, n: Node, width: Length, height: Length) -> Rect {
     let r = match p.style.flow { Grid => n.bounds, _ => p.bounds };
@@ -148,7 +149,7 @@ fn arrange_absolute(nodes: Node[:], i: i64, mask: Rect, requested: f32, tracks: 
     let s = p.style;
     let horizontal = scrolls_x(s);
     let reverse = physical(s, 1) < 0;
-    let padding = if horizontal { s.inset_x } else { s.inset_y };
+    let padding = (if horizontal { s.inset_x } else { s.inset_y }) - physical(s, if horizontal { s.bias_x } else { s.bias_y });
     let start = if horizontal { p.bounds.x } else { p.bounds.y };
     let span = if horizontal { p.bounds.w } else { p.bounds.h };
     var limit = p.limit;

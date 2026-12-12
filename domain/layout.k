@@ -1,6 +1,7 @@
 namespace kgpui;
 import domain.editing;
 import domain.layout.tree;
+import domain.layout.box;
 import domain.layout.grid;
 import domain.layout.tracks;
 import domain.layout.query;

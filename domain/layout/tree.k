@@ -7,6 +7,8 @@ enum Flow { Column, Row, Stack, Grid { columns: i64, row_height: f32 } }
 enum Justify { Start, Center, End, Between, Around, Evenly, Stretch }
 enum Align { Stretch, Start, Center, End, Inherit, Baseline }
 struct Style {
+    zero_basis:    bool, zero_cross: bool, zero_max: bool, zero_cross_max: bool,
+    bias_x:        f32, bias_y: f32, clip_padding: bool, frame: Sides,
     aspect_ratio:  f32, cross_fraction: f32, cross_min: f32, cross_max: f32,
     baseline:      f32 = -1,
     rtl:           bool,
@@ -88,6 +90,8 @@ fn valid_style(style: Style) -> bool {
         let v = length.resolve(1);
         if !is_finite(v) || v < 0 { return false; }
     }
+    if !(abs(style.bias_x) <= style.inset_x && abs(style.bias_y) <= style.inset_y) { return false; }
+    for v in [style.frame.left, style.frame.right, style.frame.top, style.frame.bottom] { if v < 0 || !is_finite(v) { return false; } }
     if !valid_edges(style) { return false; }
     for v in [style.aspect_ratio, style.cross_fraction, style.cross_min, style.cross_max, style.min_track, style.gap, style.inset_x, style.inset_y, style.basis, style.cross, style.maximum,
               style.minimum, style.grow, style.shrink, style.fraction] {
@@ -113,43 +117,43 @@ fn interact(tree: Tree&, index: i64, focusable: bool, enabled: bool) {
 
 fn constrained(s: Style, extent: f32) -> f32 {
     let value = max(s.minimum, extent);
-    if s.maximum > 0 { min(value, s.maximum) } else { value }
+    if s.zero_max || s.maximum > 0 { min(value, s.maximum) } else { value }
 }
 
 fn cross_limit(s: Style, extent: f32) -> f32 {
     let v = max(s.cross_min, extent);
-    if s.cross_max > 0 { min(s.cross_max, v) } else { v }
+    if s.zero_cross_max || s.cross_max > 0 { min(s.cross_max, v) } else { v }
 }
 fn ratio_extent(size: f32, aspect: f32, width: bool) -> f32 {
     let result = if width { size * aspect } else { size / aspect };
     if is_finite(result) { result } else { 0.0 }
 }
 fn ratio_cross_limit(s: Style, row: bool, extent: f32) -> f32 {
-    if s.aspect_ratio <= 0 { return cross_limit(s, extent); }
+    if s.aspect_ratio <= 0 || s.zero_cross_max { return cross_limit(s, extent); }
     let low = if s.cross_min > 0 { s.cross_min } else { ratio_extent(s.minimum, s.aspect_ratio, !row) };
     let high = if s.cross_max > 0 { s.cross_max } else { ratio_extent(s.maximum, s.aspect_ratio, !row) };
     max(low, if high > 0 { min(extent, high) } else { extent })
 }
 fn base_size(n: Node, row: bool, space: f32) -> f32 {
     if n.style.fraction > 0 { return space * n.style.fraction; }
-    if n.style.basis > 0 { return n.style.basis; }
-    if n.style.aspect_ratio > 0 && n.style.cross > 0 {
+    if n.style.specified_main() { return n.style.basis; }
+    if n.style.aspect_ratio > 0 && n.style.specified_cross() {
         return ratio_extent(n.style.cross, n.style.aspect_ratio, row);
     }
     if row { n.intrinsic.width } else { n.intrinsic.height }
 }
 fn cross_size(n: Node, row: bool, container: f32 = -1) -> f32 {
     let s = n.style;
-    if s.cross > 0 { return ratio_cross_limit(s, row, s.cross); }
+    if s.specified_cross() { return ratio_cross_limit(s, row, s.cross); }
     if s.cross_fraction > 0 && container >= 0 { return ratio_cross_limit(s, row, container * s.cross_fraction); }
-    if s.aspect_ratio > 0 && s.basis > 0 {
+    if s.aspect_ratio > 0 && s.specified_main() {
         return cross_limit(s, ratio_extent(constrained(s, s.basis), s.aspect_ratio, !row));
     }
     cross_limit(s, if row { n.intrinsic.height } else { n.intrinsic.width })
 }
 
 fn min_cross_width(n: Node) -> f32 {
-    if n.style.cross > 0 || (n.style.aspect_ratio > 0 && n.style.basis > 0) { return cross_size(n, false); }
+    if n.style.specified_cross() || (n.style.aspect_ratio > 0 && n.style.specified_main()) { return cross_size(n, false); }
     cross_limit(n.style, n.min_content_width)
 }
 
@@ -217,9 +221,9 @@ fn measure_node(nodes: Node[:], i: i64, tracks: const Track[:]) {
     while child >= 0 {
         let item = nodes[child];
         if row && needs_row_fit(s, item) { dependent = true; }
-        if !row && !s.wrap && item.width_dependent && item.style.basis == 0 &&
+        if !row && !s.wrap && item.width_dependent && !item.style.specified_main() &&
             (grid || item.style.fraction == 0) && item.first_rule < 0 { dependent = true; }
-        let basis = if item.style.basis > 0 { item.style.basis }
+        let basis = if item.style.specified_main() { item.style.basis }
             else if row { item.intrinsic.width } else { item.intrinsic.height };
         let extent = constrained(item.style, basis) + item.edges.sum_axis(row);
         if stack { main = max(main, extent); }
@@ -229,7 +233,7 @@ fn measure_node(nodes: Node[:], i: i64, tracks: const Track[:]) {
         // An unwrapped row must fit all its children. A wrapped row only
         // needs the widest unbreakable child, including its own margins.
         if row {
-            let min_basis = if item.style.basis > 0 { item.style.basis } else { item.min_content_width };
+            let min_basis = if item.style.specified_main() { item.style.basis } else { item.min_content_width };
             let min_extent = constrained(item.style, min_basis) + item.edges.sum_axis(true);
             if capped_wrap {
                 // A definite max-width limits line collection even during
@@ -249,7 +253,7 @@ fn measure_node(nodes: Node[:], i: i64, tracks: const Track[:]) {
     nodes[i].baseline_resolved = s.baseline >= 0 || group.count > 0;
     if group.count > 0 {
         cross = max(cross, group.ascent + group.descent);
-        if s.baseline < 0 { nodes[i].measured_baseline = s.inset_y + group.ascent; }
+        if s.baseline < 0 { nodes[i].measured_baseline = s.edge_start(false) + group.ascent; }
     }
     if !stack && n.count > 0 { main += (n.count - 1) * s.axis_gap(row, -1); }
     if row && !s.wrap && n.count > 1 { minimum += (n.count - 1) * gap; }
@@ -307,7 +311,7 @@ fn distribute(nodes: Node[:], first: i64, stop: i64, horizontal: bool, space: f3
     var margins: f32 = 0;
     while child != stop {
         let s = nodes[child].style;
-        let basis = base_size(nodes[child], horizontal, space);
+        let basis = max(base_size(nodes[child], horizontal, space), s.inset_span(horizontal));
         nodes[child].natural = basis;
         nodes[child].extent = constrained(s, basis);
         used += nodes[child].extent;
@@ -339,7 +343,7 @@ fn distribute(nodes: Node[:], first: i64, stop: i64, horizontal: bool, space: f3
             else {
                 total += n.natural;
                 factor += if grow { n.style.grow } else { n.style.shrink };
-                weight += if grow { n.style.grow } else { n.style.shrink * n.natural };
+                weight += if grow { n.style.grow } else { n.style.shrink * (n.natural - n.style.inset_span(horizontal)) };
             }
             child = n.next;
         }
@@ -357,7 +361,7 @@ fn distribute(nodes: Node[:], first: i64, stop: i64, horizontal: bool, space: f3
         while child != stop {
             let n = nodes[child];
             if !n.frozen {
-                let share = if grow { n.style.grow } else { n.style.shrink * n.natural };
+                let share = if grow { n.style.grow } else { n.style.shrink * (n.natural - n.style.inset_span(horizontal)) };
                 let request = if free == 0 { n.extent } else { n.natural + free * (share / weight) };
                 let result = constrained(n.style, request);
                 nodes[child].extent = result;
@@ -421,9 +425,9 @@ fn include_baseline(group: BaselineGroup&, n: Node, height: f32) {
 }
 fn item_breadth(n: Node, row: bool, align: Align, breadth: f32, container: f32) -> f32 {
     let s = n.style;
-    if s.cross > 0 { return ratio_cross_limit(s, row, s.cross); }
+    if s.specified_cross() { return ratio_cross_limit(s, row, s.cross); }
     if s.cross_fraction > 0 && container >= 0 { return ratio_cross_limit(s, row, container * s.cross_fraction); }
-    if s.aspect_ratio > 0 && (row || s.basis > 0) {
+    if s.aspect_ratio > 0 && (row || s.specified_main()) {
         let main = if row { n.extent } else { constrained(s, s.basis) };
         return cross_limit(s, ratio_extent(main, s.aspect_ratio, !row));
     }
@@ -458,7 +462,7 @@ fn row_baseline(nodes: const Node[:], s: Style, first: i64, line: f32, group: Ba
     let n = nodes[item];
     let align = item_alignment(s, n.style);
     let height = item_breadth(n, true, align, line, container);
-    s.inset_y + cross_offset(s, n, true, align, height, line, group) + baseline_at(n, height)
+    s.edge_start(false) + cross_offset(s, n, true, align, height, line, group) + baseline_at(n, height)
 }
 
 fn main_spacing(s: Style, extra: f32, count: i64, autos: i64) -> f32, f32, f32 {
@@ -548,8 +552,8 @@ fn arrange(nodes: Node[:], i: i64, tracks: const Track[:], clusters: const Clust
     let p = nodes[i];
     let s = p.style;
     let r = p.bounds;
-    let inner = Rect { r.x + s.inset_x, r.y + s.inset_y, max(0.0, r.w - 2 * s.inset_x), max(0.0, r.h - 2 * s.inset_y) };
-    let mask = if s.clip || s.scroll { intersection(inner, p.mask) } else { p.mask };
+    let inner = s.content_box(r);
+    let mask = s.child_mask(r, p.mask);
     resolve_margins(nodes, i, inner.w);
     if p.width_dependent && p.measured_width != inner.w {
         fit_children(nodes, i, inner.w, tracks, clusters);
@@ -583,7 +587,7 @@ fn arrange_flow(nodes: Node[:], i: i64, tracks: const Track[:], p: Node, s: Styl
     var item = if p.percent_children { p.first } else { -1 };
     while item >= 0 {
         let n = nodes[item];
-        if n.style.cross_fraction > 0 && n.style.cross == 0 {
+        if n.style.cross_fraction > 0 && !n.style.specified_cross() {
             let cross = (if row { inner.h } else { inner.w }) * n.style.cross_fraction;
             if n.style.aspect_ratio > 0 {
                 let basis = ratio_extent(cross, n.style.aspect_ratio, row);
@@ -645,11 +649,7 @@ fn set_offset(tree: Tree&, index: i64, requested: f32) {
             let p = tree.nodes[parent];
             let s = p.style;
             let r = p.bounds;
-            mask = p.mask;
-            if s.scroll || s.clip {
-                mask = intersection(p.mask, Rect { r.x + s.inset_x, r.y + s.inset_y,
-                     max(0.0, r.w - 2 * s.inset_x), max(0.0, r.h - 2 * s.inset_y) });
-            }
+            mask = s.child_mask(r, p.mask);
             let horizontal = scrolls_x(s);
             x = r.x - (if horizontal { physical(p.style, p.offset) } else { 0.0 });
             y = r.y - (if horizontal { 0.0 } else { physical(p.style, p.offset) });
@@ -772,7 +772,7 @@ fn reveal(tree: Tree&, id: i64) {
         if p.limit > 0 {
             let r = tree.nodes[index].bounds;
             let row = scrolls_x(p.style);
-            let start = if row { r.x - p.bounds.x - p.style.inset_x } else { r.y - p.bounds.y - p.style.inset_y };
+            let start = if row { r.x - p.bounds.x - p.style.edge_start(true) } else { r.y - p.bounds.y - p.style.edge_start(false) };
             let end = start + (if row { r.w - p.bounds.w + 2 * p.style.inset_x } else { r.h - p.bounds.h + 2 * p.style.inset_y });
             let delta = if start < 0 { start } else { max(0.0, end) };
             if delta != 0 {
@@ -897,14 +897,14 @@ fn column_baseline(nodes: Node[:], n: Node, space: f32) -> f32 {
         let child = nodes[if s.reverse { last } else { first }];
         let start = visual_lead(space - used - share * autos, lead, between, count, s.reverse);
         let margin = if child.style.margin.auto_start(false) { share } else { child.edges.top };
-        return s.inset_y + start + margin + baseline_at(child, child.extent);
+        return s.edge_start(false) + start + margin + baseline_at(child, child.extent);
     }
     0
 }
 
 fn needs_row_fit(parent: Style, n: Node) -> bool {
     if n.first_rule >= 0 || (n.count == 0 && n.paragraph.height == 0) { return false; }
-    if n.width_dependent && n.style.cross == 0 && n.style.cross_fraction == 0 { return true; }
+    if n.width_dependent && !n.style.specified_cross() && n.style.cross_fraction == 0 { return true; }
     // Even when the height is definite, the first baseline depends on line packing.
     match n.style.flow { Stack => false, _ => n.style.baseline < 0 && participates(parent, n) }
 }
@@ -953,7 +953,7 @@ fn fit_children(nodes: Node[:], root: i64, breadth: f32, tracks: const Track[:],
                 var item = parent.first;
                 while item >= 0 {
                     let n = nodes[item];
-                    if n.width_dependent && n.first_rule < 0 && n.style.basis == 0 {
+                    if n.width_dependent && n.first_rule < 0 && !n.style.specified_main() {
                         nodes[item].measured_width = max(0.0, n.bounds.w - 2 * n.style.inset_x);
                         work.push(item);
                     }
@@ -966,7 +966,7 @@ fn fit_children(nodes: Node[:], root: i64, breadth: f32, tracks: const Track[:],
         var child = parent.first;
         while child >= 0 {
             let n = nodes[child];
-            if n.width_dependent && n.first_rule < 0 && (stack || (n.style.basis == 0 && n.style.fraction == 0)) {
+            if n.width_dependent && n.first_rule < 0 && (stack || (!n.style.specified_main() && n.style.fraction == 0)) {
                 let align = item_alignment(parent.style, n.style);
                 let width = if stack { parent.measured_width - n.edges.sum_axis(true) } else { item_breadth(n, false, align, parent.measured_width, parent.measured_width) };
                 nodes[child].measured_width = max(0.0, width - 2 * n.style.inset_x);
@@ -987,7 +987,7 @@ fn fit_children(nodes: Node[:], root: i64, breadth: f32, tracks: const Track[:],
             continue;
         }
         let in_row = n.parent >= 0 && (match nodes[n.parent].style.flow { Row => true, _ => false });
-        let fixed = if in_row && s.cross > 0 { max(0.0, ratio_cross_limit(s, true, s.cross) - 2 * s.inset_y) } else { -1.0 };
+        let fixed = if in_row && s.specified_cross() { max(0.0, ratio_cross_limit(s, true, s.cross) - 2 * s.inset_y) } else { -1.0 };
         let export_baseline = in_row && n.count > 0 && s.baseline < 0 && participates(nodes[n.parent].style, n);
         var height: f32 = 0;
         match s.flow {
@@ -1024,7 +1024,7 @@ fn fit_children(nodes: Node[:], root: i64, breadth: f32, tracks: const Track[:],
                 var child = n.first;
                 while child >= 0 {
                     let item = nodes[child];
-                    let preferred = if item.style.basis > 0 { item.style.basis } else { item.intrinsic.height };
+                    let preferred = if item.style.specified_main() { item.style.basis } else { item.intrinsic.height };
                     let extent = constrained(item.style, preferred) + item.edges.sum_axis(false);
                     if stack { height = max(height, extent); } else { height += extent; }
                     child = item.next;
@@ -1094,7 +1094,7 @@ fn wrap_line(nodes: const Node[:], parent: Style, first: i64, row: bool, space: 
     var extent: f32 = 0;
     while stop >= 0 {
         let n = nodes[stop];
-        let length = constrained(n.style, base_size(n, row, space)) + n.edges.sum_axis(row);
+        let length = constrained(n.style, max(base_size(n, row, space), n.style.inset_span(row))) + n.edges.sum_axis(row);
         if parent.wrap && count > 0 && (min_content || extent + gap + length > space) { break; }
         if count > 0 { extent += gap; }
         extent += length;

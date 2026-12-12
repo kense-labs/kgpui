@@ -5,6 +5,7 @@ import math;
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
+    sizing:            BoxSizing, direction_set: bool, layout_border: bool,
     alignment:         TextAlign = TextAlign.Inherit, space: WhiteSpace = WhiteSpace.Inherit, max_lines: i64,
     tab:               TabPolicy,
     prepaint_listener: i64,
@@ -22,15 +23,15 @@ struct Element {
 }
 fn div(id: i64, style: Style = Style { .. }) -> Element { Element { id: id, style: style, .. } }
 fn opacity(e: Element, factor: f32) -> Element { var out = e; out.alpha = factor; out }
-fn row(e: Element, gap: f32 = 0) -> Element { var out = e; out.style.flow = Flow.Row; out.style.gap = gap; out }
-fn column(e: Element, gap: f32 = 0) -> Element { var out = e; out.style.flow = Flow.Column; out.style.gap = gap; out }
-fn padding(e: Element, x: f32, y: f32) -> Element { var out = e; out.style.inset_x = x; out.style.inset_y = y; out }
+fn row(e: Element, gap: f32 = 0) -> Element { var out = e; out.direction_set = true; out.style.flow = Flow.Row; out.style.gap = gap; out }
+fn column(e: Element, gap: f32 = 0) -> Element { var out = e; out.direction_set = true; out.style.flow = Flow.Column; out.style.gap = gap; out }
+fn padding(e: Element, x: f32, y: f32) -> Element { e.px(x).py(y) }
 fn bg(e: Element, fill: QuadBackground) -> Element { var out = e; out.background = fill; out }
 fn bg(e: Element, fill: Rgba) -> Element { e.bg(solid_background(fill)) }
 fn bg(e: Element, fill: Hsla) -> Element { e.bg(solid_background(fill)) }
 fn rounded(e: Element, radius: f32) -> Element { var out = e; out.corners = uniform_corners(radius); out }
 fn outline(e: Element, ink: Rgba, width: f32, style: BorderStyle = BorderStyle.Solid) -> Element {
-    var out = e; out.border = ink; out.widths = uniform_border(width); out.stroke = style; out
+    var out = e; out.border = ink; out.layout_border = false; out.widths = uniform_border(width); out.stroke = style; out
 }
 fn font_weight(e: Element, weight: i64) -> Element { var out = e; out.weight = if weight > 0 { weight } else { -1 }; out }
 fn line_height(e: Element, pixels: f32) -> Element { var out = e; out.leading = if pixels > 0 { pixels } else { -1 }; out }
@@ -253,7 +254,10 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
         var valid = true;
         for record in ui.records {
             let e = record.element;
-            let index = draft.add(record.parent, e.id, e.style);
+            let flow = if record.parent < 0 { Flow.Column } else { draft.nodes[record.parent].style.flow };
+            let style, resolved = e.element_style(flow);
+            if !resolved { valid = false; break; }
+            let index = draft.add(record.parent, e.id, style);
             if index < 0 { valid = false; break; }
             draft.nodes[index].tab = e.tab;
             draft.nodes[index].hidden = e.hidden;
@@ -371,9 +375,7 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
             if !scene.paint_quad(n.mask, q, e.id, scale) { return false; }
         }
         if record.name > record.text {
-            let x = n.style.inset_x;
-            let y = n.style.inset_y;
-            let text_box = Rect { box.x + x, box.y + y, box.w - 2 * x, box.h - 2 * y };
+            let text_box = n.style.content_box(box);
             if text_box.w > 0 && text_box.h > 0 {
                 ui.paint_label_rows(record, scene, visible, text_box, n.style.rtl);
             }

@@ -13,6 +13,7 @@ import presentation.raster_cache;
 import presentation.quad;
 import presentation.image;
 import presentation.elements;
+import presentation.box;
 import presentation.label_flow;
 import presentation.prepaint;
 import presentation.virtual_rows;

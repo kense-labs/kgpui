@@ -20,7 +20,7 @@ fn bounds(h: ScrollHandle, tree: Tree&) -> Rect {
     if i < 0 { return Rect { .. }; }
     let p = tree.nodes[i];
     let s = p.style;
-    Rect { p.bounds.x + s.inset_x, p.bounds.y + s.inset_y, max(0.0, p.bounds.w - 2 * s.inset_x), max(0.0, p.bounds.h - 2 * s.inset_y) }
+    s.content_box(p.bounds)
 }
 fn scroll_point(style: Style, d: f32) -> Point {
     if scrolls_x(style) { Point { d, 0 } } else { Point { 0, d } }
@@ -47,7 +47,7 @@ fn scroll_span(p: Node, r: Rect) -> f32, f32 {
     let x = scrolls_x(p.style);
     let extent = if x { r.w } else { r.h };
     let viewport = if x { p.bounds.w } else { p.bounds.h };
-    let inset = if x { p.style.inset_x } else { p.style.inset_y };
+    let inset = (if x { p.style.inset_x } else { p.style.inset_y }) + physical(p.style, if x { p.style.bias_x } else { p.style.bias_y });
     let start = if x { r.x - p.bounds.x } else { r.y - p.bounds.y };
     let a = if physical(p.style, 1) < 0 { viewport - start - extent } else { start };
     return a - inset, a - inset + extent;
