@@ -7,7 +7,7 @@ struct TrueTypeFace {
     substitutions: const u8[:], positions: const u8[:], definitions: const u8[:],
     mapping:       const u8[:], metrics: const u8[:], locations: const u8[:], outlines: const u8[:],
     names:         const u8[:], weight: i64, italic: bool, width_class: i64,
-    units:         i64, ascent: i64, descent: i64, count: i64, advances: i64, long_offsets: bool,
+    units:         i64, ascent: i64, descent: i64, count: i64, advances: i64, long_offsets: bool, cff: CffFont,
 }
 fn tt16(s: const u8[:], i: i64) -> i64 { binary::u16be(s, i) }
 fn tt32(s: const u8[:], i: i64) -> i64 { binary::u32be(s, i) }
@@ -46,6 +46,7 @@ fn tt_mapping(s: const u8[:]) -> const u8[:] {
     best
 }
 fn tt_location(f: TrueTypeFace, id: i64) -> i64 {
+    if f.cff.chars.count > 0 { return 0; }
     if f.long_offsets { tt32(f.locations, id * 4) } else { 2 * tt16(f.locations, id * 2) }
 }
 fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
@@ -70,17 +71,25 @@ fn truetype(s: const u8[:], index: i64 = 0) -> TrueTypeFace, bool {
     if style.len >= 64 && (tt16(style, 62) & 513) != 0 { italic = true; }
     let post = tt_table(s, dir, "post");
     if post.len >= 8 && tt32(post, 4) != 0 { italic = true; }
+    let compact = s[dir..dir + 4] == "OTTO";
+    var outlines = tt_table(s, dir, if compact { "CFF " } else { "glyf" });
+    var cff = CffFont { .. };
+    if compact {
+        if outlines.len == 0 { outlines = tt_table(s, dir, "CFF2"); }
+        if !cff_open(outlines, tt16(maxp, 4), cff) { return empty, false; }
+    }
     let f = TrueTypeFace {
         tt_table(s, dir, "GSUB"), tt_table(s, dir, "GPOS"), tt_table(s, dir, "GDEF"),
-        tt_mapping(tt_table(s, dir, "cmap")), tt_table(s, dir, "hmtx"), tt_table(s, dir, "loca"), tt_table(s, dir, "glyf"),
+        tt_mapping(tt_table(s, dir, "cmap")), tt_table(s, dir, "hmtx"), tt_table(s, dir, "loca"), outlines,
         tt_table(s, dir, "name"), weight, italic, width,
         tt16(head, 18), tt_signed(tt16(hhea, 4), 65536), tt_signed(tt16(hhea, 6), 65536),
-        tt16(maxp, 4), tt16(hhea, 34), tt16(head, 50) == 1,
+        tt16(maxp, 4), tt16(hhea, 34), tt16(head, 50) == 1, cff,
     };
     let stride = if f.long_offsets { 4 } else { 2 };
     if f.units < 16 || f.units > 16384 || f.mapping.len == 0 || f.outlines.len == 0 ||
         f.advances < 1 || f.advances > f.count || f.metrics.len < 2 * (f.advances + f.count) ||
-        f.locations.len < stride * (f.count + 1) { return empty, false; }
+        (!compact && f.locations.len < stride * (f.count + 1)) { return empty, false; }
+    if compact { return f, true; }
     var prev = 0;
     for i in 0..f.count + 1 {
         let offset = f.tt_location(i);
@@ -182,7 +191,7 @@ fn tt_simple(g: GlyphOutline&, s: const u8[:], contours: i64) -> bool {
 }
 fn tt_factor(s: const u8[:], p: i64) -> f32 { (tt_signed(tt16(s, p), 65536) as f32) / 16384 }
 recursive fn tt_outline(f: TrueTypeFace, g: GlyphOutline&, id: i64, depth: i64) -> bool {
-    if id < 0 || id >= f.count || depth > 16 || g.components >= 256 { return false; }
+    if f.cff.chars.count > 0 || id < 0 || id >= f.count || depth > 16 || g.components >= 256 { return false; }
     g.components++;
     let s = f.outlines[f.tt_location(id)..f.tt_location(id + 1)];
     if s.len == 0 { return true; }
@@ -236,10 +245,12 @@ recursive fn tt_outline(f: TrueTypeFace, g: GlyphOutline&, id: i64, depth: i64) 
 // Consecutive off-curve controls imply a midpoint, including across the seam.
 fn glyph_path(f: TrueTypeFace, id: i64, origin: Point, size: f32, out: SvgPath&) -> bool {
     if !(size > 0 && size <= 4096) || !finite_point(origin) { return false; }
-    var g = GlyphOutline { .. };
-    if !f.tt_outline(g, id, 0) { return false; }
+    if id < 0 || id >= f.count { return false; }
     let scale = size / f.units;
     let t = Affine { a: scale, d: -scale, e: origin.x, f: origin.y, .. };
+    if f.cff.chars.count > 0 { return f.compact_path(id, t, out); }
+    var g = GlyphOutline { .. };
+    if !f.tt_outline(g, id, 0) { return false; }
     for i in g.points.len { g.points[i] = t.map_point(g.points[i]); }
     var path = PathBuilder { .. };
     var result = SvgPath { .. };

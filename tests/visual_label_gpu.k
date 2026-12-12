@@ -78,11 +78,33 @@ fn main() {
     let from_collection = gfx::read_pixels(gfx::screen());
     assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads == 6);
     assert(from_collection == reference);
+    let cubic, c1 = kgpui::truetype(embed_file("cubic.otf"));
+    let variable, c2 = kgpui::truetype(embed_file("cubic2.otf"));
+    assert(c1 && c2);
+    reference.clear();
+    for pass in 2 {
+        let compact = [if pass == 0 { cubic } else { variable }];
+        let outline_font = desktop::Fonts { faces: compact, revision: 5 + pass, .. };
+        assert(host.begin_frame(tree, []));
+        scene.reset();
+        scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+        scene.label(first, first, kgpui::gray(255), "ABC", 32, true, false, true);
+        scene.label(second, second, kgpui::gray(255), "CBE", 32, true, false, true);
+        assert(host.finish_frame(scene, images, 0, outline_font));
+        let pixels = gfx::read_pixels(gfx::screen());
+        assert(images.glyphs.fallbacks == 0 && images.glyphs.uploads >= 4);
+        assert(pixels[..20000] == pixels[20000..]);
+        var ink = 0;
+        for i in 5000 { if pixels[4 * i] != 0 { ink++; } }
+        assert(ink > 500);
+        if pass == 0 { reference.append(pixels); }
+        else { assert(reference == pixels); }
+    }
     scene.reset();
     scene.label(first, first, kgpui::gray(255), "אב", 40, true, false, true);
     scene.label(first, first, kgpui::gray(255), "OA", 40, true);
     assert(scene.rasterize_label(0, font, 1, 1));
     assert(scene.rasterize_label(1, font, 2, 1));
     assert(scene.bytes[..6] == "אבOA" && scene.bytes[6..20006] == scene.bytes[20006..]);
-    print("RTL atlas, warm reuse, GPU pixels, bitmap equivalence and semantic bytes passed");
+    print("CFF/CFF2, RTL atlas, warm reuse, GPU pixels, bitmap equivalence and semantic bytes passed");
 }
