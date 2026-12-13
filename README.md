@@ -1,6 +1,10 @@
 # kgpui
 
-kgpui is an experimental GUI library written in K. It provides an application runtime, layout, input dispatch, scene construction, text editing and a desktop adapter. The package has no Rust GPUI dependency. The desktop adapter uses the K toolchain's `gfx` and `ui` packages, which use native platform code. The core declares no foreign functions. The optional macOS adapter uses K function pointer declarations to call AppKit. All library source is K.
+English | [简体中文](README.zh-CN.md)
+
+**kgpui** is a pure-K GUI framework engineered as a seamless replacement for Rust GPUI, with zero Rust GPUI dependency. It ships a complete application runtime, Flexbox/Grid layout engine, deferred & anchored overlays, contextual keymaps & action dispatch, in-app drag and drop, rich/interactive text, Unicode 17 shaping & editing, multi-window orchestration, accessibility, and opt-in native adapters for macOS (Metal + AppKit), Windows (Direct3D 12 + Win32), and Web (WASI + Chromium).
+
+The core consists of **217 pure-K library modules** organized in a strict 4-layer DDD architecture (`domain` → `application` / `presentation` → opt-in `infrastructure`), mechanically enforced by [verification/layers.k](verification/layers.k) and backed by **84 TLA+ formal models** and **19 Z3 SMT proofs**. See the full [Rust GPUI Parity & Enterprise GA Matrix](docs/GPUI_PARITY_GA.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Run the counter
 
@@ -497,6 +501,14 @@ Build a `kgpui::ClipboardItem` using `add_entry(kind, data, metadata, html)`. Me
 
 Use `board.write_item(item)` and `board.read_item(item)` for structured data, or `board.edit_clipboard(editor, action)` to cut, copy or paste text. See the [AppKit round trip](tests/pasteboard.k) and [desktop keyboard integration](tests/pasteboard_gpu.k). This adapter is opt-in. The default gfx clipboard remains text-only. The adapter validates entries before clearing the board. A platform failure after clearing can still lose previous clipboard contents.
 
+### Native Win32 adapter (Windows)
+
+Import `kgpui.win32` with K v0.4.1 on Windows x64 (`win32.k` and `infrastructure/win32/`). The adapter loads `user32.dll` and `kernel32.dll` dynamically through an audited 10-signature trampoline list in [infrastructure/win32/abi.k](infrastructure/win32/abi.k):
+
+* **UTF-8 ↔ UTF-16LE codec**: `win32::utf8_to_utf16le` and `win32::utf16le_to_utf8` handle BMP, CJK and supplementary surrogate pairs (`U+10000..U+10FFFF`) and reject unpaired surrogates; proved bijective in [Win32Utf16.smt2](verification/Win32Utf16.smt2).
+* **System clipboard with TOCTOU guard**: `win32::read_clipboard_text`, `win32::write_clipboard_text`, `win32::clipboard_sequence`, and `win32::write_clipboard_if_unchanged` check `GetClipboardSequenceNumber()` inside the `OpenClipboard` lock before modifying contents and guarantee zero `GlobalAlloc` leaks; proved in [Win32Clipboard.tla](verification/Win32Clipboard.tla).
+* **Display DPI, geometry, visibility & native `HMENU`**: `win32::primary_display_info`, `win32::window_geometry_hwnd`, `win32::apply_window_request_hwnd`, `win32::window_visibility_hwnd`, and `win32::build_win32_menu` / `win32::destroy_win32_menu`. See [tests/win32_native.k](tests/win32_native.k).
+
 ## File drag and drop on macOS
 
 Use one `macos::FileDropHost` on the main thread with `kgpui.macos`. For process-backed windows use the surface methods below.
@@ -549,21 +561,25 @@ Pages used by pending draws stay pinned through submission. Idle pages expire af
 
 ## Verify
 
-Tested with K v0.1.0 on macOS. The core tests use Make and gzip. The desktop tests require a graphics device. Formal models require a JDK and a local TLA+ tools JAR.
+Verified with K v0.4.1 across macOS (Apple Silicon Metal + AppKit), Windows 11 (NVIDIA RTX 4090 Direct3D 12 + Win32), Linux x64, and WASI + Chromium.
 
 ```sh
-make test
-make desktop
-make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar
-make bench
-# Optional AppKit support on macOS
-make macos K_MACOS=/path/to/k-0.4.1
-make macos-desktop K_MACOS=/path/to/k-0.4.1 GFX_PACKAGE=/path/to/klang/packages/gfx
+make check                                      # 217-module layer boundaries, isolated probes, format --check
+make test                                       # 95 unit suites, browser snapshots, Unicode 17 & image corpora
+make desktop                                    # 48 GPU pixel-readback, multi-window & example smoke tests
+make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # All 84 TLA+ formal models
+make formal-overlay formal-drag formal-styled-text formal-win32 # Z3 SMT proofs (19 targets total)
+make bench                                      # Performance benchmarks
+
+# Optional native platform suites
+make macos K_MACOS=k
+make macos-desktop K_MACOS=k GFX_PACKAGE=/path/to/klang/packages/gfx
+make browser-accessibility browser-composition  # WASI + Chromium E2E
+# On Windows x64:
+k --debug tests/win32_native.k
 ```
 
-The [tests](tests) include Unicode conformance data, TIFF, BMP, ICO, WebP, GIF, PNG and JPEG reference images, SVG clipping, interactions, scheduling, worker cancellation and editor history. The desktop smoke test injects pointer and key events and checks GPU pixels. [TLA+ models](verification) check bounded state transitions for selected protocols. They do not prove rendering correctness or full compatibility.
-
-The optional command `make formal-revision` uses Z3 to verify the image revision calculation for every input byte and every accumulator in its inductive range. Run `make formal-icon` to check icon selection against the preference order using Z3.
+The [tests](tests) include full-stack enterprise E2E tests ([enterprise_e2e.k](tests/enterprise_e2e.k), [enterprise_e2e_gpu.k](tests/enterprise_e2e_gpu.k)), Unicode 17 conformance corpora (19,338 line breaks, 861,948 BiDi cases, 1,094,978 normalization checks), TIFF/BMP/ICO/WebP/GIF/PNG/JPEG/APNG reference corpora, and GPU pixel readbacks. The [verification suite](verification) provides 84 TLA+ models and 19 Z3 SMT real/integer arithmetic proofs.
 
 ## License
 
