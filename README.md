@@ -126,6 +126,25 @@ Keep pumping frames for all open surfaces. Use `app.take_frame(surface.owner)` t
 
 For a single on-screen `desktop::Host`, call `host.set_visibility(macos::window_visibility())` on the main thread before beginning each frame. The [AppKit test](tests/visibility_macos.k) briefly orders a small test window on and off screen. The [child test](tests/visibility_windows.k) uses controlled visibility changes and checks GPU pixels before and after recovery.
 
+## Browser accessibility
+
+Import `kgpui.browser` and keep one `browser::Accessibility { window: 7, .. }` per window with a stable positive ID. Build one rooted `kgpui::Semantics` tree per frame using `begin_semantics`. Call `host.publish(tree, html)` with a growable byte buffer. A successful publication replaces the fragment and clears earlier input. A rejected snapshot leaves the buffer and queue intact. The adapter accepts up to 16,384 nodes, 128 levels and 16 MiB of semantic text.
+
+Mount the UTF-8 fragment in a positioned container aligned with the canvas. Restore focus on the element marked `data-focused` and selection from `data-anchor` and `data-cursor` in UTF-16 units. The embedding page handles DOM events, keyboard behavior for custom roles, and transport. The scene renderer does not install listeners or mount HTML automatically.
+
+Pass each event to `host.receive(tree, line)` without a newline. Prefix the operation with the original target's `data-window`, `data-epoch` and `data-node` strings, separated by single spaces. Keep IDs as strings to preserve 64-bit precision.
+
+```text
+7 1 5 press
+7 1 3 number 1.75
+7 1 6 value ePCfmIB5
+7 1 6 select 3 1
+```
+
+Other operations include `focus`, `increment` and `decrement`. Encode the complete UTF-8 value in Base64 or use `-` for empty text. Selection arguments are anchor then cursor. Call `host.drain(tree, state, actions)`, then consume staged changes through `host.edit_field` and `host.adjust_number` before the next drain or publication. Each batch holds up to 4,096 requests and 1 MiB of decoded input.
+
+Run `make browser-accessibility` with the WASI SDK, Node, Playwright and Chromium available. The test driver reads the Chromium accessibility tree and replays captured interactions in native K and WASI.
+
 ## Use the library
 
 ```k
