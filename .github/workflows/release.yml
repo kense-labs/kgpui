@@ -17,10 +17,12 @@ permissions:
 env:
   KLANG_VERSION: "v0.4.1"
   TLA_VERSION: "1.8.0"
+  WASI_SDK_TAG: "wasi-sdk-35"
+  WASI_SDK_VER: "35.0"
 
 jobs:
   formal:
-    name: Formal Proofs (84 TLA+ & 19 Z3)
+    name: Formal Proofs (86 TLA+ & 20 Z3)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -37,15 +39,15 @@ jobs:
           sudo apt-get install -y -qq z3
           curl -fsSL -o /tmp/tla2tools.jar "https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar"
 
-      - name: Run all 84 TLA+ models (TLC)
+      - name: Run all 86 TLA+ models (TLC)
         run: make formal TLA2TOOLS_JAR=/tmp/tla2tools.jar
 
-      - name: Run all 19 Z3 SMT proofs
+      - name: Run all 20 Z3 SMT proofs
         run: |
           make formal-revision formal-icon formal-pnm formal-spring formal-animation \
                formal-color formal-scroll formal-list formal-tab formal-opacity \
                formal-weight formal-label formal-flex formal-margins formal-listeners \
-               formal-overlay formal-drag formal-styled-text formal-win32
+               formal-overlay formal-drag formal-styled-text formal-win32 formal-browser
 
   verify-linux:
     name: Verify Linux x64 (Layers, Format, 95 Units & Corpora)
@@ -176,9 +178,42 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+  verify-wasm:
+    name: Verify WASM (WASI + Chromium E2E)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install K toolchain (${{ env.KLANG_VERSION }}) and WASI SDK (${{ env.WASI_SDK_VER }})
+        run: |
+          mkdir -p /tmp/klang /tmp/wasi
+          curl -fsSL "https://github.com/kense-labs/klang/releases/download/${KLANG_VERSION}/klang-${KLANG_VERSION}-linux-x64.tar.gz" | tar -xz -C /tmp/klang
+          K_BIN="$(find /tmp/klang -type f -name k -perm -u+x | head -n 1)"
+          echo "K_BIN=$K_BIN" >> "$GITHUB_ENV"
+          curl -fsSL "https://github.com/WebAssembly/wasi-sdk/releases/download/${WASI_SDK_TAG}/wasi-sdk-${WASI_SDK_VER}-x86_64-linux.tar.gz" | tar -xz -C /tmp/wasi
+          WASI_DIR="$(find /tmp/wasi -maxdepth 2 -type d -name 'wasi-sdk-*' | head -n 1)"
+          echo "WASI_SDK_PATH=$WASI_DIR" >> "$GITHUB_ENV"
+          "$K_BIN" --version
+          "$WASI_DIR/bin/clang" --version | head -n 1
+
+      - name: Install Playwright Chromium
+        run: |
+          mkdir -p /tmp/pw
+          npm --prefix /tmp/pw install --no-save playwright
+          /tmp/pw/node_modules/.bin/playwright install chromium --with-deps
+          echo "NODE_PATH=/tmp/pw/node_modules" >> "$GITHUB_ENV"
+
+      - name: Run full WASM core parity, WASI & Chromium E2E (stream + command modes)
+        run: make wasm K="$K_BIN"
+
   release:
     name: Package & Publish GitHub Release
-    needs: [formal, verify-linux, verify-macos, verify-windows]
+    needs: [formal, verify-linux, verify-macos, verify-windows, verify-wasm]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
@@ -233,8 +268,8 @@ jobs:
           - **Deterministic Test Driver & Parity Matrix**: `TestDriver`, full-stack headless & GPU enterprise E2E suites, bilingual `README.md` / `README.zh-CN.md`, and `docs/GPUI_PARITY_GA.md`.
 
           ## Verification (CI-Verified)
-          - **Formal Proofs**: 84 TLA+ models (TLC, 0 errors) + 19 Z3 SMT proofs (`unsat`).
-          - **Cross-Platform CI**: 217-module layer boundaries, formatting, 95 unit suites, Unicode 17 & image reference corpora on Linux x64, AppKit native suite on macOS ARM64, and Win32 native suite on Windows x64.
+          - **Formal Proofs**: 86 TLA+ models (TLC, 0 errors) + 20 Z3 SMT proofs (`unsat`).
+          - **Cross-Platform CI**: 217-module layer boundaries, formatting, 95 unit suites, Unicode 17 & image reference corpora on Linux x64, AppKit native suite on macOS ARM64, Win32 native suite on Windows x64, and full WASI + Chromium E2E (JSPI `stream` + `command` modes, Canvas 2D pixel readback & ARIA CDP).
           - **Real Hardware GPU E2E**: Verified on Apple Silicon (Metal + AppKit + WASI/Chromium) and NVIDIA RTX 4090 Windows 11 (Direct3D 12 + Console Session 1 multi-window).
           EOF
           sed -i "s/\${TAG}/${TAG}/g" /tmp/release-notes.md

@@ -66,18 +66,18 @@ assert(draft.styled_text(lbl, [
 - **多窗口（`kgpui.windows`）**：每窗口独立进程 + 本地回环二进制帧协议，支持跨窗口剪贴板、菜单、IME、无障碍与文件拖放。
 - **macOS 原生（`kgpui.macos`、`kgpui.macos_ime`、`kgpui.macos_windows`）**：纯 K FFI 调用 AppKit，提供原生剪贴板（含 SeaHash 元数据与图像）、主菜单/Dock 菜单、VoiceOver 无障碍、文件拖放、SDL3 预编辑候选区定位与窗口几何/遮挡采样。
 - **Windows 原生（`kgpui.win32`）**：纯 K FFI 调用 `user32.dll` / `kernel32.dll`（10 条严格审计跳板），提供 UTF-8 ↔ UTF-16LE 代理对编解码、锁内 `GetClipboardSequenceNumber` 防竞态系统剪贴板、主显示器 DPI/几何、窗口可见性采样与原生 `HMENU` 构建销毁。
-- **浏览器（`kgpui.browser`）**：WASI 渲染命令流 + DOM 无障碍语义发布。
+- **浏览器与 WebAssembly（`kgpui.browser` + `infrastructure/browser/host.js`）**：纯核心直接编译为 `wasm32-wasip1`，配套零依赖浏览器宿主 ES 模块（支持 JSPI `stream` 单实例持久模式与 `command` 降级模式、Canvas 2D 全绘制原语渲染、纹理 GC、竞态安全异步资源加载、ARIA DOM 挂载与指针/多点触控桥接）。
 
 ## 企业级 GA 验证与形式化证明
 
 | 验证维度 | 覆盖范围 | 实测状态 |
 | --- | --- | --- |
 | **架构与格式化（`make check`）** | 217 个库模块严格 DDD 依赖检查 + 无基础设施隔离探针 + `k format --check` | macOS / Linux / Windows 全绿 |
-| **单元测试与标准语料（`make test`）** | 95 套单元测试、5 项浏览器快照、1,677 万 RGB8↔HSLA 往返、Unicode 17（19,338 断行 / 861,948 BiDi / 1,094,978 归一化）与全套图像参考语料 | macOS / Windows 4090 全绿 |
+| **单元测试与标准语料（`make test`）** | 95 套单元测试、6 项浏览器快照、1,677 万 RGB8↔HSLA 往返、Unicode 17（19,338 断行 / 861,948 BiDi / 1,094,978 归一化）与全套图像参考语料 | macOS / Windows 4090 全绿 |
 | **GPU 像素回读（`make desktop`）** | 48 项 Metal / Direct3D 12 像素回读、多窗口进程与示例冒烟（含 10 子系统联合 `enterprise_e2e_gpu`） | Apple Silicon Metal + RTX 4090 D3D12 全绿 |
 | **OS 原生端到端** | macOS `make macos` + `make macos-desktop`（10 项 AppKit+SDL）；Windows `win32_native` + Console Session 1 多窗口 | macOS + Windows 4090 全绿 |
-| **浏览器端到端** | `make browser-accessibility` + `make browser-composition`（WASI + 真实 Chromium 回放） | 全绿 |
-| **形式化证明** | **84 个 TLA+ 模型**（TLC 全状态 0 错误，队列清零）+ **19 项 Z3 SMT 数学证明**（全部 `unsat`） | CI 与本地全绿 |
+| **WebAssembly / 浏览器端到端（`make wasm`）** | 12 个 `wasm32-wasip1` 核心与快照套件（含原生逐字节比对）+ 真实 Chromium Canvas 2D 像素回读与 CDP 无障碍树（JSPI `stream` 单实例 + `command` 降级双模式）+ `browser-accessibility` / `browser-composition` | CI 与本地全绿 |
+| **形式化证明** | **86 个 TLA+ 模型**（含 `WasmRuntime`、`BrowserAssetCache`、`BrowserPublication`，TLC 全状态 0 错误）+ **20 项 Z3 SMT 数学证明**（含 `BrowserProtocol.smt2`，全部 `unsat`） | CI 与本地全绿 |
 
 ### 本地复现验证命令
 
@@ -85,16 +85,16 @@ assert(draft.styled_text(lbl, [
 make check                                      # 217 模块依赖边界 + 格式化
 make test                                       # 全量单元测试 + Unicode 17 & 图像语料
 make desktop                                    # 全量 GPU 像素回读 + 多窗口 + 示例冒烟
-make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # 全部 84 个 TLA+ 模型
-make formal-overlay formal-drag formal-styled-text formal-win32 # Z3 SMT 证明（共 19 项）
+make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # 全部 86 个 TLA+ 模型
+make formal-overlay formal-drag formal-styled-text formal-win32 formal-browser # Z3 SMT 证明（共 20 项）
 make bench                                      # 性能基准
 
 # macOS 原生套件
 make macos K_MACOS=k
 make macos-desktop K_MACOS=k GFX_PACKAGE=/path/to/klang/packages/gfx
 
-# WASI + Chromium 浏览器无障碍与组合测试
-make browser-accessibility browser-composition
+# 全量 WebAssembly (WASI + 真实 Chromium Canvas/ARIA 双模式 E2E)
+make wasm
 
 # Windows 原生 Win32 适配层测试
 k --debug tests/win32_native.k

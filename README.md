@@ -567,19 +567,19 @@ Verified with K v0.4.1 across macOS (Apple Silicon Metal + AppKit), Windows 11 (
 make check                                      # 217-module layer boundaries, isolated probes, format --check
 make test                                       # 95 unit suites, browser snapshots, Unicode 17 & image corpora
 make desktop                                    # 48 GPU pixel-readback, multi-window & example smoke tests
-make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # All 84 TLA+ formal models
-make formal-overlay formal-drag formal-styled-text formal-win32 # Z3 SMT proofs (19 targets total)
+make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # All 86 TLA+ formal models
+make formal-overlay formal-drag formal-styled-text formal-win32 formal-browser # Z3 SMT proofs (20 targets total)
 make bench                                      # Performance benchmarks
 
-# Optional native platform suites
+# Optional native & WebAssembly platform suites
 make macos K_MACOS=k
 make macos-desktop K_MACOS=k GFX_PACKAGE=/path/to/klang/packages/gfx
-make browser-accessibility browser-composition  # WASI + Chromium E2E
+make wasm                                       # Full WASI (12 .wasm suites) + Chromium Canvas/ARIA E2E (stream & command modes)
 # On Windows x64:
 k --debug tests/win32_native.k
 ```
 
-The [tests](tests) include full-stack enterprise E2E tests ([enterprise_e2e.k](tests/enterprise_e2e.k), [enterprise_e2e_gpu.k](tests/enterprise_e2e_gpu.k)), Unicode 17 conformance corpora (19,338 line breaks, 861,948 BiDi cases, 1,094,978 normalization checks), TIFF/BMP/ICO/WebP/GIF/PNG/JPEG/APNG reference corpora, and GPU pixel readbacks. The [verification suite](verification) provides 84 TLA+ models and 19 Z3 SMT real/integer arithmetic proofs.
+The [tests](tests) include full-stack enterprise E2E tests ([enterprise_e2e.k](tests/enterprise_e2e.k), [enterprise_e2e_gpu.k](tests/enterprise_e2e_gpu.k), [wasm_e2e.k](tests/wasm_e2e.k)), the self-contained browser host runtime ([infrastructure/browser/host.js](infrastructure/browser/host.js)), Unicode 17 conformance corpora (19,338 line breaks, 861,948 BiDi cases, 1,094,978 normalization checks), TIFF/BMP/ICO/WebP/GIF/PNG/JPEG/APNG reference corpora, and GPU pixel readbacks. The [verification suite](verification) provides 86 TLA+ models and 20 Z3 SMT real/integer/floating-point arithmetic proofs.
 
 ## License
 
