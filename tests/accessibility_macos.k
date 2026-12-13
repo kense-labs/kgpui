@@ -94,7 +94,7 @@ fn main() {
     host.close();
     assert(macos::get(macos::get(view, "accessibilityChildren"), "firstObject") == prior);
     properties(view, bounds);
-    print("AppKit semantic tree, clipped frames, edits, press and restoration passed");
+    print("AppKit semantic tree, clipped frames, edits, numeric adjustments, press and restoration passed");
 }
 
 fn properties(view: u64, bounds: kgpui::Rect) {
@@ -127,4 +127,22 @@ fn properties(view: u64, bounds: kgpui::Rect) {
     var state = kgpui::State { focus: 1, .. };
     var actions: i64[>..<] = [];
     assert(host.drain(s, state, actions) == 1 && actions == [2] && state.focus == 1);
+    let inc = "accessibilityPerformIncrement";
+    let dec = "accessibilityPerformDecrement";
+    assert(allowed(bar, inc) && allowed(bar, dec) && allowed(bar, "setAccessibilityValue:"));
+    assert(!allowed(toggle, inc) && !allowed(bar, "setAccessibilitySelectedTextRange:"));
+    let msg = macos::system.msg;
+    assert(macos::flag0(msg, toggle, macos::selector(inc)) == 0);
+    macos::set_value(bar, "setAccessibilityValue:", macos::string("3.5"));
+    assert(macos::flag0(msg, bar, macos::selector(inc)) != 0);
+    macos::set_value(bar, "setAccessibilityValue:", macos::ax_numeric(3.875));
+    assert(macos::flag0(msg, bar, macos::selector(dec)) != 0);
+    assert(host.drain(s, state, actions) == 3 && state.focus == 1 && actions == [2]);
+    let value, changed = host.adjust_number(s, 3, 2.25);
+    assert(changed && value == 3.625);
+    let next, again = host.adjust_number(s, 3, 2.25);
+    assert(!again && next == 2.25);
+    assert(macos::flag0(msg, bar, macos::selector(dec)) != 0);
+    s.begin_semantics();
+    assert(host.drain(s, state, actions) == 0);
 }

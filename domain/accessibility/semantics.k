@@ -127,3 +127,21 @@ fn reported_focus(s: Semantics&) -> i64 {
     }
     root.id
 }
+
+// A range remains read-only unless the role can be adjusted. Numeric
+// metadata on meters and progress indicators is for reporting only.
+fn adjustable(n: SemanticNode) -> bool {
+    let a = n.aria;
+    (n.role == Role.Slider || n.role == Role.SpinButton || n.role == Role.Splitter) &&
+        a.has_number && a.valid_aria() && !(a.has_min && a.has_max && a.minimum == a.maximum)
+}
+fn bounded_number(a: Aria, current: f64, proposed: f64) -> f64 {
+    if a.has_max && proposed > a.maximum { return a.maximum; }
+    if a.has_min && proposed < a.minimum { return a.minimum; }
+    if !is_finite(proposed) { return current; }
+    proposed
+}
+fn step_number(a: Aria, current: f64, increment: bool) -> f64 {
+    let step: f64 = if a.has_step { a.step } else { 1 };
+    a.bounded_number(current, if increment { current + step } else { current - step })
+}

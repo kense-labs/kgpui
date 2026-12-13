@@ -11,6 +11,8 @@ fn build(s: kgpui::Semantics&, editor: kgpui::Editor&, id: i64) {
     assert(s.add_semantic(kgpui::SemanticNode { id: id, parent: 0, role: kgpui::Role.Tab, bounds: r, enabled: true, focusable: true, aria: kgpui::Aria { selected: 1, .. }, .. }, "保存", "", "保存文件", "⌘S") == 1);
     assert(s.add_semantic(kgpui::SemanticNode { id: 3, parent: 0, role: kgpui::Role.Switch, bounds: r, enabled: true, busy: true, .. }, "Busy") == 2);
     assert(s.describe_field(0, 4, kgpui::Rect { 0, 40, 100, 50 }, "Name", editor) == 3);
+    let aria = kgpui::Aria { has_number: true, has_min: true, has_max: true, has_step: true, number: 100, minimum: 0, maximum: 255, step: 5, .. };
+    assert(s.add_semantic(kgpui::SemanticNode { id: 5, parent: 0, role: kgpui::Role.Slider, bounds: kgpui::Rect { 0, 90, 100, 20 }, enabled: true, aria: aria, .. }, "Intensity") == 4);
 }
 fn paint(s: windows::Surface&, app: kgpui::App<bool>&, color: u8) {
     var scene = kgpui::Scene { .. };
@@ -45,24 +47,36 @@ fn main() {
     assert(a.publish_accessibility(app, first) && b.publish_accessibility(app, second));
     assert(a.install_file_drops(app, []));
     assert(!a.inject_accessibility(3, press) && !a.inject_accessibility(4, press) && !a.inject_accessibility(999, focus));
+    let up = kgpui::AccessibleAction.Increment;
+    let down = kgpui::AccessibleAction.Decrement;
+    let number = kgpui::AccessibleAction.Number;
+    assert(!a.inject_accessibility(4, up) && !a.inject_accessibility(5, value, "100"));
     assert(a.inject_click(2, 2) && a.inject_accessibility(id, press));
+    assert(a.inject_accessibility(5, number, "", kgpui::Utf16Range { .. }, 253));
+    assert(a.inject_accessibility(5, up) && a.inject_accessibility(5, down));
     assert(a.inject_accessibility(4, focus) && a.inject_accessibility(4, value, "a😀b"));
     assert(a.inject_accessibility(4, select, "", kgpui::Utf16Range { 1, 3 }));
     assert(b.inject_click(2, 2) && b.inject_accessibility(4, value, "second"));
+    assert(b.inject_accessibility(5, down));
     assert(a.begin_frame(app, tree, []));
-    assert(a.drain_accessibility(app, first) == 4 && a.drain_accessibility(app, first) == 0);
+    assert(a.drain_accessibility(app, first) == 7 && a.drain_accessibility(app, first) == 0);
     assert(first.focus == 4 && app.entries[a.owner.slot].value.input.focus == 4);
     assert(a.actions.len == 1 && a.actions[0] == id);
     assert(a.edit_accessible_field(app, first, 4, editor) && !a.edit_accessible_field(app, first, 4, editor));
     assert(editor.text == "a😀b" && editor.selection.anchor == 1 && editor.selection.cursor == 2);
     assert(editor.history.len == 1 && editor.undo() && editor.text == "old");
-    a.paint(app, (a.actions[0] % 256) as u8);
+    let shade, changed = a.adjust_accessible_number(app, first, 5, 100);
+    let ignored, again = a.adjust_accessible_number(app, first, 5, 100);
+    assert(changed && shade == 250 && !again && ignored == 100);
+    a.paint(app, shade as u8);
     assert(a.inject_accessibility(4, value, "stale") && a.begin_frame(app, tree, []));
     assert(a.drain_accessibility(app, first) == 1 && !a.edit_accessible_field(app, first, 4, editor));
     a.paint(app, 32);
-    assert(b.begin_frame(app, tree, []) && b.drain_accessibility(app, second) == 1);
+    assert(b.begin_frame(app, tree, []) && b.drain_accessibility(app, second) == 2);
+    let shade_b, updated = b.adjust_accessible_number(app, second, 5, 100);
+    assert(updated && shade_b == 95);
     assert(b.actions.len == 0 && b.edit_accessible_field(app, second, 4, other) && other.text == "second");
-    b.paint(app, 70);
+    b.paint(app, shade_b as u8);
     assert(a.inject_accessibility(id, press) && a.begin_frame(app, tree, []));
     assert(a.drain_accessibility(app, first) == 0 && a.actions.len == 0);
     a.paint(app, 40);
@@ -87,5 +101,5 @@ fn main() {
     assert(b.ax_generation == 0 && !b.inject_accessibility(id, press) && b.publish_accessibility(app, second));
     assert(b.inject_click(2, 2) && b.begin_frame(app, tree, []) && b.drain_accessibility(app, second) == 0);
     b.paint(app, 74);
-    print("Two AppKit accessibility trees, native press, focus, edit, undo, GPU and replacement passed");
+    print("Two AppKit accessibility trees, native press, focus, edit, numeric adjustments, undo, GPU and replacement passed");
 }

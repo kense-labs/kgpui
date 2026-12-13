@@ -1,4 +1,5 @@
 namespace kgpui;
+import math;
 
 fn press_semantic(s: Semantics&, target: SemanticTarget, state: State&) -> i64 {
     let i = s.actionable(target);
@@ -26,25 +27,31 @@ fn focus_semantic(s: Semantics&, target: SemanticTarget, state: State&) -> bool 
     true
 }
 
-enum AccessibleAction { Press, Focus, Value, Select }
+enum AccessibleAction { Press, Focus, Value, Select, Increment, Decrement, Number }
+fn numeric_action(kind: AccessibleAction) -> bool {
+    kind == AccessibleAction.Increment || kind == AccessibleAction.Decrement || kind == AccessibleAction.Number
+}
 struct AccessibleRequest {
-    target: SemanticTarget, kind: AccessibleAction, start: i64, end: i64, range: Utf16Range,
+    target: SemanticTarget, kind: AccessibleAction, start: i64, end: i64, range: Utf16Range, number: f64 = 0,
 }
 fn accepts_accessible(node: SemanticNode, kind: AccessibleAction) -> bool {
     if !node.enabled || node.busy { return false; }
     match kind {
         Press => pressable(node.role),
         Focus => node.focusable,
-        _ => editable(node.role),
+        Value => editable(node.role),
+        Select => editable(node.role),
+        _ => node.adjustable(),
     }
 }
-// Apply focus and press immediately. Stage text changes for the owning
-// editor, which may have advanced since the snapshot was published.
+// Stage mutations for the owning control, whose data may have changed
+// since publication. Press and focus are applied immediately.
 fn dispatch_accessible(s: Semantics&, state: State&, actions: i64[>..<]&, requests: const AccessibleRequest[:], edits: AccessibleRequest[>..<]&) -> i64 {
     var count = 0;
     for event in requests {
         let i = s.actionable(event.target);
         if i < 0 || !accepts_accessible(s.nodes[i], event.kind) { continue; }
+        if event.kind == AccessibleAction.Number && !is_finite(event.number) { continue; }
         match event.kind {
             Press => {
                 let action = s.press_semantic(event.target, state);
@@ -63,6 +70,7 @@ fn apply_accessible_edits(s: Semantics&, id: i64, e: Editor&, edits: AccessibleR
     for i in edits.len {
         let event = edits[i];
         if event.target.id != id || event.target.generation != s.generation { continue; }
+        if event.kind != AccessibleAction.Select && event.kind != AccessibleAction.Value { continue; }
         edits[i].target.id = 0;
         if event.kind == AccessibleAction.Value {
             replacement = i;
@@ -85,4 +93,26 @@ fn apply_accessible_edits(s: Semantics&, id: i64, e: Editor&, edits: AccessibleR
     if i < 0 { return false; }
     let n = s.nodes[i];
     s.edit_semantic(target, e, s.bytes[n.value..n.end], range.anchor, range.cursor)
+}
+
+// Process each request once, clamping after every operation. A stale
+// value consumes its requests so they cannot revive if it changes back.
+fn apply_accessible_number(s: Semantics&, id: i64, current: f64, edits: AccessibleRequest[>..<]&) -> f64, bool {
+    if id <= 0 { return current, false; }
+    let index = s.actionable(SemanticTarget { s.generation, id });
+    let valid = index >= 0 && s.nodes[index].adjustable() && s.nodes[index].aria.number == current;
+    var value = current;
+    for i in edits.len {
+        let event = edits[i];
+        if event.target.id != id || !numeric_action(event.kind) { continue; }
+        edits[i].target.id = 0;
+        if !valid || event.target.generation != s.generation { continue; }
+        let a = s.nodes[index].aria;
+        if event.kind == AccessibleAction.Number {
+            if is_finite(event.number) { value = a.bounded_number(value, event.number); }
+        } else {
+            value = a.step_number(value, event.kind == AccessibleAction.Increment);
+        }
+    }
+    return value, valid && value != current;
 }

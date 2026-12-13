@@ -34,9 +34,11 @@ fn ensure_ax_type() -> bool {
     ax_imp = ffi::dlsym(lib, "class_getMethodImplementation");
     ax_notify = ffi::dlsym(system.app, "NSAccessibilityPostNotification");
     if alloc == 0 || register == 0 || add == 0 || dispose == 0 || ax_imp == 0 || ax_notify == 0 { return false; }
-    let t = allocate_class(alloc, cls("NSAccessibilityElement"), ffi::slice_ptr("KGPUIAccessibilityV1\0"), 0);
+    let t = allocate_class(alloc, cls("NSAccessibilityElement"), ffi::slice_ptr("KGPUIAccessibilityV2\0"), 0);
     if t == 0 { return false; }
     if add_method(add, t, selector("accessibilityPerformPress"), c_fn_ptr(ax_press), ffi::slice_ptr("B@:\0")) == 0 ||
+        add_method(add, t, selector("accessibilityPerformIncrement"), c_fn_ptr(ax_increment), ffi::slice_ptr("B@:\0")) == 0 ||
+        add_method(add, t, selector("accessibilityPerformDecrement"), c_fn_ptr(ax_decrement), ffi::slice_ptr("B@:\0")) == 0 ||
         add_method(add, t, selector("setAccessibilityFocused:"), c_fn_ptr(ax_focus), ffi::slice_ptr("v@:B\0")) == 0 ||
         add_method(add, t, selector("setAccessibilityValue:"), c_fn_ptr(ax_value), ffi::slice_ptr("v@:@\0")) == 0 ||
         add_method(add, t, selector("setAccessibilitySelectedTextRange:"), c_fn_ptr(ax_select), ffi::slice_ptr("v@:{_NSRange=QQ}\0")) == 0 ||
@@ -79,8 +81,15 @@ fn allow_accessibility(obj: u64, cmd: u64, requested: u64) -> bool {
     let i = ax_index(obj);
     if requested == selector("accessibilityPerformPress") { return i >= 0 && kgpui::accepts_accessible(ax_items[i].node, kgpui::AccessibleAction.Press); }
     if requested == selector("setAccessibilityFocused:") { return i >= 0 && kgpui::accepts_accessible(ax_items[i].node, kgpui::AccessibleAction.Focus); }
-    if requested == selector("setAccessibilityValue:") || requested == selector("setAccessibilitySelectedTextRange:") {
-        return i >= 0 && kgpui::accepts_accessible(ax_items[i].node, kgpui::AccessibleAction.Value);
+    if requested == selector("accessibilityPerformIncrement") || requested == selector("accessibilityPerformDecrement") {
+        return i >= 0 && kgpui::accepts_accessible(ax_items[i].node, kgpui::AccessibleAction.Increment);
+    }
+    if requested == selector("setAccessibilityValue:") {
+        return i >= 0 && (kgpui::accepts_accessible(ax_items[i].node, kgpui::AccessibleAction.Value) ||
+            kgpui::accepts_accessible(ax_items[i].node, kgpui::AccessibleAction.Number));
+    }
+    if requested == selector("setAccessibilitySelectedTextRange:") {
+        return i >= 0 && kgpui::accepts_accessible(ax_items[i].node, kgpui::AccessibleAction.Select);
     }
     flag1(ax_base(cmd), obj, cmd, requested) != 0
 }
@@ -88,7 +97,12 @@ fn ax_enqueue(obj: u64, kind: kgpui::AccessibleAction, value: u64, range: AXRang
     let i = ax_index(obj);
     if i < 0 || ax_events.len >= 4096 || !kgpui::accepts_accessible(ax_items[i].node, kind) { return false; }
     let start = ax_bytes.len;
-    if kind == kgpui::AccessibleAction.Value {
+    var number: f64 = 0;
+    if kind == kgpui::AccessibleAction.Number {
+        if value == 0 || flag1(system.msg, value, selector("isKindOfClass:"), cls("NSNumber")) == 0 { return false; }
+        number = ax_double_value(system.msg, value, selector("doubleValue"));
+        if !is_finite(number) { return false; }
+    } else if kind == kgpui::AccessibleAction.Value {
         if value == 0 || flag1(system.msg, value, selector("isKindOfClass:"), cls("NSString")) == 0 { return false; }
         let size = call(value, "lengthOfBytesUsingEncoding:", 4);
         if size > (1048576 - start) as u64 { return false; }
@@ -97,7 +111,7 @@ fn ax_enqueue(obj: u64, kind: kgpui::AccessibleAction, value: u64, range: AXRang
         ax_bytes.append(text);
     }
     if kind == kgpui::AccessibleAction.Select && (range.location > 0x7fffffff || range.length > 0x7fffffff - range.location) { return false; }
-    ax_events.push(kgpui::AccessibleRequest { kgpui::SemanticTarget { ax_generation, ax_items[i].node.id }, kind, start, ax_bytes.len, kgpui::Utf16Range { range.location as i64, (range.location + range.length) as i64 } });
+    ax_events.push(kgpui::AccessibleRequest { kgpui::SemanticTarget { ax_generation, ax_items[i].node.id }, kind, start, ax_bytes.len, kgpui::Utf16Range { range.location as i64, (range.location + range.length) as i64 }, number });
     true
 }
 fn ax_string(text: const u8[:]) -> u64 {
@@ -283,6 +297,14 @@ fn edit_field(host: AccessibilityHost&, s: kgpui::Semantics&, id: i64, e: kgpui:
     host.attached() && s.apply_accessible_edits(id, e, host.edits, host.bytes)
 }
 
+fn adjust_number(host: AccessibilityHost&, s: kgpui::Semantics&, id: i64, current: f64) -> f64, bool {
+    if host.root == 0 || host.root != ax_root || host.generation != s.generation || host.edits.len == 0 { return current, false; }
+    let pool = pool_push(system.push);
+    defer pool_pop(system.pop, pool);
+    if !host.attached() { return current, false; }
+    return s.apply_accessible_number(id, current, host.edits);
+}
+
 // Exercise the same selectors as an AppKit client in a hidden child.
 fn perform_accessible(host: AccessibilityHost&, event: kgpui::AccessibleRequest, text: const u8[:]) -> bool {
     if host.root == 0 || event.target.generation != host.generation { return false; }
@@ -295,6 +317,9 @@ fn perform_accessible(host: AccessibilityHost&, event: kgpui::AccessibleRequest,
         let before = ax_events.len;
         match event.kind {
             Press => { return flag0(system.msg, item.object, selector("accessibilityPerformPress")) != 0; },
+            Increment => { return flag0(system.msg, item.object, selector("accessibilityPerformIncrement")) != 0; },
+            Decrement => { return flag0(system.msg, item.object, selector("accessibilityPerformDecrement")) != 0; },
+            Number => { set_value(item.object, "setAccessibilityValue:", ax_numeric(event.number)); },
             Focus => { set_value(item.object, "setAccessibilityFocused:", 1); },
             Value => { set_value(item.object, "setAccessibilityValue:", ax_string(text)); },
             Select => {

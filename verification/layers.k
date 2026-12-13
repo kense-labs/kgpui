@@ -107,6 +107,7 @@ fn abi_declaration(src: const u8[:]) -> i64 {
         "extern ptr fn drag_begin(fp: u64, obj: u64, sel: u64, items: u64, event: u64, source: u64) -> u64;",
         "extern ptr fn window_location(fp: u64, obj: u64, sel: u64, point: NativePoint) -> NativePoint;",
         "extern ptr fn adopt_protocol(fp: u64, cls: u64, proto: u64) -> u8;",
+        "extern ptr fn ax_double_value(fp: u64, obj: u64, sel: u64) -> f64;",
         "extern ptr fn ax_number(fp: u64, obj: u64, sel: u64, value: f64) -> u64;",
         "extern ptr fn ax_post(fp: u64, obj: u64, notification: u64);",
     ] {
@@ -195,6 +196,7 @@ fn main() {
     assert(violation("infrastructure/macos/sdl_abi.k", "extern ptr fn ax_post(fp: u64, obj: u64, notification: u64);") >= 0);
     assert(violation("infrastructure/macos/abi.k", "extern ptr fn ax_number(fp: u64, obj: u64, sel: u64, value: f32) -> u64;") >= 0);
     assert(violation("presentation/accessibility.k", "extern ptr fn ax_number(fp: u64, obj: u64, sel: u64, value: f64) -> u64;") >= 0);
+    assert(violation("infrastructure/macos/abi.k", "extern ptr fn ax_double_value(fp: u64, obj: u64, sel: u64) -> f32;") >= 0);
     let files = args();
     assert(files.len > 1);
     for i in 1..files.len {

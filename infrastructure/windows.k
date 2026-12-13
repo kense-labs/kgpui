@@ -6,7 +6,7 @@ import os;
 import std;
 import binary;
 
-let CHILD = "--kgpui-window-v7";
+let CHILD = "--kgpui-window-v8";
 let DEFER_FRAME: u8 = 33;
 let BEGIN:       u8 = 1;
 let DRAW:        u8 = 2;
