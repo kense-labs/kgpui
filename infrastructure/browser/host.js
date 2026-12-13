@@ -146,7 +146,156 @@ function execute(module, values, receive, paint, exchange) {
 }
 
 export function decodeText(field = "") {
+    if (!field || field === "-") return "";
     return textDecoder.decode(Uint8Array.from(atob(field), c => c.charCodeAt(0)));
+}
+
+export function encodeText(text = "") {
+    if (!text) return "-";
+    const bytes = encoder.encode(text);
+    let raw = "";
+    for (let i = 0; i < bytes.length; i += 16384) {
+        raw += String.fromCharCode(...bytes.subarray(i, i + 16384));
+    }
+    return btoa(raw);
+}
+
+// Dispatch a WASM -> host platform command line emitted by browser_platform.k.
+// Returns true if the line was recognized as a platform command.
+export function applyPlatformCommand(line, handlers = {}) {
+    if (line.startsWith("cursor ")) {
+        handlers.onCursor?.(line.slice(7));
+        return true;
+    }
+    if (line.startsWith("ime_rect ")) {
+        const [x, y, w, h] = line.slice(9).split(" ").map(Number);
+        handlers.onImeRect?.({ x, y, w, h });
+        return true;
+    }
+    if (line.startsWith("clipboard ")) {
+        handlers.onClipboard?.(decodeText(line.slice(10)));
+        return true;
+    }
+    if (line.startsWith("title ")) {
+        handlers.onTitle?.(decodeText(line.slice(6)));
+        return true;
+    }
+    return false;
+}
+
+// Bind browser platform services (viewport ResizeObserver, color-scheme
+// appearance, reduced motion, IME composition + candidate rect, OS file drop,
+// and CSS cursor sync) to a kgpui WASM host event channel.
+export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = null, getImeField = () => 0 }) {
+    const cleanups = [];
+    const coords = e => {
+        const box = canvas.getBoundingClientRect();
+        return [Math.floor(e.clientX - box.left), Math.floor(e.clientY - box.top)];
+    };
+
+    if (typeof ResizeObserver === "function") {
+        const ro = new ResizeObserver(() => {
+            const w = Math.max(1, Math.round(canvas.clientWidth));
+            const h = Math.max(1, Math.round(canvas.clientHeight));
+            const scale = Math.min(8, Math.max(0.25, window.devicePixelRatio || 1));
+            onEvent(`resize ${w} ${h} ${scale}`);
+        });
+        ro.observe(canvas);
+        cleanups.push(() => ro.disconnect());
+    }
+
+    const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+    const onScheme = () => onEvent("appearance " + (darkQuery.matches ? "1" : "0"));
+    darkQuery.addEventListener("change", onScheme);
+    cleanups.push(() => darkQuery.removeEventListener("change", onScheme));
+
+    const motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+    const onMotion = () => onEvent("motion " + (motionQuery.matches ? "1" : "0"));
+    motionQuery.addEventListener("change", onMotion);
+    cleanups.push(() => motionQuery.removeEventListener("change", onMotion));
+
+    if (imeInput) {
+        const onStart = () => onEvent(`ime_start ${getImeField()}`);
+        const onUpdate = e => onEvent(`ime_preedit ${getImeField()} ${encodeText(e.data || "")}`);
+        const onEnd = e => onEvent(`ime_commit ${getImeField()} ${encodeText(e.data || "")}`);
+        const onBlur = () => onEvent("ime_cancel");
+        imeInput.addEventListener("compositionstart", onStart);
+        imeInput.addEventListener("compositionupdate", onUpdate);
+        imeInput.addEventListener("compositionend", onEnd);
+        imeInput.addEventListener("blur", onBlur);
+        cleanups.push(() => {
+            imeInput.removeEventListener("compositionstart", onStart);
+            imeInput.removeEventListener("compositionupdate", onUpdate);
+            imeInput.removeEventListener("compositionend", onEnd);
+            imeInput.removeEventListener("blur", onBlur);
+        });
+    }
+
+    let draggingFiles = false;
+    const onDragEnter = e => {
+        if (!e.dataTransfer) return;
+        e.preventDefault();
+        if (!draggingFiles) {
+            draggingFiles = true;
+            const [x, y] = coords(e);
+            onEvent(`file_enter ${x} ${y}`);
+        }
+    };
+    const onDragOver = e => {
+        if (!e.dataTransfer) return;
+        e.preventDefault();
+        const [x, y] = coords(e);
+        onEvent(`file_move ${x} ${y}`);
+    };
+    const onDragLeave = e => {
+        if (!draggingFiles) return;
+        draggingFiles = false;
+        onEvent("file_leave");
+    };
+    const onDrop = e => {
+        if (!e.dataTransfer) return;
+        e.preventDefault();
+        draggingFiles = false;
+        const [x, y] = coords(e);
+        const names = Array.from(e.dataTransfer.files || []).slice(0, 256).map(f => encodeText(f.name || "file"));
+        onEvent(`file_drop ${x} ${y} ${names.length}${names.length ? " " + names.join(" ") : ""}`);
+    };
+    canvas.addEventListener("dragenter", onDragEnter);
+    canvas.addEventListener("dragover", onDragOver);
+    canvas.addEventListener("dragleave", onDragLeave);
+    canvas.addEventListener("drop", onDrop);
+    cleanups.push(() => {
+        canvas.removeEventListener("dragenter", onDragEnter);
+        canvas.removeEventListener("dragover", onDragOver);
+        canvas.removeEventListener("dragleave", onDragLeave);
+        canvas.removeEventListener("drop", onDrop);
+    });
+
+    function applyCommand(line) {
+        return applyPlatformCommand(line, {
+            onCursor(css) { canvas.style.cursor = css; },
+            onImeRect({ x, y, w, h }) {
+                if (!imeInput) return;
+                imeInput.style.left = x + "px";
+                imeInput.style.top = y + "px";
+                imeInput.style.width = Math.max(1, w) + "px";
+                imeInput.style.height = Math.max(1, h) + "px";
+            },
+            onClipboard(text) {
+                onClipboard?.(text);
+                if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => {});
+            },
+            onTitle(text) { document.title = text; },
+        });
+    }
+
+    return {
+        applyCommand,
+        dispose() {
+            for (const fn of cleanups) fn();
+            cleanups.length = 0;
+        },
+    };
 }
 
 function draw(ctx, fields, seconds, font) {

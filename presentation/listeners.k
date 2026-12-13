@@ -30,6 +30,7 @@ fn on_focus_out(e: Element, id: i64) -> Element { var v = e; v.handlers.focus_ou
 fn on_click_event(e: Element, id: i64) -> Element { var v = e; v.handlers.click = handler_id(id); v }
 fn occlude(e: Element) -> Element { e.track_pointer() }
 fn cursor_pointer(e: Element) -> Element { var v = e.track_pointer(); v.cursor = CursorStyle.PointingHand; v }
+fn cursor_style(e: Element, style: CursorStyle) -> Element { var v = e.track_pointer(); v.cursor = style; v }
 fn active(e: Element, fill: Rgba) -> Element { e.pressed(fill) }
 
 fn listen(ui: Elements&, index: i64, kind: EventKind, id: i64, phase: Phase = Phase.Bubble, button: PointerButton = PointerButton.None, outside: bool = false) -> bool {

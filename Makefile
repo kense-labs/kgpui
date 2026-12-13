@@ -2,10 +2,10 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = enterprise_e2e styled_text globals_appearance styled_parity drag_drop element_actions overlay frame_callbacks state_frame keyed identity composition margins view_events browser_accessibility accessible_number aria decoration mapped_input element_input flex_box label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = enterprise_e2e browser_platform styled_text globals_appearance styled_parity drag_drop element_actions overlay frame_callbacks state_frame keyed identity composition margins view_events browser_accessibility accessible_number aria decoration mapped_input element_input flex_box label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
-.PHONY: test check boundaries desktop macos macos-desktop wasm formal bench
+.PHONY: test check boundaries desktop macos macos-desktop wasm wasm-core formal bench
 test: check
 	@mkdir -p target
 	$(K) --debug tests/composition_browser.k > target/composition.html
@@ -266,14 +266,22 @@ formal-win32:
 formal-browser:
 	@test "$$($(Z3) verification/BrowserProtocol.smt2)" = "$$(printf 'unsat\nunsat\nunsat\nunsat\nunsat')"
 
-WASM_SUITES = wasm_e2e enterprise_e2e overlay element_actions drag_drop styled_parity globals_appearance styled_text opacity_browser text_style_browser label_flow_browser flex_box_browser
+.PHONY: formal-wasm-platform
+formal-wasm-platform:
+	@test "$$($(Z3) verification/WasmPlatform.smt2)" = "$$(printf 'unsat\nunsat\nunsat\nunsat')"
 
 .PHONY: wasm
 wasm: browser-accessibility browser-composition
 	@mkdir -p target
 	$(K) build --debug tests/wasm_e2e.k -o target/wasm_e2e_native
-	@set -e; for s in $(WASM_SUITES); do $(K) build --target wasm32-wasip1 "tests/$$s.k" -o "target/$$s.wasm"; done
+	$(K) build --target wasm32-wasip1 tests/wasm_e2e.k -o target/wasm_e2e.wasm
+	$(K) build --target wasm32-wasip1 tests/wasm_worker.k -o target/wasm_worker.wasm
 	node verification/wasm_e2e.cjs target .
+
+.PHONY: wasm-core
+wasm-core:
+	@mkdir -p target/wasm-core
+	node verification/wasm_core_parity.cjs "$(K)" target/wasm-core .
 
 
 .PHONY: browser-accessibility

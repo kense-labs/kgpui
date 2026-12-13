@@ -22,7 +22,7 @@ env:
 
 jobs:
   formal:
-    name: Formal Proofs (86 TLA+ & 20 Z3)
+    name: Formal Proofs (88 TLA+ & 21 Z3)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -39,18 +39,19 @@ jobs:
           sudo apt-get install -y -qq z3
           curl -fsSL -o /tmp/tla2tools.jar "https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar"
 
-      - name: Run all 86 TLA+ models (TLC)
+      - name: Run all 88 TLA+ models (TLC)
         run: make formal TLA2TOOLS_JAR=/tmp/tla2tools.jar
 
-      - name: Run all 20 Z3 SMT proofs
+      - name: Run all 21 Z3 SMT proofs
         run: |
           make formal-revision formal-icon formal-pnm formal-spring formal-animation \
                formal-color formal-scroll formal-list formal-tab formal-opacity \
                formal-weight formal-label formal-flex formal-margins formal-listeners \
-               formal-overlay formal-drag formal-styled-text formal-win32 formal-browser
+               formal-overlay formal-drag formal-styled-text formal-win32 formal-browser \
+               formal-wasm-platform
 
   verify-linux:
-    name: Verify Linux x64 (Layers, Format, 95 Units & Corpora)
+    name: Verify Linux x64 (Layers, Format, 96 Units & Corpora)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -208,8 +209,8 @@ jobs:
           /tmp/pw/node_modules/.bin/playwright install chromium --with-deps
           echo "NODE_PATH=/tmp/pw/node_modules" >> "$GITHUB_ENV"
 
-      - name: Run full WASM core parity, WASI & Chromium E2E (stream + command modes)
-        run: make wasm K="$K_BIN"
+      - name: Run full WASM E2E (Chromium stream/command/2x + Web Workers) & 113-suite WASI parity
+        run: make wasm wasm-core K="$K_BIN"
 
   release:
     name: Package & Publish GitHub Release
@@ -267,9 +268,11 @@ jobs:
           - **Native Win32 Adapter (`kgpui.win32`)**: audited `user32.dll` / `kernel32.dll` FFI for UTF-16LE codec, lock-checked clipboard sequence guard, display DPI/geometry, visibility, and native `HMENU`, plus Windows multi-window argv fix.
           - **Deterministic Test Driver & Parity Matrix**: `TestDriver`, full-stack headless & GPU enterprise E2E suites, bilingual `README.md` / `README.zh-CN.md`, and `docs/GPUI_PARITY_GA.md`.
 
+          - **Enterprise WebAssembly Target (`kgpui.browser` + `infrastructure/browser/{host,worker}.js`)**: zero-dependency browser host runtime (JSPI `stream` single-instance & `command` fallback modes, Canvas 2D painter with HiDPI/BoxShadow/texture GC/async asset race protection, ARIA DOM bridge, `browser_platform.k` for IME composition/monotonic clipboard/OS file drop/multi-touch/CSS cursor/ResizeObserver/appearance), plus off-main-thread Web Worker pool (`worker.js`) with bounded concurrency, cancellation, and crash recovery.
+
           ## Verification (CI-Verified)
-          - **Formal Proofs**: 86 TLA+ models (TLC, 0 errors) + 20 Z3 SMT proofs (`unsat`).
-          - **Cross-Platform CI**: 217-module layer boundaries, formatting, 95 unit suites, Unicode 17 & image reference corpora on Linux x64, AppKit native suite on macOS ARM64, Win32 native suite on Windows x64, and full WASI + Chromium E2E (JSPI `stream` + `command` modes, Canvas 2D pixel readback & ARIA CDP).
+          - **Formal Proofs**: 88 TLA+ models (TLC, 0 errors) + 21 Z3 SMT proofs (`unsat`), including `WasmRuntime`, `BrowserAssetCache`, `WasmWorkerPool`, `BrowserImeClipboard`, `BrowserPublication`, `BrowserProtocol.smt2`, and `WasmPlatform.smt2`.
+          - **Cross-Platform CI**: 218-module layer boundaries, formatting, 96 unit suites, Unicode 17 & image reference corpora on Linux x64, AppKit native suite on macOS ARM64, Win32 native suite on Windows x64, and full WebAssembly CI (all 113 `wasm32-wasip1` unit/snapshot/Unicode 17/image corpora suites + real Chromium E2E across `stream@1x`, `command@1x`, HiDPI `stream@2x`, Web Worker pool, IME, clipboard, file drop, multi-touch & CDP AXTree).
           - **Real Hardware GPU E2E**: Verified on Apple Silicon (Metal + AppKit + WASI/Chromium) and NVIDIA RTX 4090 Windows 11 (Direct3D 12 + Console Session 1 multi-window).
           EOF
           sed -i "s/\${TAG}/${TAG}/g" /tmp/release-notes.md
