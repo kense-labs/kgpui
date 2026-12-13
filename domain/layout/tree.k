@@ -46,6 +46,7 @@ struct Node {
     min_col_line:      i64, min_row_line: i64, widest: i64,
     pin:               Pin,
     defer_paint:       bool, defer_priority: i64, anchor: AnchorSpec,
+    group_id:          u64, invisible: bool,
     grid_row:          i64, grid_col: i64,
     id:                i64, parent: i64, style: Style,
     count:             i64, natural: f32, frozen: bool, violation: f32,
@@ -679,6 +680,17 @@ struct DeferredNode { index: i64, priority: i64, seq: i64 }
 fn deferred_before(a: DeferredNode, b: DeferredNode) -> bool {
     if a.priority != b.priority { a.priority < b.priority } else { a.seq < b.seq }
 }
+fn group_ancestor(tree: Tree&, index: i64, group: u64) -> i64 {
+    if group == 0 || index < 0 || index >= tree.nodes.len { return -1; }
+    var cur = tree.nodes[index].parent;
+    while cur >= 0 {
+        let n = tree.nodes[cur];
+        if !n.active || n.hidden { return -1; }
+        if n.group_id == group { return cur; }
+        cur = n.parent;
+    }
+    -1
+}
 fn emit_subtree(tree: Tree&, root: i64, viewport: Rect, scope: i64, pending: DeferredNode[>..<]&, seq: i64&, custom_tabs: bool&) {
     var i = root;
     while i >= 0 {
@@ -720,7 +732,7 @@ fn emit_subtree(tree: Tree&, root: i64, viewport: Rect, scope: i64, pending: Def
                 tree.nodes[i].local_y = n.bounds.y - p.bounds.y + (if horizontal { 0.0 } else { physical(p.style, p.offset) });
             }
             if n.active && (n.tab.group || n.tab.index != 0) { custom_tabs = true; }
-            if n.interactive && n.active {
+            if n.interactive && n.active && !n.invisible {
                 tree.nodes[i].target = tree.targets.len;
                 let owner = n.control;
                 let control = if owner >= 0 && owner <= i && tree.nodes[owner].active && tree.nodes[owner].enabled { tree.nodes[owner].id } else { 0 };

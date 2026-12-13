@@ -68,5 +68,13 @@ fn paint_label_rows(ui: Elements&, record: ElementRecord, scene: Scene&, mask: R
             scene.label(clip, line, e.ink, bytes, e.font_size, e.alignment == TextAlign.Left, e.ellipsis, rtl, e.weight, right);
         }
         scene.commands[scene.commands.len - 1].opacity = e.ink_alpha;
+        if e.has_underline && line.h >= 2 {
+            scene.draw(clip, Rect { line.x, line.y + line.h - 2, line.w, 1 }, e.ink, Paint.Fill { 0 });
+            if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = e.ink_alpha; }
+        }
+        if e.has_line_through && line.h >= 2 {
+            scene.draw(clip, Rect { line.x, line.y + line.h / 2, line.w, 1 }, e.ink, Paint.Fill { 0 });
+            if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = e.ink_alpha; }
+        }
     }
 }

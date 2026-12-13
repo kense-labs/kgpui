@@ -14,6 +14,14 @@ struct Element {
     action_hooks:      ElementActions,
     drag_source:       DragSource, drop_target: DropTarget,
     has_drag_over:     bool, drag_over_kind: i64, drag_over_fill: Rgba,
+    group_id:          u64,
+    has_group_hover:   bool, group_hover_target: u64, group_hover_fill: Rgba,
+    has_group_active:  bool, group_active_target: u64, group_active_fill: Rgba,
+    has_group_focus:   bool, group_focus_target: u64, group_focus_fill: Rgba,
+    has_group_drag:    bool, group_drag_target: u64, group_drag_kind: i64, group_drag_fill: Rgba,
+    is_invisible:      bool, visibility_explicit: bool,
+    has_underline:     bool, has_line_through: bool, decoration_explicit: bool,
+    canvas_tag:        i64,
     sizing:            BoxSizing, direction_set: bool, layout_border: bool, logical_justify: bool, logical_self: bool,
     alignment:         TextAlign = TextAlign.Inherit, space: WhiteSpace = WhiteSpace.Inherit, max_lines: i64,
     tab:               TabPolicy,
@@ -111,14 +119,14 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     var e = element;
     if ui.failed || !ui.scope.accepts_child(parent) || parent < -1 || parent >= i || (parent == -1) != (i == 0) || e.id <= 0 || e.id > 9007199254740991 || e.prepaint_listener < 0 || e.action < 0 ||
         e.defer_priority < 0 || !valid_anchor(e.anchor) || (parent < 0 && (e.defer_paint || e.anchor.active)) ||
-        !valid_drag_source(e.drag_source) || !valid_drop_target(e.drop_target) || e.drag_over_kind < 0 ||
+        !valid_drag_source(e.drag_source) || !valid_drop_target(e.drop_target) || e.drag_over_kind < 0 || e.group_drag_kind < 0 || e.canvas_tag < 0 ||
         e.checked < -1 || e.checked > 2 || !e.aria.valid_aria() || !valid_utf8(text) || !valid_utf8(name) {
         ui.failed = true; return -1;
     }
     for n in [e.keyboard_border.width, e.leading, e.font_size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
         if n < 0 || n > 1000000 || !is_finite(n) { ui.failed = true; return -1; }
     }
-    for alpha in [e.keyboard_border.ink.alpha, e.ink_alpha, e.alpha, e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha, e.drag_over_fill.alpha] {
+    for alpha in [e.keyboard_border.ink.alpha, e.ink_alpha, e.alpha, e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha, e.drag_over_fill.alpha, e.group_hover_fill.alpha, e.group_active_fill.alpha, e.group_focus_fill.alpha, e.group_drag_fill.alpha] {
         if !(alpha >= 0 && alpha <= 1) { ui.failed = true; return -1; }
     }
     let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
@@ -136,6 +144,11 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
         if e.leading == 0 { e.leading = p.leading; }
         if e.font_size == 0 { e.font_size = p.font_size; }
         e.disabled = e.disabled || p.disabled || p.busy;
+        if !e.visibility_explicit { e.is_invisible = p.is_invisible; }
+        if !e.decoration_explicit {
+            e.has_underline = p.has_underline;
+            e.has_line_through = p.has_line_through;
+        }
     } else if !e.explicit_role && e.semantic_role == Role.Group { e.semantic_role = Role.Window; }
     if e.max_lines > 0 && e.space == WhiteSpace.Inherit { e.space = WhiteSpace.Normal; }
     if !e.explicit_role && e.semantic_role == Role.Group && text.len > 0 { e.semantic_role = Role.Label; }
@@ -290,6 +303,8 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
             if record.context_end > record.context_start && !draft.set_key_context(index, ui.bytes[record.context_start..record.context_end]) { valid = false; break; }
             draft.nodes[index].drag_source = e.drag_source;
             draft.nodes[index].drop_target = e.drop_target;
+            draft.nodes[index].group_id = e.group_id;
+            draft.nodes[index].invisible = e.is_invisible;
             draft.nodes[index].content = e.content;
             if record.name > record.text && e.content.height == 0 && e.leading > 0 {
                 let count = label_rows(ui.bytes[record.text..record.name]);
@@ -356,13 +371,17 @@ fn element_action(ui: Elements&, tree: Tree&, id: i64) -> i64 {
     let e = ui.records[owner].element;
     if e.id == tree.nodes[owner].id { e.action } else { 0 }
 }
-fn element_fill(e: Element, state: State, within: bool = false, dragging_over: bool = false) -> QuadBackground {
+fn element_fill(e: Element, state: State, within: bool = false, dragging_over: bool = false, grp_hover: bool = false, grp_active: bool = false, grp_focus: bool = false, grp_drag: bool = false) -> QuadBackground {
     if e.disabled || e.busy {
         if e.has_disabled { return solid_background(e.disabled_fill); }
     } else if e.has_drag_over && dragging_over { return solid_background(e.drag_over_fill); }
+    else if e.has_group_drag && grp_drag { return solid_background(e.group_drag_fill); }
     else if e.has_pressed && state.capture == e.id && state.hover == e.id { return solid_background(e.pressed_fill); }
+    else if e.has_group_active && grp_active { return solid_background(e.group_active_fill); }
     else if e.has_hover && state.hover == e.id { return solid_background(e.hover_fill); }
+    else if e.has_group_hover && grp_hover { return solid_background(e.group_hover_fill); }
     else if e.has_within && within { return solid_background(e.within_fill); }
+    else if e.has_group_focus && grp_focus { return solid_background(e.group_focus_fill); }
     e.background
 }
 fn matches_tree(ui: Elements&, tree: Tree&) -> bool {
@@ -383,7 +402,7 @@ fn describe_elements(ui: Elements&, tree: Tree&, state: State, snapshot: Semanti
         let e = record.element;
         var parent = if i == 0 { -1 } else if node.defer_paint && parents[0] >= 0 { parents[0] } else { parents[node.parent] };
         parents[i] = parent;
-        if i != 0 && !node.active { continue; }
+        if i != 0 && (!node.active || node.invisible) { continue; }
         var bounds = intersection(node.mask, node.bounds);
         if parent >= 0 { bounds = intersection(snapshot.nodes[parent].bounds, bounds); }
         if bounds.w <= 0 || bounds.h <= 0 { continue; }
@@ -412,6 +431,7 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
     for i in tree.order {
         let n = tree.nodes[i];
         if !close_borders(pending, n.begin, ui, tree, scene, keys, scale) { return false; }
+        if n.invisible { continue; }
         let box = n.bounds;
         let visible = intersection(n.mask, box);
         let record = ui.records[i];
@@ -433,7 +453,27 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
         if e.has_pressed && state.capture != 0 && tree.contains_target(e.id, state.capture) { visual.capture = e.id; }
         let within = e.has_within && state.focus != 0 && tree.contains_target(e.id, state.focus);
         let dragging_over = e.has_drag_over && drag.is_drag_over(tree, e.id, e.drag_over_kind);
-        let fill = e.element_fill(visual, within, dragging_over);
+        var grp_hover = false;
+        if e.has_group_hover && state.hover != 0 {
+            let g = tree.group_ancestor(i, e.group_hover_target);
+            if g >= 0 && tree.contains_target(tree.nodes[g].id, state.hover) { grp_hover = true; }
+        }
+        var grp_active = false;
+        if e.has_group_active && state.capture != 0 && state.hover != 0 {
+            let g = tree.group_ancestor(i, e.group_active_target);
+            if g >= 0 && tree.contains_target(tree.nodes[g].id, state.capture) && tree.contains_target(tree.nodes[g].id, state.hover) { grp_active = true; }
+        }
+        var grp_focus = false;
+        if e.has_group_focus && state.focus != 0 {
+            let g = tree.group_ancestor(i, e.group_focus_target);
+            if g >= 0 && tree.contains_target(tree.nodes[g].id, state.focus) { grp_focus = true; }
+        }
+        var grp_drag = false;
+        if e.has_group_drag && drag.phase == DragPhase.Active {
+            let g = tree.group_ancestor(i, e.group_drag_target);
+            if g >= 0 && drag.is_drag_over(tree, tree.nodes[g].id, e.group_drag_kind) { grp_drag = true; }
+        }
+        let fill = e.element_fill(visual, within, dragging_over, grp_hover, grp_active, grp_focus, grp_drag);
         if !fill.is_transparent() {
             let q = PaintQuad { box, corners, fill, .. };
             if !scene.paint_quad(n.mask, q, e.id, scale) { return false; }
