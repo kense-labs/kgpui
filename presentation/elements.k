@@ -91,6 +91,7 @@ fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
 fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.semantic_role = role; out.explicit_role = true; out.checked = checked; out }
 struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0, strings: AriaStrings = AriaStrings { .. } }
 root struct Elements {
+    scope:     ChildScope,
     shadows:   BoxShadow[>..<],
     listeners: EventListener[>..<],
     metrics:   ClusterMetric[>..<], offsets: i64[>..<],
@@ -99,7 +100,7 @@ root struct Elements {
 fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", name: const u8[:] = "") -> i64 {
     let i = ui.records.len;
     var e = element;
-    if ui.failed || parent < -1 || parent >= i || (parent == -1) != (i == 0) || e.id <= 0 || e.id > 9007199254740991 || e.prepaint_listener < 0 || e.action < 0 ||
+    if ui.failed || !ui.scope.accepts_child(parent) || parent < -1 || parent >= i || (parent == -1) != (i == 0) || e.id <= 0 || e.id > 9007199254740991 || e.prepaint_listener < 0 || e.action < 0 ||
         e.checked < -1 || e.checked > 2 || !e.aria.valid_aria() || !valid_utf8(text) || !valid_utf8(name) {
         ui.failed = true; return -1;
     }

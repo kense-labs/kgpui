@@ -18,6 +18,30 @@ Run `k examples/elements.k` for a [declarative counter](examples/elements.k). Bu
 
 Call `paint_elements` and `describe_elements` after layout or input changes. Both use the same declarations. Labels inherit foreground and size. Supply a separate accessible name when the visible text needs context. The default desktop measurement uses the built-in font at its fixed size. For custom typography, call `measure_elements` on the draft inside `render_elements` with a function returning logical width and height.
 
+### Conditional elements and child groups
+
+Use `when`, `when_some` and `when_none` to transform an element only when the condition matches. An unselected branch never runs. A present option containing zero or false still selects `when_some`. Use `when_else(condition, named_function) { e => ... }` for two branches. K accepts a named function as the first branch and a trailing block as the second. `map` can return another type.
+
+```k
+let save = kgpui::div(2).on_click(101).bg(kgpui::white())
+    .when(selected) { e => e.bg(kgpui::rgb(0x225588)) };
+let ok = draft.children(parent, [save, kgpui::div(3).on_click(102)]);
+```
+
+Inside a render draft, the same conditional methods take the parent index before the condition and pass the draft and parent into the block. A selected `when_some` also passes the unwrapped value. `children` accepts a slice of elements, a typed optional element, or a slice of data and a block. Each invocation can append zero or more siblings and their descendants.
+
+```k
+let ok = draft.children(parent, [10, 20, 30]) { group, p, index, id =>
+    let included = group.when(p, index < visible_count) { body, row =>
+        let button = body.child(row, kgpui::div(id).h(32).on_click(id), str("Open ", id));
+    };
+};
+```
+
+Use stable IDs from the data when filtering or reordering. Each group may append to its parent and to nodes created during that invocation. A previous iteration's subtree is closed. An invalid insertion marks the draft failed and stops further iterations. A successful group still needs the normal mount checks, including unique IDs. A failed `render_elements` leaves the previous tree, listeners and input state intact. Arbitrary side effects in user callbacks are outside that rollback.
+
+Run `make browser-composition` with the browser test prerequisites to replay real Chromium clicks and keyboard activation through K and WASI, including a delayed click on a removed control.
+
 ## Virtual lists
 
 Run `k examples/virtual_list.k` to explore [one million rows](examples/virtual_list.k). Scroll or click a row to center it. Keep one `ListState` and one `Heights` per list. Initialize the height index with `reset(count, estimate)`. A fixed-height list starts with one compressed run. Use `list.remeasure_items` to replace a half-open range of estimates with measured heights. `list.splice` inserts a run of estimated heights and preserves the leading visible row when possible.

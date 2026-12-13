@@ -40,7 +40,7 @@ fn shadow_2xl(e: Element) -> Element { e.shadow(elevation(25, 50, -12, 0.25)) }
 
 // Copy variable-length stacks into the same transaction as labels and listeners.
 fn set_shadows(ui: Elements&, index: i64, layers: const BoxShadow[:]) -> bool {
-    if ui.failed || index < 0 || index >= ui.records.len { ui.failed = true; return false; }
+    if !ui.writable_record(index) { return false; }
     for layer in layers {
         if !layer.valid_shadow() { ui.failed = true; return false; }
     }
