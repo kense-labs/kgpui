@@ -53,7 +53,7 @@ test: check
 	$(K) --debug tests/apng.k < target/apng.txt
 
 check: boundaries
-	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/sdl.k infrastructure/macos/accessibility.k infrastructure/macos/dock.k infrastructure/macos/menu.k infrastructure/macos/window_host.k infrastructure/macos/pasteboard.k infrastructure/macos/input.k infrastructure/macos/file_drop.k infrastructure/macos/visibility.k infrastructure/macos/geometry.k $(filter-out tests/ime_macos.k tests/file_drop_macos.k,$(wildcard tests/*.k)) examples verification
+	$(K) format --check *.k domain application presentation infrastructure/*.k infrastructure/macos/runtime.k infrastructure/macos/sdl.k infrastructure/macos/accessibility.k infrastructure/macos/dock.k infrastructure/macos/menu.k infrastructure/macos/window_host.k infrastructure/macos/pasteboard.k infrastructure/macos/input.k infrastructure/macos/file_drop.k infrastructure/macos/visibility.k infrastructure/macos/geometry.k infrastructure/win32/runtime.k infrastructure/win32/clipboard.k infrastructure/win32/geometry.k infrastructure/win32/visibility.k infrastructure/win32/menu.k $(filter-out tests/ime_macos.k tests/file_drop_macos.k,$(wildcard tests/*.k)) examples verification
 
 boundaries:
 	$(K) --debug verification/layers.k -- *.k $$(find domain application presentation infrastructure -name '*.k' -type f)
@@ -255,6 +255,10 @@ formal-drag:
 .PHONY: formal-styled-text
 formal-styled-text:
 	@test "$$($(Z3) verification/StyledText.smt2)" = "$$(printf 'unsat\nunsat\nunsat')"
+
+.PHONY: formal-win32
+formal-win32:
+	@test "$$($(Z3) verification/Win32Utf16.smt2)" = "$$(printf 'unsat\nunsat')"
 
 
 .PHONY: browser-accessibility

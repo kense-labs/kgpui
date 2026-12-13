@@ -9,6 +9,8 @@ fn starts(s: const u8[:], prefix: const u8[:]) -> bool {
 fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if dep == "std" || dep == "dictionary" || dep == "math" || dep == "binary" { return true; }
     if file == "infrastructure/macos/geometry.k" || file == "infrastructure/macos/sdl.k" || file == "infrastructure/macos/accessibility.k" || file == "infrastructure/macos/file_drop.k" { return dep == "ffi"; }
+    if file == "win32.k" { return dep == "application" || dep == "infrastructure.win32.abi" || dep == "infrastructure.win32.runtime" || dep == "infrastructure.win32.clipboard" || dep == "infrastructure.win32.geometry" || dep == "infrastructure.win32.visibility" || dep == "infrastructure.win32.menu"; }
+    if file == "infrastructure/win32/runtime.k" || file == "infrastructure/win32/clipboard.k" || file == "infrastructure/win32/geometry.k" || file == "infrastructure/win32/visibility.k" || file == "infrastructure/win32/menu.k" { return dep == "ffi"; }
     if (file == "macos_ime.k" || file == "macos.k") && (dep == "infrastructure.macos.sdl_abi" || dep == "infrastructure.macos.sdl") { return true; }
     if file == "macos_ime.k" { return dep == "desktop" || dep == "infrastructure.macos.input_abi" || dep == "infrastructure.macos.input"; }
     if file == "infrastructure/macos/input.k" { return dep == "gfx" || dep == "ffi"; }
@@ -115,6 +117,23 @@ fn abi_declaration(src: const u8[:]) -> i64 {
     }
     0
 }
+fn win32_declaration(src: const u8[:]) -> i64 {
+    for signature in [
+        "extern ptr fn win_u32_0(fp: u64) -> u32;",
+        "extern ptr fn win_u32_1(fp: u64, a: u64) -> u32;",
+        "extern ptr fn win_i32_0(fp: u64) -> i32;",
+        "extern ptr fn win_i32_1(fp: u64, a: u64) -> i32;",
+        "extern ptr fn win_i32_2(fp: u64, a: u64, b: u64) -> i32;",
+        "extern ptr fn win_i32_4(fp: u64, a: u64, b: u64, c: u64, d: u64) -> i32;",
+        "extern ptr fn win_i32_6(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i32;",
+        "extern ptr fn win_u64_0(fp: u64) -> u64;",
+        "extern ptr fn win_u64_1(fp: u64, a: u64) -> u64;",
+        "extern ptr fn win_u64_2(fp: u64, a: u64, b: u64) -> u64;",
+    ] {
+        if starts(src, signature) { return signature.len; }
+    }
+    0
+}
 fn violation(file: const u8[:], src: const u8[:]) -> i64 {
     var i = 0;
     var pending = -1;
@@ -158,8 +177,9 @@ fn violation(file: const u8[:], src: const u8[:]) -> i64 {
         if token == "extern" {
             let input = file == "infrastructure/macos/input_abi.k";
             let sdl = file == "infrastructure/macos/sdl_abi.k";
-            if (!input && !sdl && file != "infrastructure/macos/abi.k") || pending >= 0 { return start; }
-            let length = if sdl { sdl_declaration(src[start..]) } else if input { input_declaration(src[start..]) } else { abi_declaration(src[start..]) };
+            let win = file == "infrastructure/win32/abi.k";
+            if (!input && !sdl && !win && file != "infrastructure/macos/abi.k") || pending >= 0 { return start; }
+            let length = if sdl { sdl_declaration(src[start..]) } else if input { input_declaration(src[start..]) } else if win { win32_declaration(src[start..]) } else { abi_declaration(src[start..]) };
             if length == 0 { return start; }
             i = start + length;
             continue;

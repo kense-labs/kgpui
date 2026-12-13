@@ -99,8 +99,16 @@ fn contextual_rows() {
     var cases = 0;
     for direction in [kgpui::Direction.Ltr, kgpui::Direction.Rtl, kgpui::Direction.Auto] {
         e.set_direction(direction);
-        for source in ["Aא-ב2 4C", "א(12+3)ב", "Aب1,2A", "abc-23(de)!", str(override, "A12ב", pop, "cd"), str("1", isolate, "-א ", override, "ab", pop, "3", pdi, "B")] {
-            assert(e.load_text(source));
+        let s4 = str(override, "A12ב", pop, "cd");
+        let s5 = str("1", isolate, "-א ", override, "ab", pop, "3", pdi, "B");
+        for idx in 6 {
+            let loaded = if idx == 0 { e.load_text("Aא-ב2 4C") }
+                else if idx == 1 { e.load_text("א(12+3)ב") }
+                else if idx == 2 { e.load_text("Aب1,2A") }
+                else if idx == 3 { e.load_text("abc-23(de)!") }
+                else if idx == 4 { e.load_text(s4) }
+                else { e.load_text(s5) };
+            assert(loaded);
             let n = e.boundaries.len - 1;
             for split in 1..n {
                 let rows = [kgpui::TextLine { 0, split, 0 }, kgpui::TextLine { split, n, 0 }];

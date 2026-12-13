@@ -28,17 +28,15 @@ fn reconcile<T, F>(pool: RowPool<T>&, keys: const i64[:]) -> bool {
     pool.keys.clear();
     for key in keys {
         pool.keys.push(key);
-        block {
-            let cached = pool.bound.get(key);
-            if cached {
-                pool.order.push(cached);
-                continue;
-            }
+        let cached = pool.bound.get(key);
+        if cached {
+            pool.order.push(cached);
+        } else {
+            let value = F(key);
+            let handle = allocate(pool.entries, pool.free, value);
+            let added = pool.bound.insert(key, handle);
+            pool.order.push(handle);
         }
-        let value = F(key);
-        let handle = allocate(pool.entries, pool.free, value);
-        let added = pool.bound.insert(key, handle);
-        pool.order.push(handle);
     }
     true
 }

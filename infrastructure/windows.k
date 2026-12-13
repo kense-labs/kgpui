@@ -102,7 +102,7 @@ fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], widt
     config.append(title);
     var executable: u8[>..] = [];
     arg(0, executable);
-    let cmd = str(executable, "\0", CHILD, "\0\0");
+    let cmd = str(executable, "\0", CHILD, "\0");
     let process = proc_spawn_ex(cmd, "", "", true, config, false, false);
     if process <= 0 { return false; }
     let fd = net::accept(listener, 5000);
