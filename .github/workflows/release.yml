@@ -23,10 +23,10 @@ jobs:
     name: Formal Proofs (84 TLA+ & 19 Z3)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -51,7 +51,7 @@ jobs:
     name: Verify Linux x64 (Layers, Format, 95 Units & Corpora)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install K toolchain (${{ env.KLANG_VERSION }})
         run: |
@@ -114,9 +114,9 @@ jobs:
 
   verify-macos:
     name: Verify macOS ARM64 (AppKit & Core E2E)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install K toolchain (${{ env.KLANG_VERSION }})
         run: |
@@ -138,7 +138,7 @@ jobs:
     name: Verify Windows x64 (Win32 Native & Core E2E)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install K toolchain (${{ env.KLANG_VERSION }})
         shell: pwsh
@@ -182,7 +182,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Determine release tag and verify k.kcl version
         id: meta
