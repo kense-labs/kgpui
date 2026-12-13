@@ -4,9 +4,25 @@ import math;
 
 // Resolve padding and border exactly once per mount. Legacy outlines paint
 // inside the element without changing the content area.
-fn element_style(e: Element, parent: Flow) -> Style, bool {
+fn element_style(e: Element, parent: Flow, reverse_wrap: bool = false) -> Style, bool {
     let resolved, valid = e.sizing.resolve_box(e.style, parent);
     var s = resolved;
+    // Logical Start/End follow writing direction. The layout engine uses
+    // flex-relative edges, so convert after the final axis choices are known.
+    if s.reverse && e.logical_justify {
+        match s.justify {
+            Start => { s.justify = Justify.End; },
+            End => { s.justify = Justify.Start; },
+            _ => {},
+        }
+    }
+    if reverse_wrap && e.logical_self {
+        match s.align_self {
+            Start => { s.align_self = Align.End; },
+            End => { s.align_self = Align.Start; },
+            _ => {},
+        }
+    }
     if !valid || !(abs(s.bias_x) <= s.inset_x && abs(s.bias_y) <= s.inset_y) { return s, false; }
     if e.layout_border {
         let b = e.widths;
@@ -61,8 +77,13 @@ fn w(e: Element, size: f32) -> Element { e.w(px(size)) }
 fn h(e: Element, size: f32) -> Element { e.h(px(size)) }
 fn w_full(e: Element) -> Element { e.w(percent(1)) }
 fn h_full(e: Element) -> Element { e.h(percent(1)) }
-fn size_full(e: Element) -> Element { e.w_full().h_full() }
-fn square(e: Element, size: f32) -> Element { e.w(size).h(size) }
+fn w_auto(e: Element) -> Element { e.w(Length.Auto) }
+fn h_auto(e: Element) -> Element { e.h(Length.Auto) }
+fn size(e: Element, value: Length) -> Element { e.w(value).h(value) }
+fn size(e: Element, value: f32) -> Element { e.size(px(value)) }
+fn size_auto(e: Element) -> Element { e.size(Length.Auto) }
+fn size_full(e: Element) -> Element { e.size(percent(1)) }
+fn square(e: Element, size: f32) -> Element { e.size(size) }
 fn gap(e: Element, amount: f32) -> Element {
     var v = e; v.style.gap = amount; v.style.gap_x = Length.Auto; v.style.gap_y = Length.Auto; v
 }
@@ -130,12 +151,29 @@ fn items_center(e: Element) -> Element { var v = e; v.style.align = Align.Center
 fn items_end(e: Element) -> Element { var v = e; v.style.align = Align.End; v }
 fn items_stretch(e: Element) -> Element { var v = e; v.style.align = Align.Stretch; v }
 fn items_baseline(e: Element) -> Element { var v = e; v.style.align = Align.Baseline; v }
-fn justify_start(e: Element) -> Element { var v = e; v.style.justify = Justify.Start; v }
+fn justify_start(e: Element) -> Element { var v = e; v.logical_justify = true; v.style.justify = Justify.Start; v }
 fn justify_center(e: Element) -> Element { var v = e; v.style.justify = Justify.Center; v }
-fn justify_end(e: Element) -> Element { var v = e; v.style.justify = Justify.End; v }
+fn justify_end(e: Element) -> Element { var v = e; v.logical_justify = true; v.style.justify = Justify.End; v }
 fn justify_between(e: Element) -> Element { var v = e; v.style.justify = Justify.Between; v }
 fn justify_around(e: Element) -> Element { var v = e; v.style.justify = Justify.Around; v }
 fn justify_evenly(e: Element) -> Element { var v = e; v.style.justify = Justify.Evenly; v }
+
+fn self_start(e: Element) -> Element { var v = e; v.logical_self = true; v.style.align_self = Align.Start; v }
+fn self_end(e: Element) -> Element { var v = e; v.logical_self = true; v.style.align_self = Align.End; v }
+fn self_flex_start(e: Element) -> Element { var v = e; v.logical_self = false; v.style.align_self = Align.Start; v }
+fn self_flex_end(e: Element) -> Element { var v = e; v.logical_self = false; v.style.align_self = Align.End; v }
+fn self_center(e: Element) -> Element { var v = e; v.logical_self = false; v.style.align_self = Align.Center; v }
+fn self_baseline(e: Element) -> Element { var v = e; v.logical_self = false; v.style.align_self = Align.Baseline; v }
+fn self_stretch(e: Element) -> Element { var v = e; v.logical_self = false; v.style.align_self = Align.Stretch; v }
+fn self_auto(e: Element) -> Element { var v = e; v.logical_self = false; v.style.align_self = Align.Inherit; v }
+fn content_normal(e: Element) -> Element { var v = e; v.style.align_content = Justify.Stretch; v }
+fn content_start(e: Element) -> Element { var v = e; v.style.align_content = Justify.Start; v }
+fn content_end(e: Element) -> Element { var v = e; v.style.align_content = Justify.End; v }
+fn content_center(e: Element) -> Element { var v = e; v.style.align_content = Justify.Center; v }
+fn content_between(e: Element) -> Element { var v = e; v.style.align_content = Justify.Between; v }
+fn content_around(e: Element) -> Element { var v = e; v.style.align_content = Justify.Around; v }
+fn content_evenly(e: Element) -> Element { var v = e; v.style.align_content = Justify.Evenly; v }
+fn content_stretch(e: Element) -> Element { var v = e; v.style.align_content = Justify.Stretch; v }
 
 // Physical offsets retain their meaning under RTL and reversed flex axes.
 fn absolute(e: Element) -> Element { var v = e; v.style.position = absolute(); v }
@@ -154,3 +192,34 @@ fn top(e: Element, value: Length) -> Element { var v = e; v.style.offsets.top = 
 fn top(e: Element, value: f32) -> Element { e.top(px(value)) }
 fn bottom(e: Element, value: Length) -> Element { var v = e; v.style.offsets.bottom = value; v }
 fn bottom(e: Element, value: f32) -> Element { e.bottom(px(value)) }
+fn left(e: Element, value: Length) -> Element { e.inset_left(value) }
+fn left(e: Element, value: f32) -> Element { e.inset_left(value) }
+fn inset_x(e: Element, value: Length) -> Element { e.left(value).right(value) }
+fn inset_x(e: Element, value: f32) -> Element { e.inset_x(px(value)) }
+fn inset_y(e: Element, value: Length) -> Element { e.top(value).bottom(value) }
+fn inset_y(e: Element, value: f32) -> Element { e.inset_y(px(value)) }
+
+// Physical margins are resolved by layout after the containing width is known.
+// Auto and explicit zero are distinct, including when a later edge overrides a pair.
+fn margin(e: Element, value: Margin) -> Element { var v = e; v.style.margin = value; v }
+fn ml(e: Element, value: Length) -> Element { var v = e; v.style.margin.left = value; v }
+fn ml(e: Element, value: f32) -> Element { e.ml(px(value)) }
+fn ml_auto(e: Element) -> Element { e.ml(Length.Auto) }
+fn mr(e: Element, value: Length) -> Element { var v = e; v.style.margin.right = value; v }
+fn mr(e: Element, value: f32) -> Element { e.mr(px(value)) }
+fn mr_auto(e: Element) -> Element { e.mr(Length.Auto) }
+fn mt(e: Element, value: Length) -> Element { var v = e; v.style.margin.top = value; v }
+fn mt(e: Element, value: f32) -> Element { e.mt(px(value)) }
+fn mt_auto(e: Element) -> Element { e.mt(Length.Auto) }
+fn mb(e: Element, value: Length) -> Element { var v = e; v.style.margin.bottom = value; v }
+fn mb(e: Element, value: f32) -> Element { e.mb(px(value)) }
+fn mb_auto(e: Element) -> Element { e.mb(Length.Auto) }
+fn mx(e: Element, value: Length) -> Element { e.ml(value).mr(value) }
+fn mx(e: Element, value: f32) -> Element { e.mx(px(value)) }
+fn mx_auto(e: Element) -> Element { e.mx(Length.Auto) }
+fn my(e: Element, value: Length) -> Element { e.mt(value).mb(value) }
+fn my(e: Element, value: f32) -> Element { e.my(px(value)) }
+fn my_auto(e: Element) -> Element { e.my(Length.Auto) }
+fn m(e: Element, value: Length) -> Element { e.margin(Margin { value, value, value, value }) }
+fn m(e: Element, value: f32) -> Element { e.m(px(value)) }
+fn m_auto(e: Element) -> Element { e.m(Length.Auto) }

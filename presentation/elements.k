@@ -9,7 +9,7 @@ struct Element {
     aria:              Aria, explicit_role: bool,
     shadows:           ElementShadows,
     handlers:          ElementHandlers,
-    sizing:            BoxSizing, direction_set: bool, layout_border: bool,
+    sizing:            BoxSizing, direction_set: bool, layout_border: bool, logical_justify: bool, logical_self: bool,
     alignment:         TextAlign = TextAlign.Inherit, space: WhiteSpace = WhiteSpace.Inherit, max_lines: i64,
     tab:               TabPolicy,
     prepaint_listener: i64,
@@ -18,14 +18,14 @@ struct Element {
     pointer_target:    bool, has_within: bool, within_fill: Rgba,
     has_hover:         bool, has_pressed: bool, has_disabled: bool,
     corners:           CornerRadii, border: Rgba, widths: BorderWidths, stroke: BorderStyle = BorderStyle.Solid,
-    ink:               Color, own_ink: bool, size: f32, left: bool, ellipsis: bool,
+    ink:               Color, own_ink: bool, font_size: f32, ellipsis: bool,
     action:            i64, focusable: bool, disabled: bool, busy: bool, hidden: bool,
     cursor:            CursorStyle = CursorStyle.Inherit, semantic_role: Role = Role.Group, checked: i64 = -1,
     ring:              Color, ring_width: f32,
     alpha:             f32 = 1,
     ink_alpha:         f32 = 1, weight: i64, leading: f32,
 }
-fn div(id: i64, style: Style = Style { .. }) -> Element { Element { id: id, style: style, .. } }
+fn div(id: i64, style: Style = Style { align_content: Justify.Stretch, .. }) -> Element { Element { id: id, style: style, .. } }
 fn opacity(e: Element, factor: f32) -> Element { var out = e; out.alpha = factor; out }
 fn row(e: Element, gap: f32 = 0) -> Element { var out = e; out.direction_set = true; out.style.flow = Flow.Row; out.style.gap = gap; out }
 fn column(e: Element, gap: f32 = 0) -> Element { var out = e; out.direction_set = true; out.style.flow = Flow.Column; out.style.gap = gap; out }
@@ -39,11 +39,11 @@ fn outline(e: Element, ink: Rgba, width: f32, style: BorderStyle = BorderStyle.S
 }
 fn font_weight(e: Element, weight: i64) -> Element { var out = e; out.weight = if weight > 0 { weight } else { -1 }; out }
 fn line_height(e: Element, pixels: f32) -> Element { var out = e; out.leading = if pixels > 0 { pixels } else { -1 }; out }
-fn text_size(e: Element, pixels: f32) -> Element { var out = e; out.size = if pixels > 0 { pixels } else { -1 }; out }
+fn text_size(e: Element, pixels: f32) -> Element { var out = e; out.font_size = if pixels > 0 { pixels } else { -1 }; out }
 fn text_color(e: Element, ink: Rgba) -> Element { var out = e; out.ink = ink.ink; out.ink_alpha = ink.alpha; out.own_ink = true; out }
 fn text_color(e: Element, ink: Color) -> Element { e.text_color(rgba(ink)) }
 fn text_color(e: Element, ink: Hsla) -> Element { e.text_color(ink.to_rgb()) }
-fn foreground(e: Element, ink: Color, size: f32 = 0) -> Element { var out = e; out.ink = ink; out.ink_alpha = 1; out.own_ink = true; out.size = size; out }
+fn foreground(e: Element, ink: Color, size: f32 = 0) -> Element { var out = e; out.ink = ink; out.ink_alpha = 1; out.own_ink = true; out.font_size = size; out }
 fn hover(e: Element, fill: Rgba) -> Element { var out = e; out.hover_fill = fill; out.has_hover = true; out }
 fn pressed(e: Element, fill: Rgba) -> Element { var out = e; out.pressed_fill = fill; out.has_pressed = true; out }
 fn when_disabled(e: Element, fill: Rgba) -> Element { var out = e; out.disabled_fill = fill; out.has_disabled = true; out }
@@ -103,18 +103,17 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
         e.checked < -1 || e.checked > 2 || !e.aria.valid_aria() || !valid_utf8(text) || !valid_utf8(name) {
         ui.failed = true; return -1;
     }
-    for n in [e.keyboard_border.width, e.leading, e.size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
+    for n in [e.keyboard_border.width, e.leading, e.font_size, e.content.width, e.content.height, e.ring_width, e.corners.top_left, e.corners.top_right, e.corners.bottom_left, e.corners.bottom_right, e.widths.top, e.widths.right, e.widths.bottom, e.widths.left] {
         if n < 0 || n > 1000000 || !is_finite(n) { ui.failed = true; return -1; }
     }
     for alpha in [e.keyboard_border.ink.alpha, e.ink_alpha, e.alpha, e.border.alpha, e.hover_fill.alpha, e.pressed_fill.alpha, e.disabled_fill.alpha, e.within_fill.alpha] {
         if !(alpha >= 0 && alpha <= 1) { ui.failed = true; return -1; }
     }
     let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
-    if !valid || e.max_lines < 0 || e.size > 512 || e.weight < 0 || e.weight > 1000 { ui.failed = true; return -1; }
-    if e.left { e.alignment = TextAlign.Left; }
+    if !valid || e.max_lines < 0 || e.font_size > 512 || e.weight < 0 || e.weight > 1000 { ui.failed = true; return -1; }
     if parent >= 0 {
         let p = ui.records[parent].element;
-        if e.alignment == TextAlign.Inherit { e.alignment = p.alignment; e.left = p.left; }
+        if e.alignment == TextAlign.Inherit { e.alignment = p.alignment; }
         if e.space == WhiteSpace.Inherit { e.space = p.space; }
         if e.max_lines == 0 { e.max_lines = p.max_lines; }
         e.ellipsis = e.ellipsis || p.ellipsis;
@@ -122,7 +121,7 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
         if !e.own_ink { e.ink = p.ink; e.ink_alpha = p.ink_alpha; }
         if e.weight == 0 { e.weight = p.weight; }
         if e.leading == 0 { e.leading = p.leading; }
-        if e.size == 0 { e.size = p.size; }
+        if e.font_size == 0 { e.font_size = p.font_size; }
         e.disabled = e.disabled || p.disabled || p.busy;
     } else if !e.explicit_role && e.semantic_role == Role.Group { e.semantic_role = Role.Window; }
     if e.max_lines > 0 && e.space == WhiteSpace.Inherit { e.space = WhiteSpace.Normal; }
@@ -163,11 +162,11 @@ fn label_rows(text: const u8[:]) -> i64 {
     rows
 }
 fn measure_elements<F>(ui: Elements&) -> bool {
-    ui.measure_styled() { text, e => F(text, e.size) }
+    ui.measure_styled() { text, e => F(text, e.font_size) }
 }
 fn measure_fonts(ui: Elements&, faces: const TrueTypeFace[:], default_size: f32 = 14, scale: i64 = 1) -> bool {
     ui.measure_runs() { text, e, widths =>
-        let size = if e.size > 0 { e.size } else { default_size };
+        let size = if e.font_size > 0 { e.font_size } else { default_size };
         var layout = LabelLayout { .. };
         if scale < 1 || scale > 8 || !(size > 0 && size <= 512) { Size { -1, -1 } }
         else if text.len == 0 { Size { 0, size } }
@@ -262,7 +261,8 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
         for record in ui.records {
             let e = record.element;
             let flow = if record.parent < 0 { Flow.Column } else { draft.nodes[record.parent].style.flow };
-            let style, resolved = e.element_style(flow);
+            let reverse_wrap = record.parent >= 0 && draft.nodes[record.parent].style.wrap && draft.nodes[record.parent].style.wrap_reverse;
+            let style, resolved = e.element_style(flow, reverse_wrap);
             if !resolved { valid = false; break; }
             let index = draft.add(record.parent, e.id, style);
             if index < 0 { valid = false; break; }

@@ -3,7 +3,7 @@ import std;
 import math;
 
 fn text_align(e: Element, align: TextAlign) -> Element {
-    var out = e; out.alignment = align; out.left = align == TextAlign.Left; out
+    var out = e; out.alignment = align; out
 }
 fn text_left(e: Element) -> Element { e.text_align(TextAlign.Left) }
 fn text_center(e: Element) -> Element { e.text_align(TextAlign.Center) }
@@ -63,9 +63,9 @@ fn paint_label_rows(ui: Elements&, record: ElementRecord, scene: Scene&, mask: R
         let bytes = text[span.start..span.end];
         let right = e.alignment == TextAlign.Right;
         if cut {
-            scene.label(clip, line, e.ink, str(bytes, "…"), e.size, e.left, true, rtl, e.weight, right);
+            scene.label(clip, line, e.ink, str(bytes, "…"), e.font_size, e.alignment == TextAlign.Left, true, rtl, e.weight, right);
         } else {
-            scene.label(clip, line, e.ink, bytes, e.size, e.left, e.ellipsis, rtl, e.weight, right);
+            scene.label(clip, line, e.ink, bytes, e.font_size, e.alignment == TextAlign.Left, e.ellipsis, rtl, e.weight, right);
         }
         scene.commands[scene.commands.len - 1].opacity = e.ink_alpha;
     }
