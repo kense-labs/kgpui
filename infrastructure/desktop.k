@@ -390,6 +390,8 @@ fn visual_key(t: kgpui::TextLayout&, e: kgpui::Editor&, key: i32, mods: i32) -> 
 // One graphics context per process. Pair begin_frame with finish_frame
 // even on a clean frame: the graphics backend still needs the cached scene.
 root struct Host {
+    frames:     kgpui::FrameCall[>..<], frame_events: kgpui::FrameEvent[>..<],
+    generation: i64, frame_serial: i64,
     visibility: kgpui::WindowVisibility,
     frame_id:   u64,
     cursor:     CursorState, routes: EditRoute[>..<],
@@ -405,6 +407,7 @@ fn open(host: Host&, title: const u8[:], width: i64, height: i64, headless: bool
     if host.ctx.id == 0 { gfx::close(); return false; }
     host.cursor = CursorState { .. };
     host.visibility = kgpui::WindowVisibility { .. };
+    host.generation++;
     host.opened = true;
     host.next_frame = false;
     host.dirty = true;
@@ -420,6 +423,8 @@ fn close(host: Host&, images: Images&) {
     gfx::close();
     host.active = false;
     host.opened = false;
+    host.frames.clear();
+    host.frame_events.clear();
     host.actions.clear();
 }
 fn set_visibility(host: Host&, sample: kgpui::WindowVisibility) {
@@ -432,7 +437,21 @@ fn begin_frame(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::Binding[:
     if !host.opened || host.active || tree.nodes.len == 0 || !gfx::frame() { return false; }
     host.route_frame(tree, bindings, gfx::events())
 }
+fn on_next_frame<F>(host: Host&, callback: F) -> i64 {
+    if !host.opened { return 0; }
+    host.frame_serial++;
+    kgpui::queue_frame(host.frames, kgpui::Entity<kgpui::Window> { 0, host.generation }, host.frame_serial, callback)
+}
+fn cancel_frame(host: Host&, serial: i64) -> bool {
+    if !kgpui::cancel_call(host.frames, serial) { return false; }
+    kgpui::compact_frames(host.frames);
+    true
+}
+fn needs_frame(host: Host&) -> bool {
+    host.opened && !host.visibility.suspended() && (host.dirty || host.next_frame || host.frames.len > 0)
+}
 fn prepare_input(host: Host&, tree: kgpui::Tree&) -> bool {
+    host.frame_events.clear();
     ui::input_from_gfx(host.ctx);
     let dim = gfx::screen_size();
     if dim.x != host.viewport.w || dim.y != host.viewport.h {
@@ -441,6 +460,17 @@ fn prepare_input(host: Host&, tree: kgpui::Tree&) -> bool {
     }
     if !host.visibility.suspended() {
         host.dirty = kgpui::prepare_layout(tree, host.viewport, host.dirty);
+        if host.frames.len > 0 {
+            let now = (gfx::time() * 1000) as! i64;
+            for call in host.frames {
+                let event = kgpui::deliver_frame(call, now, host.state.focus);
+                let moved = kgpui::apply_frame_focus(tree, host.state, event.effect);
+                if moved { host.refresh_focus(tree); }
+                if event.effect.repaint { host.dirty = true; }
+                host.frame_events.push(event);
+            }
+            host.frames.clear();
+        }
     }
     gfx::focused() && !host.visibility.suspended()
 }

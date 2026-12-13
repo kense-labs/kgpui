@@ -184,6 +184,22 @@ Filter on `kind`, `phase` and `current`. During capture the callback visits pare
 
 Return `stop` to end propagation and `prevent` to cancel the default action. Set `redraw` when the view changes, or supply a positive `action` for the host queue. A prevented release still clears pointer capture. Clicks from primary releases and keyboard activation can be canceled separately. Hover and focus boundary notifications report committed changes and skip ancestors common to both paths. Apply structural updates after the input batch.
 
+## Next-frame callbacks
+
+Use `app.on_next_frame(owner, callback)` to run an owned K closure once on the next drawable frame. A positive ticket can be cancelled with `app.cancel_frame(ticket)`. A stale owner returns zero. Registration wakes `wait_ms` and `next_wake` independently of repaint. A suspended window keeps its queue until exposure. Closing the window discards it.
+
+```k
+let ticket = app.on_next_frame(owner, fn[direction: i64 = -1](ctx: kgpui::FrameContext) -> kgpui::FrameEffect {
+    kgpui::FrameEffect { action: 17, value: ctx.focus, focus_step: direction, .. }
+});
+```
+
+The callback receives the window generation, ticket, time in milliseconds and current focus. K copies up to 64 bytes of captured values. Return a `FrameEffect` to request repaint, move focus (negative for previous, positive for next) or deliver an application action and value. For delayed entity work, capture a typed handle and check its generation at delivery.
+
+Native `windows::Surface` processes the queue after preparing layout and before input. Read `surface.frame_events` after a successful begin. A single `desktop::Host` has its own `host.on_next_frame(callback)`, `host.cancel_frame(ticket)`, `host.needs_frame()` and `host.frame_events`. Each begin replaces the previous events. The host clock measures time since graphics startup. Multiwindow surfaces use the monotonic system clock.
+
+For custom loops call `app.run_frame_callbacks(owner, now_ms) { current, event => ... }` once before `take_frame`. Repaint requests apply automatically. The delivery block can mutate the app, handle actions, apply focus through `tree.apply_frame_focus(state, event.effect)` and request the next callback. Work appended during delivery waits for the next pump. See the [lifecycle tests](tests/frame_callbacks.k) and [GPU example](tests/frame_callbacks_gpu.k).
+
 ## Multiple native windows
 
 Build and run the [shared counter](examples/windows.k) from the repository root. Click either button to increment both counters, press R to reset, or close one window to continue in the other.

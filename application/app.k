@@ -3,6 +3,7 @@ import std;
 
 struct Timer { serial: i64, deadline: i64, owner: Entity<Window>, action: i64 }
 root struct App<G> {
+    frames:             FrameCall[>..<], frame_serial: i64, dispatching_frames: bool,
     stopped:            bool,
     prefer_job:         bool,
     globals:            G, entries: Entry<Window>[>..], free: i64[>..<], timers: Timer[>..<],
@@ -116,6 +117,7 @@ fn close_window<G>(app: App<G>&, handle: Entity<Window>) -> bool {
     if !valid(app.entries, handle) { return false; }
     app.entries[handle.slot].live = false;
     app.retire_jobs(handle);
+    app.retire_frames(handle);
     app.free.push(handle.slot);
     if app.active.slot == handle.slot { app.active = Entity<Window> { .. }; }
     // Compact once and rebuild the heap in linear time.
@@ -159,6 +161,7 @@ fn shutdown<G>(app: App<G>&) {
     app.active = Entity<Window> { .. };
     app.globals = default<G>();
     app.timers.clear();
+    app.frames.clear();
     for slot in app.entries.len {
         app.entries[slot].live = false;
         app.entries[slot].value = Window { .. };
