@@ -165,7 +165,7 @@ fn arrange_absolute(nodes: Node[:], i: i64, mask: Rect, requested: f32, tracks: 
                 }
                 nodes[j].bounds = r;
                 nodes[j].mask = mask;
-                if s.scroll {
+                if s.scroll && !n.defer_paint && !n.anchor.active {
                     let low = if horizontal { r.x } else { r.y };
                     let high = low + (if horizontal { r.w } else { r.h });
                     limit = max(limit, if reverse { start + padding - low } else { high + padding - start - span });

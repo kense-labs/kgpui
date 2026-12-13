@@ -86,6 +86,27 @@ Use stable IDs from the data when filtering or reordering. Each group may append
 
 Run `make browser-composition` with the browser test prerequisites to replay real Chromium clicks and keyboard activation through K and WASI, including a delayed click on a removed control.
 
+### Deferred and anchored overlays
+
+Use `deferred(priority)` or `with_priority(priority)` to lift a popover, tooltip or menu into an overlay pass above the base tree. Deferred subtrees escape ancestor `overflow_hidden` and scroll clips, paint and hit-test in ascending `(priority, declaration)` order, and preserve logical parent links for event bubbling, focus containment and modal scopes.
+
+Use `anchored()` with `anchor_corner`, `anchor_position`, `anchor_offset`, `snap_to_window`, `snap_to_window_with_margin` and `anchor_fit` (`AnchorFit.SwitchAxis`, `AnchorFit.Clamp` or `AnchorFit.None`) to position an out-of-flow overlay without altering its parent's size or scroll range.
+
+```k
+let popup = draft.child(trigger,
+    kgpui::div(4)
+        .deferred(2)
+        .anchored()
+        .anchor_corner(kgpui::AnchorCorner.TopLeft)
+        .anchor_offset(0, 32)
+        .snap_to_window_with_margin(8)
+        .w(180)
+        .h(120)
+        .on_mouse_down_out(99));
+```
+
+Parent-anchored overlays recompute their position when an enclosing container scrolls. Hidden ancestors suppress deferred descendants completely. Root elements cannot be deferred or anchored, and negative priorities or non-finite anchor parameters reject the frame without mutating the committed tree. Run `k --debug tests/overlay.k`, `k --debug tests/overlay_gpu.k` and `make formal-overlay`.
+
 ## Virtual lists
 
 Run `k examples/virtual_list.k` to explore [one million rows](examples/virtual_list.k). Scroll or click a row to center it. Keep one `ListState` and one `Heights` per list. Initialize the height index with `reset(count, estimate)`. A fixed-height list starts with one compressed run. Use `list.remeasure_items` to replace a half-open range of estimates with measured heights. `list.splice` inserts a run of estimated heights and preserves the leading visible row when possible.

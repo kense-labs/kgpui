@@ -14,6 +14,7 @@ struct Element {
     sizing:            BoxSizing, direction_set: bool, layout_border: bool, logical_justify: bool, logical_self: bool,
     alignment:         TextAlign = TextAlign.Inherit, space: WhiteSpace = WhiteSpace.Inherit, max_lines: i64,
     tab:               TabPolicy,
+    defer_paint:       bool, defer_priority: i64, anchor: AnchorSpec,
     prepaint_listener: i64,
     id:                i64, style: Style, content: Size,
     background:        QuadBackground, hover_fill: Rgba, pressed_fill: Rgba, disabled_fill: Rgba,
@@ -105,6 +106,7 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     let i = ui.records.len;
     var e = element;
     if ui.failed || !ui.scope.accepts_child(parent) || parent < -1 || parent >= i || (parent == -1) != (i == 0) || e.id <= 0 || e.id > 9007199254740991 || e.prepaint_listener < 0 || e.action < 0 ||
+        e.defer_priority < 0 || !valid_anchor(e.anchor) || (parent < 0 && (e.defer_paint || e.anchor.active)) ||
         e.checked < -1 || e.checked > 2 || !e.aria.valid_aria() || !valid_utf8(text) || !valid_utf8(name) {
         ui.failed = true; return -1;
     }
@@ -278,6 +280,8 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
             else if record.parent >= 0 { draft.nodes[index].control = draft.nodes[record.parent].control; }
             draft.nodes[index].tab = e.tab;
             draft.nodes[index].hidden = e.hidden;
+            if e.defer_paint && !draft.set_deferred(index, e.defer_priority) { valid = false; break; }
+            if e.anchor.active && !draft.set_anchor(index, e.anchor) { valid = false; break; }
             draft.nodes[index].content = e.content;
             if record.name > record.text && e.content.height == 0 && e.leading > 0 {
                 let count = label_rows(ui.bytes[record.text..record.name]);
@@ -363,7 +367,7 @@ fn describe_elements(ui: Elements&, tree: Tree&, state: State, snapshot: Semanti
         let node = tree.nodes[i];
         let record = ui.records[i];
         let e = record.element;
-        var parent = if i == 0 { -1 } else { parents[node.parent] };
+        var parent = if i == 0 { -1 } else if node.defer_paint && parents[0] >= 0 { parents[0] } else { parents[node.parent] };
         parents[i] = parent;
         if i != 0 && !node.active { continue; }
         var bounds = intersection(node.mask, node.bounds);

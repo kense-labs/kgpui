@@ -42,6 +42,7 @@ struct Node {
     columns:           Template, rows: Template, auto_columns: Template, auto_rows: Template,
     min_col_line:      i64, min_row_line: i64, widest: i64,
     pin:               Pin,
+    defer_paint:       bool, defer_priority: i64, anchor: AnchorSpec,
     grid_row:          i64, grid_col: i64,
     id:                i64, parent: i64, style: Style,
     count:             i64, natural: f32, frozen: bool, violation: f32,
@@ -670,8 +671,84 @@ fn layout(tree: Tree&, viewport: Rect) {
     tree.layout_geometry(viewport);
     let moved = tree.flush_scroll();
 }
+struct DeferredNode { index: i64, priority: i64, seq: i64 }
+fn deferred_before(a: DeferredNode, b: DeferredNode) -> bool {
+    if a.priority != b.priority { a.priority < b.priority } else { a.seq < b.seq }
+}
+fn emit_subtree(tree: Tree&, root: i64, viewport: Rect, scope: i64, pending: DeferredNode[>..<]&, seq: i64&, custom_tabs: bool&) {
+    var i = root;
+    while i >= 0 {
+        var hidden = tree.nodes[i].hidden;
+        let postponed = i != root && tree.nodes[i].defer_paint && !hidden;
+        if postponed {
+            pending.push(DeferredNode { i, tree.nodes[i].defer_priority, seq });
+            seq++;
+        } else {
+            if i > 0 && !tree.nodes[i].style.positioned() {
+                let parent = tree.nodes[tree.nodes[i].parent];
+                let o = tree.nodes[i].style.offsets;
+                tree.nodes[i].bounds.x += relative_shift(o.left, o.right, max(0.0, parent.bounds.w - 2 * parent.style.inset_x));
+                tree.nodes[i].bounds.y += relative_shift(o.top, o.bottom, max(0.0, parent.bounds.h - 2 * parent.style.inset_y));
+            }
+            let pin = tree.nodes[i].pin;
+            if pin.width > 0 {
+                let anchor = tree.nodes[pin.anchor];
+                hidden = hidden || anchor.begin < 0 || anchor.begin >= tree.order.len || tree.order[anchor.begin] != pin.anchor;
+                let parent = tree.nodes[i].parent;
+                tree.nodes[i].bounds = anchored(tree.nodes[parent].bounds, anchor.bounds, pin.width, pin.height, pin.gap);
+            }
+            if i == root && root > 0 { tree.nodes[i].mask = viewport; }
+            if !hidden && tree.nodes[i].anchor.active {
+                let b = tree.nodes[i].bounds;
+                tree.nodes[i].bounds = resolve_anchor(viewport, Point { b.x, b.y }, Size { b.w, b.h }, tree.nodes[i].anchor);
+            }
+            tree.nodes[i].active = !hidden && (scope < 0 || scope == i ||
+                (tree.nodes[i].parent >= 0 && tree.nodes[tree.nodes[i].parent].active));
+            tree.nodes[i].scroll_begin = -1;
+            tree.nodes[i].begin = if hidden { -1 } else { tree.order.len };
+            if !hidden { tree.order.push(i); }
+            tree.nodes[i].target = -1;
+            let n = tree.nodes[i];
+            if n.parent >= 0 {
+                let p = tree.nodes[n.parent];
+                let horizontal = scrolls_x(p.style);
+                tree.nodes[i].local_x = n.bounds.x - p.bounds.x + (if horizontal { physical(p.style, p.offset) } else { 0.0 });
+                tree.nodes[i].local_y = n.bounds.y - p.bounds.y + (if horizontal { 0.0 } else { physical(p.style, p.offset) });
+            }
+            if n.active && (n.tab.group || n.tab.index != 0) { custom_tabs = true; }
+            if n.interactive && n.active {
+                tree.nodes[i].target = tree.targets.len;
+                let owner = n.control;
+                let control = if owner >= 0 && owner <= i && tree.nodes[owner].active && tree.nodes[owner].enabled { tree.nodes[owner].id } else { 0 };
+                let focus = if control != 0 && tree.nodes[owner].focusable { control } else { 0 };
+                tree.targets.push(Target { n.id, intersection(n.bounds, n.mask), n.focusable, n.enabled, n.tab.stop, -1, focus, control });
+            }
+            if !hidden {
+                if n.first_rule >= 0 && tree.apply_queries(i) { remeasure(tree.nodes, i, tree.tracks); }
+                arrange(tree.nodes, i, tree.tracks, tree.clusters);
+            }
+        }
+        if !hidden && !postponed && tree.nodes[i].visible_first >= 0 {
+            i = tree.nodes[i].visible_first;
+        } else {
+            var skipped = postponed;
+            while i >= 0 {
+                if !skipped { tree.nodes[i].end = tree.order.len; }
+                if i == root { i = -1; break; }
+                if tree.nodes[i].visible_next >= 0 { break; }
+                i = tree.nodes[i].parent;
+                skipped = false;
+            }
+            if i >= 0 { i = tree.nodes[i].visible_next; }
+        }
+    }
+}
 fn layout_geometry(tree: Tree&, viewport: Rect) {
-    for index in tree.order { tree.nodes[index].active = false; }
+    for index in tree.order {
+        tree.nodes[index].active = false;
+        tree.nodes[index].begin = -1;
+        tree.nodes[index].end = 0;
+    }
     tree.order.clear();
     tree.scroll_slots.clear();
     tree.targets.clear();
@@ -682,57 +759,18 @@ fn layout_geometry(tree: Tree&, viewport: Rect) {
     tree.nodes[0].mask = viewport;
     var custom_tabs = false;
     let scope = tree.current_scope();
-    var i = 0;
-    while i >= 0 {
-        var hidden = tree.nodes[i].hidden;
-        if i > 0 && !tree.nodes[i].style.positioned() {
-            let parent = tree.nodes[tree.nodes[i].parent];
-            let o = tree.nodes[i].style.offsets;
-            tree.nodes[i].bounds.x += relative_shift(o.left, o.right, max(0.0, parent.bounds.w - 2 * parent.style.inset_x));
-            tree.nodes[i].bounds.y += relative_shift(o.top, o.bottom, max(0.0, parent.bounds.h - 2 * parent.style.inset_y));
+    var pending: DeferredNode[>..<] = [];
+    var seq = 0;
+    tree.emit_subtree(0, viewport, scope, pending, seq, custom_tabs);
+    while pending.len > 0 {
+        var best = 0;
+        for k in 1..pending.len {
+            if deferred_before(pending[k], pending[best]) { best = k; }
         }
-        let pin = tree.nodes[i].pin;
-        if pin.width > 0 {
-            let anchor = tree.nodes[pin.anchor];
-            hidden = hidden || anchor.begin >= tree.order.len || tree.order[anchor.begin] != pin.anchor;
-            let parent = tree.nodes[i].parent;
-            tree.nodes[i].bounds = anchored(tree.nodes[parent].bounds, anchor.bounds, pin.width, pin.height, pin.gap);
-        }
-        tree.nodes[i].active = !hidden && (scope < 0 || scope == i ||
-            (tree.nodes[i].parent >= 0 && tree.nodes[tree.nodes[i].parent].active));
-        tree.nodes[i].scroll_begin = -1;
-        tree.nodes[i].begin = tree.order.len;
-        if !hidden { tree.order.push(i); }
-        tree.nodes[i].target = -1;
-        let n = tree.nodes[i];
-        if n.parent >= 0 {
-            let p = tree.nodes[n.parent];
-            let horizontal = scrolls_x(p.style);
-            tree.nodes[i].local_x = n.bounds.x - p.bounds.x + (if horizontal { physical(p.style, p.offset) } else { 0.0 });
-            tree.nodes[i].local_y = n.bounds.y - p.bounds.y + (if horizontal { 0.0 } else { physical(p.style, p.offset) });
-        }
-        if n.active && (n.tab.group || n.tab.index != 0) { custom_tabs = true; }
-        if n.interactive && n.active {
-            tree.nodes[i].target = tree.targets.len;
-            let owner = n.control;
-            let control = if owner >= 0 && owner <= i && tree.nodes[owner].active && tree.nodes[owner].enabled { tree.nodes[owner].id } else { 0 };
-            let focus = if control != 0 && tree.nodes[owner].focusable { control } else { 0 };
-            tree.targets.push(Target { n.id, intersection(n.bounds, n.mask), n.focusable, n.enabled, n.tab.stop, -1, focus, control });
-        }
-        if !hidden {
-            if n.first_rule >= 0 && tree.apply_queries(i) { remeasure(tree.nodes, i, tree.tracks); }
-            arrange(tree.nodes, i, tree.tracks, tree.clusters);
-        }
-        if !hidden && tree.nodes[i].visible_first >= 0 {
-            i = tree.nodes[i].visible_first;
-        } else {
-            while i >= 0 {
-                tree.nodes[i].end = tree.order.len;
-                if tree.nodes[i].visible_next >= 0 { break; }
-                i = tree.nodes[i].parent;
-            }
-            if i >= 0 { i = tree.nodes[i].visible_next; }
-        }
+        let next = pending[best];
+        let last = pending.pop();
+        if best < pending.len { pending[best] = last; }
+        tree.emit_subtree(next.index, viewport, scope, pending, seq, custom_tabs);
     }
     if custom_tabs { tree.rank_tabs(); }
 }
