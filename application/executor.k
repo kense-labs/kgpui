@@ -88,7 +88,7 @@ fn advance<G, F>(app: App<G>&, now: i64, budget: i64) -> i64 {
 // A negative result means no outstanding work. Timers use the host's
 // monotonic time unit. Pending frame invalidations are consumed separately.
 fn next_wake<G>(app: App<G>&, now: i64) -> i64 {
-    if app.head != 0 { return now; }
+    if app.head != 0 || app.frame_pending() { return now; }
     if app.timers.len == 0 { return -1; }
     if now >= app.timers[0].deadline { return now; }
     app.timers[0].deadline
@@ -106,7 +106,7 @@ fn sleep_delay(now: i64, deadline: i64, scheduled: bool, pending: i64) -> i64 {
     delay
 }
 fn wait_ms<G>(app: App<G>&, now: i64, pending: i64 = 0) -> i32 {
-    if app.stopped || app.head != 0 { return 0; }
+    if app.stopped || app.head != 0 || app.frame_pending() { return 0; }
     for entry in app.entries { if entry.live && entry.value.repaint && entry.value.drawable() { return 0; } }
     sleep_delay(now, app.next_wake(now), app.timers.len > 0, pending) as i32
 }

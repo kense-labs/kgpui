@@ -42,12 +42,18 @@ fn main() {
     let root = tree.add(-1, 1, kgpui::Style { .. });
     var scene = kgpui::Scene { .. };
     let owner = s.owner;
+    let ticket = app.on_next_frame(owner, fn[value: i64 = 41](c: kgpui::FrameContext) -> kgpui::FrameEffect {
+        kgpui::FrameEffect { value: value, action: 15, .. }
+    });
+    assert(ticket > 0);
     assert(s.begin_frame(app, tree, []) && s.visibility.occluded);
-    assert(!app.take_frame(owner) && app.wait_ms(0) == -1);
+    assert(s.frame_events.len == 0 && app.frames.len == 1 && !app.take_frame(owner) && app.wait_ms(0) == -1);
     assert(s.finish_frame(app, scene, false) && !s.cached);
     assert(s.inject_key("E") && s.begin_frame(app, tree, []));
     assert(s.resumed && app.take_frame(owner) && !app.take_frame(owner));
-    color(scene, s.viewport, 41);
+    assert(s.frame_events.len == 1 && s.frame_events[0].context.serial == ticket && app.frames.len == 0);
+    assert(s.frame_events[0].effect.action == 15 && s.frame_events[0].context.now_ms >= 0);
+    color(scene, s.viewport, s.frame_events[0].effect.value as u8);
     assert(s.finish_frame(app, scene));
     verify_pixel(s, 41);
     app.entries[owner.slot].value.input.capture = 8;

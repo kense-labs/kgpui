@@ -68,6 +68,7 @@ fn reap(process: i64) {
 }
 
 root struct Surface {
+    frame_events:  kgpui::FrameEvent[>..<],
     geometry:      kgpui::WindowGeometry, geometry_changed: bool, display_changed: bool,
     visibility:    kgpui::WindowVisibility, resumed: bool,
     accepts_files: bool, drop_events: kgpui::FileDropEvent[>..<], drop_paths: kgpui::DroppedPath[>..<], drop_bytes: u8[>..<],
@@ -131,6 +132,7 @@ fn open<G>(s: Surface&, app: kgpui::App<G>&, root: i64, title: const u8[:], widt
 fn close<G>(s: Surface&, app: kgpui::App<G>&) {
     if s.process <= 0 { return; }
     let retired = app.close_window(s.owner);
+    s.frame_events.clear();
     net::close(s.fd);
     s.fd = 0;
     reap(s.process);
@@ -247,6 +249,13 @@ fn prepare_input<G>(s: Surface&, app: kgpui::App<G>&, tree: kgpui::Tree&) -> boo
         s.close(app);
         return false, false;
     }
+    s.frame_events.clear();
+    let delivered = app.run_frame_callbacks(s.owner, clock_ns() / 1000000) { current, event =>
+        if kgpui::apply_frame_focus(tree, current.entries[s.owner.slot].value.input, event.effect) {
+            let redraw = current.request_frame(s.owner);
+        }
+        s.frame_events.push(event);
+    };
     s.focused = s.focused && app.drawable_window(s.owner);
     s.next_route = 0;
     s.resolve_menus(app);
