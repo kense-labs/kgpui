@@ -47,10 +47,12 @@ fn main() {
 }
 
 fn counter_view(host: desktop::Host&, tree: kgpui::Tree&, elements: kgpui::Elements&, count: i64) -> bool {
-    let fill = if count % 2 == 0 { kgpui::rgb(0) } else { kgpui::rgb(0x0a5ac3) };
     host.render_view(tree, elements) { draft =>
         let root = draft.container(-1, kgpui::div(1).column(12).padding(24, 24).bg(kgpui::white()), "Counter") { body, parent =>
-            let button = body.child(parent, kgpui::div(2, kgpui::Style { basis: 48, .. }).on_click(72).bg(fill).rounded(8).foreground(kgpui::gray(255)).focus_ring(kgpui::gray(0)), "Increment");
+            let control = kgpui::div(2).h(48).on_click(72).bg(kgpui::rgb(0))
+                .when(count % 2 != 0) { e => e.bg(kgpui::rgb(0x0a5ac3)) }
+            .rounded(8).foreground(kgpui::gray(255)).focus_ring(kgpui::gray(0));
+            let button = body.child(parent, control, "Increment");
             let label = body.child(parent, kgpui::div(4), str("Count ", count, "    R to reset"));
         };
     }

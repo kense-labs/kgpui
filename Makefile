@@ -2,12 +2,13 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = margins view_events browser_accessibility accessible_number aria decoration mapped_input element_input flex_box label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = composition margins view_events browser_accessibility accessible_number aria decoration mapped_input element_input flex_box label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
 test: check
 	@mkdir -p target
+	$(K) --debug tests/composition_browser.k > target/composition.html
 	$(K) --debug tests/opacity_browser.k > target/opacity_browser.txt
 	cmp tests/opacity_browser.txt target/opacity_browser.txt
 	$(K) --debug tests/text_style_browser.k > target/text_style_browser.txt
@@ -71,7 +72,7 @@ boundaries:
 	  probe domain.interaction tab keymap animation spring position touch; \
 	  probe domain recycle; \
 	  probe application view_events accessible_number mapped_input routed_input key_router animation_player spring_player clipboard_image image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
-	  probe presentation margins aria decoration flex_box label_flow text_style opacity virtual_rows prepaint elements render_image quad box_shadow stamp assets font label text visual bidi inspect path
+	  probe presentation composition margins aria decoration flex_box label_flow text_style opacity virtual_rows prepaint elements render_image quad box_shadow stamp assets font label text visual bidi inspect path
 
 macos:
 	@mkdir -p target
@@ -124,6 +125,7 @@ desktop:
 	$(K) --debug tests/view_events_gpu.k
 	$(K) --debug tests/element_input_gpu.k
 	$(K) --debug tests/routed_gpu.k
+	$(K) --debug tests/composition_gpu.k
 	$(K) --debug tests/margins_gpu.k
 	$(K) --debug tests/flex_box_gpu.k
 	$(K) --debug tests/label_flow_gpu.k
@@ -239,3 +241,10 @@ browser-accessibility:
 	$(K) build --debug tests/browser_accessibility.k -o target/ax
 	$(K) build --target wasm32-wasip1 tests/browser_accessibility.k -o target/ax.wasm
 	node verification/browser_accessibility.cjs target/ax target/ax.wasm
+
+.PHONY: browser-composition
+browser-composition:
+	@mkdir -p target
+	$(K) build --debug tests/composition_browser.k -o target/groups
+	$(K) build --target wasm32-wasip1 tests/composition_browser.k -o target/groups.wasm
+	node verification/browser_accessibility.cjs target/groups target/groups.wasm groups

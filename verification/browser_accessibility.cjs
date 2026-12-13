@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const {execFileSync} = require("node:child_process");
 const [native, wasm, mode] = process.argv.slice(2);
 
-if (mode) {
+if (mode === "events" || mode === "html") {
   const {WASI} = require("node:wasi");
   const args = mode === "events" ? [wasm, mode] : [wasm];
   const wasi = new WASI({version: "preview1", args});
@@ -27,6 +27,12 @@ async function run() {
   const browser = await require("playwright").chromium.launch();
   try {
     const page = await browser.newPage();
+    if (mode === "groups") {
+      const lines = await captureGroups(page, html);
+      assert.equal(replay(lines.join("\n") + "\n"), html);
+      console.log("Chromium conditional children and stale native/WASI actions passed");
+      return;
+    }
     await page.setContent('<!doctype html><meta charset="utf-8">' + html);
     await page.locator("[data-focused]").focus();
     const session = await page.context().newCDPSession(page);
@@ -84,4 +90,41 @@ async function run() {
   } finally {
     await browser.close();
   }
+}
+
+async function captureGroups(page, html) {
+  const frames = html.trimEnd().split("\n");
+  assert.equal(frames.length, 3);
+  await page.setContent('<!doctype html><meta charset="utf-8"><main></main>');
+  await page.evaluate(() => {
+    window.events = [];
+    document.addEventListener("click", ({target}) => {
+      const {window: id, epoch, node} = target.dataset;
+      events.push([id, epoch, node, "press"].join(" "));
+    });
+  });
+  for (const [index, fragment] of frames.entries()) {
+    const expanded = index === 1;
+    await page.locator("main").evaluate((entry, text) => {
+      entry.innerHTML = text;
+      entry.querySelector("[data-focused]")?.focus();
+    }, fragment);
+    const toggle = page.getByRole("button", {name: expanded ? "Less" : "More", expanded});
+    assert.equal(await toggle.count(), 1);
+    if (index) assert.ok(await toggle.evaluate(el => el === document.activeElement));
+    const save = page.getByRole("button", {name: "Save"});
+    const remove = page.getByRole("button", {name: "Remove"});
+    assert.equal(await remove.count(), expanded ? 1 : 0);
+    assert.equal((await save.boundingBox()).x, expanded ? 180 : 90);
+    if (index === 0) await toggle.click();
+    if (index === 1) {
+      await page.keyboard.press("Enter");
+      // Simulate a second action in flight before the new frame arrives.
+      await remove.click();
+    }
+    if (index === 2) await save.click();
+  }
+  const lines = await page.evaluate(() => events);
+  assert.deepEqual(lines, ["6 1 2 press", "6 2 2 press", "6 2 3 press", "6 3 4 press"]);
+  return lines;
 }

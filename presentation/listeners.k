@@ -34,7 +34,7 @@ fn active(e: Element, fill: Rgba) -> Element { e.pressed(fill) }
 
 fn listen(ui: Elements&, index: i64, kind: EventKind, id: i64, phase: Phase = Phase.Bubble, button: PointerButton = PointerButton.None, outside: bool = false) -> bool {
     let h = EventListener { owner: index, id: id, kind: kind, phase: phase, button: button, outside: outside, .. };
-    if ui.failed || index < 0 || index >= ui.records.len || !h.valid_listener() { ui.failed = true; return false; }
+    if !ui.writable_record(index) || !h.valid_listener() { ui.failed = true; return false; }
     let e = ui.records[index].element;
     if !outside && pointer_event(kind) { ui.records[index].element.pointer_target = true; }
     if !e.disabled && !e.busy { ui.listeners.push(h); }

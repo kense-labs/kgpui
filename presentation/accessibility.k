@@ -25,7 +25,7 @@ struct AriaText { start: i64, end: i64 }
 struct AriaStrings { label: AriaText, value: AriaText, description: AriaText, shortcuts: AriaText, named: bool }
 enum AriaField { Label, Value, Description, Shortcuts }
 fn aria_text(ui: Elements&, index: i64, field: AriaField, text: const u8[:]) -> bool {
-    if ui.failed || index < 0 || index >= ui.records.len || !valid_utf8(text) { ui.failed = true; return false; }
+    if !ui.writable_record(index) || !valid_utf8(text) { ui.failed = true; return false; }
     let start = ui.bytes.len;
     ui.bytes.append(text);
     let range = AriaText { start, ui.bytes.len };
