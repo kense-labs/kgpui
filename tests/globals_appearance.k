@@ -67,5 +67,12 @@ fn main() {
     assert(fh.blur(st) && !fh.is_focused(st) && !fh.blur(st));
     assert(fh.focus(tree, st) && kgpui::clear_focus(st) && !kgpui::clear_focus(st));
 
+    // 4) Transient observe/unobserve cycles auto-compact without deliver_global.
+    for i in 64 {
+        let tok = theme.observe_global(app, w1, 500 + i);
+        assert(tok > 0 && theme.unobserve_global(tok));
+    }
+    assert(theme.observers.len < 32 && theme.live_count == 1);
+
     print("Reactive globals, coalesced observers, window appearance, pruning and focus blur passed");
 }

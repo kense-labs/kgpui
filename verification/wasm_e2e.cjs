@@ -62,8 +62,8 @@ const TRACE_EVENTS = [
     "file_move 320 60",
     "file_drop 320 60 2 cmVwb3J0LnBkZg== 6K6+6K6h56i/LnBuZw==",
     "wheel 180 60 40",
-    "down 210 150",
-    "up 210 150",
+    "down 175 150",
+    "up 175 150",
     "dom 9 1 15 press",
     "dom 9 23 15 press",
     "hideimg",
@@ -103,13 +103,17 @@ async function verifyChromiumHost() {
   <div id="ax"></div>
 </div>
 <script type="module">
-import { run, runMeasured, createPainter, mountAccessibility, bindPlatform, decodeText } from "./host.js";
+import { run, runMeasured, createPainter, mountAccessibility, bindPlatform, decodeText, decodeBytes } from "./host.js";
 import { createWorkerPool } from "./worker.js";
 
 const canvas = document.getElementById("cv");
 const imeInput = document.getElementById("ime");
 const axRoot = document.getElementById("ax");
 const painter = createPainter(canvas, "500 14px system-ui");
+const binCanvas = document.createElement("canvas");
+binCanvas.style.cssText = "position:fixed;left:-9999px;top:0;width:400px;height:260px";
+document.body.appendChild(binCanvas);
+const binPainter = createPainter(binCanvas, "500 14px system-ui");
 const module = await WebAssembly.compileStreaming(fetch("./wasm_e2e.wasm"));
 const useStream = typeof WebAssembly.Suspending === "function" && typeof WebAssembly.promising === "function";
 canvas.dataset.runtime = useStream ? "stream" : "command";
@@ -123,18 +127,23 @@ const measuredOut = runMeasured(module, ["measure"], req => {
 });
 window.measuredOut = measuredOut.trim();
 
-// Verify async loadAsset race: slow stale v1 vs fast fresh v2.
+// Verify async loadAsset race + strict monotonic downgrade rejection!
 const stalePromise = painter.loadAsset(9, 1, "./stale.png");
 const freshPromise = painter.loadAsset(9, 2, "./fresh.png");
 const [freshOk, staleOk] = await Promise.all([freshPromise, stalePromise]);
-window.assetRace = { freshOk, staleOk };
+const downgradeOk = await painter.loadAsset(9, 1, "./stale.png");
+await binPainter.loadAsset(9, 2, "./fresh.png");
+window.assetRace = { freshOk, staleOk, downgradeOk };
 
 const encoder = new TextEncoder();
+const abortController = new AbortController();
 const history = [];
 const queue = [];
 let waiter = null;
 let frameCount = 0;
+let lastBinBytes = null;
 window.emittedClipboard = [];
+window.postAbortPaints = 0;
 let currentFocus = 0;
 
 const plat = bindPlatform({
@@ -146,6 +155,10 @@ const plat = bindPlatform({
 });
 
 function applyOutput(text) {
+    if (abortController.signal.aborted) {
+        window.postAbortPaints++;
+        return;
+    }
     const lines = text.trimEnd().split("\\n");
     const commands = [];
     for (const l of lines) {
@@ -161,6 +174,8 @@ function applyOutput(text) {
             canvas.dataset.clip = decodeText(l.slice(5));
         } else if (l.startsWith("ARIA ")) {
             ax.update(decodeText(l.slice(5)));
+        } else if (l.startsWith("BIN ")) {
+            lastBinBytes = decodeBytes(l.slice(4));
         } else if (plat.applyCommand(l)) {
             continue;
         } else {
@@ -168,10 +183,21 @@ function applyOutput(text) {
         }
     }
     painter.present(commands);
+    if (lastBinBytes) binPainter.presentBinary(lastBinBytes);
     frameCount++;
     canvas.dataset.frames = String(frameCount);
     canvas.dataset.textures = String(painter.stats().textures);
 }
+
+window.compareBinaryPixels = () => {
+    const a = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    const b = binCanvas.getContext("2d").getImageData(0, 0, binCanvas.width, binCanvas.height).data;
+    if (a.length !== b.length) return { equal: false, reason: "length" };
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return { equal: false, index: i, a: a[i], b: b[i] };
+    }
+    return { equal: true, bytes: lastBinBytes?.byteLength || 0 };
+};
 
 function sendEvent(line) {
     if (useStream) {
@@ -203,10 +229,26 @@ window.runWorkerPoolTest = async () => {
     const [r1, r2, r3] = await Promise.all([j1.promise, j2.promise, j3.promise]);
     const statsAfterWork = pool.stats();
 
-    // Crash/trap isolation: faulting job rejects, next job still succeeds!
-    const crashJob = pool.submit(["trap"]);
+    // Hard-terminate an in-flight heavy job via cancel() and verify pool continues immediately!
+    const heavy = pool.submit(["spin", "80000000", "runaway"]);
+    await new Promise(r => setTimeout(r, 15));
+    const cancelActive = pool.cancel(heavy.id);
+    const activeCanceledErr = await heavy.promise.then(() => "unexpected", e => e.message);
+    const afterCancelActive = await pool.submit(["hash", "post-cancel"]).promise;
+
+    // 1) Normal WASI proc_exit trap error
+    const trapJob = pool.submit(["trap"]);
+    const trapErr = await trapJob.promise.then(() => "unexpected", e => e.message);
+    // 2) Genuine uncaught worker.onerror crash + auto-respawn recovery!
+    const crashJob = pool.submit(["__crash_worker__"]);
     const crashErr = await crashJob.promise.then(() => "unexpected", e => e.message);
     const afterCrash = await pool.submit(["hash", "recovered"]).promise;
+    const statsAfterCrash = pool.stats();
+
+    // 3) Invalid WASM bytes reject cleanly via init_error (zero deadlock!)
+    const badPool = createWorkerPool(new Uint8Array([0, 1, 2, 3]), { maxWorkers: 1 });
+    const initErr = await badPool.submit(["hash", "x"]).promise.then(() => "unexpected", e => e.message);
+    badPool.dispose();
 
     // Clean dispose terminates all workers and rejects post-dispose submits.
     pool.dispose();
@@ -214,20 +256,28 @@ window.runWorkerPoolTest = async () => {
     return {
         cancelQueued,
         canceledErr,
+        cancelActive,
+        activeCanceledErr,
+        afterCancelActive: afterCancelActive.trim(),
         r1: r1.trim(),
         r2: r2.trim(),
         r3: r3.trim(),
         statsAfterWork,
+        trapErr,
         crashErr,
         afterCrash: afterCrash.trim(),
+        statsAfterCrash,
+        initErr,
         afterDispose,
         finalStats: pool.stats(),
     };
 };
 
 window.disposeHost = async () => {
+    abortController.abort();
     plat.dispose();
     painter.dispose();
+    binPainter.dispose();
     ax.dispose();
     const afterDispose = await painter.loadAsset(9, 3, "./fresh.png");
     if (useStream && waiter) {
@@ -235,7 +285,7 @@ window.disposeHost = async () => {
         waiter = null;
         resolve(new Uint8Array());
     }
-    return { afterDispose, stats: painter.stats() };
+    return { afterDispose, postAbortPaints: window.postAbortPaints, stats: painter.stats() };
 };
 
 canvas.addEventListener("pointermove", e => {
@@ -284,6 +334,7 @@ if (useStream) {
         ["stream"],
         () => queue.length ? Promise.resolve(queue.shift()) : new Promise(r => { waiter = r; }),
         applyOutput,
+        { signal: abortController.signal },
     );
 } else {
     applyOutput(run(module, []));
@@ -337,10 +388,10 @@ if (useStream) {
             const canvas = page.locator("#cv");
             assert.equal(await canvas.getAttribute("data-runtime"), mode);
 
-            // Check runMeasured + async loadAsset race + HiDPI backing store!
+            // Check runMeasured + async loadAsset race + strict monotonic downgrade rejection + HiDPI backing store!
             const measured = await page.evaluate(() => window.measuredOut);
             assert.match(measured, /^MEASURED [1-9][0-9]*$/);
-            assert.deepEqual(await page.evaluate(() => window.assetRace), { freshOk: true, staleOk: false });
+            assert.deepEqual(await page.evaluate(() => window.assetRace), { freshOk: true, staleOk: false, downgradeOk: false });
             const backing = await canvas.evaluate(c => [c.width, c.height]);
             assert.deepEqual(backing, [400 * dpr, 260 * dpr]);
 
@@ -373,11 +424,19 @@ if (useStream) {
                 const d = document.querySelector("#cv").getContext("2d").getImageData(340 * s, 152 * s, 40 * s, 40 * s).data;
                 return d.some((v, i) => v !== before[i]);
             }, [s0, dpr], { timeout: 2500 });
+            // Freeze animated path under prefers-reduced-motion, then assert pixel-for-pixel parity
+            // between text present() and KGPB binary presentBinary()!
             await page.emulateMedia({ reducedMotion: "reduce" });
             await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
             const frozen = await spinnerSnap();
             await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
             assert.deepEqual(await spinnerSnap(), frozen);
+            const binEq = await page.evaluate(() => window.compareBinaryPixels());
+            assert.equal(binEq.equal, true, `KGPB binary vs text pixel mismatch: ${JSON.stringify(binEq)}`);
+            assert.ok(binEq.bytes > 0);
+
+            // Capture DOM node reference for incremental ARIA reconciler identity check!
+            await page.evaluate(() => { window.themeBtnNode = document.getElementById("kgpui-9-15"); });
 
             // CDP Accessibility tree inspection!
             const cdp = await page.context().newCDPSession(page);
@@ -500,11 +559,19 @@ if (useStream) {
             await waitFrames(f);
             assert.equal((await platState())[6], 0);   // touch_count == 0
 
-            // Click InteractiveText "docs" (210, 150)!
+            // Click InteractiveText "docs" (175, 150) — natural width [162..195.6); (210, 150) is outside!
             f = Number(await canvas.getAttribute("data-frames"));
             await page.mouse.click(210, 150);
             await waitFrames(f);
+            assert.equal((await state())[4], 0);
+            f = Number(await canvas.getAttribute("data-frames"));
+            await page.mouse.click(175, 150);
+            await waitFrames(f);
             assert.equal((await state())[4], 1);
+
+            // Verify incremental DOM patcher preserved the exact <button> DOM node across all frames!
+            const domPreserved = await page.evaluate(() => window.themeBtnNode && window.themeBtnNode === document.getElementById("kgpui-9-15"));
+            assert.equal(domPreserved, true, "mountAccessibility destroyed/recreated unchanged button DOM node");
 
             // Stale-epoch DOM action rejected, then real ARIA DOM button flips theme to Dark!
             f = Number(await canvas.getAttribute("data-frames"));
@@ -542,20 +609,34 @@ if (useStream) {
             await waitFrames(f);
             assert.equal(await canvas.getAttribute("data-textures"), "0");
 
-            // Verify real Web Worker Pool running compiled wasm_worker.wasm inside Chromium Workers!
+            // Transparent root repaint check: clearRect must leave exact [0,0,0,0] where old opaque UI was!
+            f = Number(await canvas.getAttribute("data-frames"));
+            await page.evaluate(() => window.sendEvent("transparent"));
+            await waitFrames(f);
+            const clearedRgba = await canvas.evaluate((c, s) =>
+                Array.from(c.getContext("2d").getImageData(Math.floor(200 * s), Math.floor(150 * s), 1, 1).data), dpr);
+            assert.deepEqual(clearedRgba, [0, 0, 0, 0], "Canvas failed to clear previous frame on transparent repaint");
+
+            // Verify real Web Worker Pool (parallel, queued & active hard cancel, trap, real worker.onerror recovery, init_error, dispose)!
             if (mode === "stream" && dpr === 1) {
                 const wr = await page.evaluate(() => window.runWorkerPoolTest());
                 assert.equal(wr.cancelQueued, true);
                 assert.equal(wr.canceledErr, "Job canceled");
+                assert.equal(wr.cancelActive, true);
+                assert.equal(wr.activeCanceledErr, "Job canceled");
+                assert.match(wr.afterCancelActive, /^OK 11 [0-9]+$/);
                 assert.match(wr.r1, /^OK 13 [0-9]+$/);
                 assert.match(wr.r2, /^SPIN alpha [0-9]+$/);
                 assert.match(wr.r3, /^SPIN beta [0-9]+$/);
                 assert.ok(wr.statsAfterWork.workers <= 2 && wr.statsAfterWork.busy === 0 && wr.statsAfterWork.queued === 0);
-                assert.ok(wr.crashErr.includes("intentional worker trap"), `Unexpected crash err: ${wr.crashErr}`);
+                assert.ok(wr.trapErr.includes("intentional worker trap"), `Unexpected trap err: ${wr.trapErr}`);
+                assert.ok(wr.crashErr.includes("Simulated uncaught worker crash"), `Unexpected crash err: ${wr.crashErr}`);
                 assert.match(wr.afterCrash, /^OK 9 [0-9]+$/);
+                assert.ok(wr.statsAfterCrash.crashRecoveries >= 1, "worker.onerror crash recovery was not exercised");
+                assert.ok(wr.initErr.length > 0 && wr.initErr !== "unexpected", `Unexpected init_error: ${wr.initErr}`);
                 assert.equal(wr.afterDispose, "WorkerPool disposed");
-                assert.deepEqual(wr.finalStats, { workers: 0, busy: 0, queued: 0, disposed: true });
-                console.log("Chromium Web Worker pool (parallel WASM jobs, cancel, crash recovery, dispose) passed");
+                assert.deepEqual(wr.finalStats, { workers: 0, busy: 0, queued: 0, crashRecoveries: wr.statsAfterCrash.crashRecoveries, disposed: true });
+                console.log("Chromium Web Worker pool (parallel, hard active cancel, trap, real onerror recovery, init_error, dispose) passed");
             }
 
             // Single persistent WASM instance check in stream mode (1 for runMeasured + 1 for stream = 2 total)!
@@ -566,9 +647,10 @@ if (useStream) {
                 assert.ok(instanceCount >= 15, `Command mode expected >=15 instances, got ${instanceCount}`);
             }
 
-            // Clean dispose!
+            // Clean dispose + AbortSignal suppression!
             const disposed = await page.evaluate(() => window.disposeHost());
             assert.equal(disposed.afterDispose, false);
+            assert.equal(disposed.postAbortPaints, 0);
             assert.deepEqual(disposed.stats, { textures: 0, assets: 0, pending: 0, disposed: true });
 
             assert.deepEqual(errors, [], `Uncaught browser errors in ${mode}@${dpr}x: ${errors.join("; ")}`);

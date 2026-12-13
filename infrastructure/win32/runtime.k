@@ -83,7 +83,7 @@ fn load_win32() -> bool {
     };
     if r.open_clipboard == 0 || r.close_clipboard == 0 || r.empty_clipboard == 0 ||
         r.get_clipboard_data == 0 || r.set_clipboard_data == 0 || r.seq_number == 0 ||
-        r.global_alloc == 0 || r.global_lock == 0 || r.global_unlock == 0 || r.global_free == 0 ||
+        r.global_alloc == 0 || r.global_lock == 0 || r.global_unlock == 0 || r.global_size == 0 || r.global_free == 0 ||
         r.is_window == 0 || r.is_iconic == 0 || r.is_visible == 0 || r.window_rect == 0 ||
         r.client_rect == 0 || r.create_menu == 0 || r.create_popup == 0 || r.destroy_menu == 0 ||
         r.append_menu_w == 0 {

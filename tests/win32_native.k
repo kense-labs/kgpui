@@ -74,5 +74,20 @@ fn main() {
     assert(hmenu != 0 && win32::menu_item_count(hmenu) == 2);
     assert(win32::destroy_win32_menu(hmenu));
 
+    // 6) 64-bit action IDs (> 65535): raw build_win32_menu rejects silent 16-bit truncation,
+    // while build_win32_menu_mapped maps 16-bit WM_COMMAND IDs bijectively back to 64-bit actions.
+    var big = kgpui::MenuBar { .. };
+    let bm = big.add_menu(-1, "Big");
+    assert(bm >= 0);
+    assert(big.add_menu_action(bm, "HighA", 1000001) >= 0);
+    assert(big.add_menu_action(bm, "HighB", 4503599627370497) >= 0);
+    assert(win32::build_win32_menu(big) == 0);
+    var mapped = win32::Win32Menu { .. };
+    assert(win32::build_win32_menu_mapped(big, mapped));
+    assert(win32::resolve_win32_command(mapped, 1) == 1000001);
+    assert(win32::resolve_win32_command(mapped, 2) == 4503599627370497);
+    assert(win32::resolve_win32_command(mapped, 0) == 0 && win32::resolve_win32_command(mapped, 3) == 0);
+    assert(win32::destroy_win32_menu_mapped(mapped) && mapped.hmenu == 0);
+
     print("Win32 native UTF-16, clipboard sequence guard, display/geometry, visibility and HMENU passed");
 }

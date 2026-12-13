@@ -86,40 +86,40 @@ fn focus_path(tree: Tree&, target: i64, out: i64[>..<]&) -> bool {
 }
 
 // Derive the active KeyContexts stack from the focused ancestor path.
-// Preserves stack.version when the effective context layers are unchanged
-// so pending multi-stroke keymap chords do not reset spuriously.
+// Compares normalized contexts so whitespace formatting never bumps stack.version
+// and resets pending multi-stroke keymap chords spuriously.
 fn build_key_contexts(tree: Tree&, focus: i64, out: KeyContexts&) -> bool {
     var path: i64[>..<] = [];
     let ok = tree.focus_path(focus, path);
-    var layers: i64[>..<] = [];
+    var next = KeyContexts { .. };
     if ok {
         for idx in path {
             let n = tree.nodes[idx];
-            if n.context_end > n.context_start { layers.push(idx); }
+            if n.context_end > n.context_start {
+                if !next.push_context(tree.context_bytes[n.context_start..n.context_end]) { return false; }
+            }
         }
     }
-    var unchanged = layers.len == out.layers.len;
+    var unchanged = next.layers.len == out.layers.len && next.tags.len == out.tags.len && next.bytes == out.bytes;
     if unchanged {
-        for i in layers.len {
-            let n = tree.nodes[layers[i]];
-            let slice = tree.context_bytes[n.context_start..n.context_end];
-            let start = out.layers[i].offset;
-            let stop = if i + 1 < out.layers.len { out.layers[i + 1].offset } else { out.bytes.len };
-            if out.bytes[start..stop] != slice { unchanged = false; break; }
+        for i in next.layers.len {
+            if next.layers[i] != out.layers[i] { unchanged = false; break; }
+        }
+    }
+    if unchanged {
+        for i in next.tags.len {
+            if next.tags[i] != out.tags[i] { unchanged = false; break; }
         }
     }
     if unchanged { return true; }
+    let prev_version = out.version;
     out.layers.clear();
     out.tags.clear();
     out.bytes.clear();
-    if layers.len == 0 {
-        out.version++;
-        return true;
-    }
-    for idx in layers {
-        let n = tree.nodes[idx];
-        if !out.push_context(tree.context_bytes[n.context_start..n.context_end]) { return false; }
-    }
+    out.layers.append(next.layers);
+    out.tags.append(next.tags);
+    out.bytes.append(next.bytes);
+    out.version = prev_version + 1;
     true
 }
 

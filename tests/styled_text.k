@@ -21,23 +21,24 @@ fn main() {
     assert(!kgpui::valid_highlights(utf8_text, [kgpui::TextHighlight { 1, 3, kgpui::HighlightStyle { .. } }]));
     assert(kgpui::valid_highlights(utf8_text, [kgpui::TextHighlight { 0, 6, kgpui::HighlightStyle { underline: true, tag: 7, .. } }]));
 
-    // 3) Mounted StyledText & InteractiveText hit-testing + scene emission + rollback.
+    // 3) Mounted StyledText & InteractiveText: natural advances (never stretched to oversized box!).
     var ui = kgpui::Elements { .. };
     var tree = kgpui::Tree { .. };
     var state = kgpui::State { .. };
-    let vp = kgpui::Rect { 0, 0, 260, 60 };
+    let vp = kgpui::Rect { 0, 0, 500, 60 };
     let built = ui.render_elements(tree, state, vp) { draft =>
-        let root = draft.child(-1, kgpui::div(1).w(260).h(60));
-        // 13 ASCII graphemes over 130px -> exactly 10px per grapheme!
-        let lbl = draft.child(root, kgpui::div(2).w(130).h(24).text_color(kgpui::white()), sample);
+        let root = draft.child(-1, kgpui::div(1).w(500).h(60));
+        // Default 14px narrow advance = 8.4px/char -> "Open "=[0..42), "docs"=[42..75.6), " now"=[75.6..109.2)
+        // Must NOT stretch across the 500px container!
+        let lbl = draft.child(root, kgpui::div(2).w(500).h(24).text_color(kgpui::white()), sample);
         assert(draft.styled_text(lbl, [h1, h2]));
     };
     assert(built);
-    // "Open " = 0..50px (tag 0); "docs" = 50..90px (tag 42); " now" = 90..130px (tag 0)
     assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 25, 12 }) == 0);
-    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 55, 12 }) == 42);
-    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 85, 12 }) == 42);
-    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 110, 12 }) == 0);
+    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 45, 12 }) == 42);
+    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 72, 12 }) == 42);
+    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 90, 12 }) == 0);
+    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 250, 12 }) == 0);
 
     var scene = kgpui::Scene { .. };
     assert(ui.paint_elements(tree, state, scene));
@@ -55,6 +56,25 @@ fn main() {
         }
     }
     assert(text_cmds == 4 && bg_cmds == 2 && ul_cmds == 2);
+
+    // 4) Measured proportional advances + multi-line wrapping via measure_styled!
+    let wrap_text = "ii WW docs";
+    let wrap_hl = [kgpui::TextHighlight { 6, 10, kgpui::HighlightStyle { underline: true, tag: 77, .. } }];
+    assert(ui.render_elements(tree, state, kgpui::Rect { 0, 0, 60, 60 }) { draft =>
+        let r2 = draft.child(-1, kgpui::div(1).w(60).h(60));
+        let m_lbl = draft.child(r2, kgpui::div(2).w(60).h(40).whitespace_normal().line_height(20), wrap_text);
+        assert(draft.styled_text(m_lbl, wrap_hl));
+        assert(draft.measure_styled() { s, e =>
+            // Narrow 'i' = 4px, space = 6px, wide 'W' = 14px, other = 8px.
+            var w: f32 = 0;
+            for b in s { w += if b == 105 { 4.0 } else if b == 87 { 14.0 } else if b == 32 { 6.0 } else { 8.0 }; }
+            kgpui::Size { w, 20 }
+        });
+    });
+    // Row 0 ("ii WW ", 4+4+6+14+14+6 = 48px) -> y=0..20, tag 0; Row 1 ("docs", 32px) -> y=20..40, x=0..32 -> tag 77!
+    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 15, 10 }) == 0);
+    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 15, 30 }) == 77);
+    assert(ui.hit_interactive_text(tree, 2, kgpui::Point { 45, 30 }) == 0);
 
     // Invalid highlight rolls back cleanly.
     let prev_hl = ui.highlights.len;

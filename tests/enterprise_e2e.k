@@ -111,9 +111,10 @@ fn main() {
     // 2) Deferred popup escapes sidebar clip (x=120) and wins hit-test over editor at (150, 40)!
     assert(tree.hit_target(kgpui::Point { 150, 40 }) == 7);
 
-    // 3) InteractiveText hit-test on "docs" inside rich cell (x=120..260, y=130..260).
+    // 3) InteractiveText hit-test on "docs" inside rich cell (x=120..260, y=130..260; "Read "=120..162, "docs"=162..195.6).
     assert(ui.hit_interactive_text(tree, 13, kgpui::Point { 140, 150 }) == 0);
-    assert(ui.hit_interactive_text(tree, 13, kgpui::Point { 210, 150 }) == 33);
+    assert(ui.hit_interactive_text(tree, 13, kgpui::Point { 175, 150 }) == 33);
+    assert(ui.hit_interactive_text(tree, 13, kgpui::Point { 210, 150 }) == 0);
 
     // 4) Clicking outside deferred popup fires on_mouse_down_out(71), closing menu via keyed state!
     let _ = drv.simulate_click(app, tree, keymap, contexts, router, 300, 100) { sig =>

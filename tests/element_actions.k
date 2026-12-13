@@ -117,6 +117,18 @@ fn main() {
     assert(modal_res.handled && trace == [1008, 1007]);
     assert(tree.close_scope(state));
 
+    // Whitespace-padded context strings normalize identically and preserve contexts.version.
+    var ws_tree = kgpui::Tree { .. };
+    var ws_ui = kgpui::Elements { .. };
+    var ws_ctx = kgpui::KeyContexts { .. };
+    assert(ws_ui.render_elements(ws_tree, state, vp) { draft =>
+        let r = draft.child(-1, kgpui::div(1).track_focus());
+        assert(draft.key_context(r, "  Editor   mode=normal  "));
+    });
+    assert(ws_tree.build_key_contexts(1, ws_ctx));
+    let v_ws = ws_ctx.version;
+    assert(ws_tree.build_key_contexts(1, ws_ctx) && ws_ctx.version == v_ws);
+
     // Invalid key context syntax or invalid action ID rejects frame and rolls back cleanly.
     let prior_listeners = tree.action_listeners.len;
     assert(!ui.render_elements(tree, state, vp) { draft =>

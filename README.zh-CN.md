@@ -65,8 +65,8 @@ assert(draft.styled_text(lbl, [
 - **桌面 GPU（`kgpui.desktop`）**：基于 K 工具链 `gfx`/`ui` 包，支持 macOS Metal 与 Windows Direct3D 12 离屏回读与多帧复用。
 - **多窗口（`kgpui.windows`）**：每窗口独立进程 + 本地回环二进制帧协议，支持跨窗口剪贴板、菜单、IME、无障碍与文件拖放。
 - **macOS 原生（`kgpui.macos`、`kgpui.macos_ime`、`kgpui.macos_windows`）**：纯 K FFI 调用 AppKit，提供原生剪贴板（含 SeaHash 元数据与图像）、主菜单/Dock 菜单、VoiceOver 无障碍、文件拖放、SDL3 预编辑候选区定位与窗口几何/遮挡采样。
-- **Windows 原生（`kgpui.win32`）**：纯 K FFI 调用 `user32.dll` / `kernel32.dll`（10 条严格审计跳板），提供 UTF-8 ↔ UTF-16LE 代理对编解码、锁内 `GetClipboardSequenceNumber` 防竞态系统剪贴板、主显示器 DPI/几何、窗口可见性采样与原生 `HMENU` 构建销毁。
-- **浏览器与 WebAssembly（`kgpui.browser` + `infrastructure/browser/{host,worker}.js`）**：纯核心直接编译为 `wasm32-wasip1`，提供完整浏览器平台协议（[browser_platform.k](infrastructure/browser_platform.k) 覆盖 HiDPI 视口、外观模式、单字段隔离 IME 组合与候选框裁剪、单调序列防竞态剪贴板、OS 文件拖放、多点触控缩放/旋转、CSS 光标同步）、零依赖浏览器宿主 ES 模块（[host.js](infrastructure/browser/host.js)，支持 JSPI `stream` 单实例持久模式、`command` 降级模式与 `runMeasured` 同步测量、Canvas 2D 全绘制原语/BoxShadow/纹理 GC/竞态安全异步资源加载、ARIA DOM 挂载）以及离主线程 **Web Worker 线程池**（[worker.js](infrastructure/browser/worker.js)，有界并发、FIFO 调度、任务取消、异常隔离自动恢复与 `dispose()` 清理）。
+- **Windows 原生（`kgpui.win32`）**：纯 K FFI 调用 `user32.dll` / `kernel32.dll`（10 条严格审计跳板），提供 UTF-8 ↔ UTF-16LE 代理对编解码、锁内 `GetClipboardSequenceNumber` 防竞态系统剪贴板、主显示器 DPI/几何、窗口可见性采样与支持 64 位动作 ID 双射映射的原生 `HMENU`（`Win32Menu`）。
+- **浏览器与 WebAssembly（`kgpui.browser` + `infrastructure/browser/{host,worker}.js`）**：纯核心直接编译为 `wasm32-wasip1`，提供紧凑 `KGPB` v1 二进制场景帧编码（`encode_scene_binary` / `presentBinary`，免逐命令 ASCII/Base64 分配）、完整浏览器平台协议（[browser_platform.k](infrastructure/browser_platform.k) 覆盖 HiDPI 视口、外观模式、单字段隔离 IME 组合与候选框裁剪、单调序列防竞态剪贴板、OS 文件拖放、多点触控缩放/旋转、CSS 光标同步）、零依赖浏览器宿主 ES 模块（[host.js](infrastructure/browser/host.js)，支持 JSPI `stream` 单实例+`AbortSignal`、`command` 降级与 `runMeasured` 同步测量、Canvas 2D 清屏/BoxShadow/纹理 GC/单调版本异步资源加载、键控增量 ARIA DOM 复用更新）以及离主线程 **Web Worker 线程池**（[worker.js](infrastructure/browser/worker.js)，有界并发、FIFO 调度、在途任务硬终止取消、`init_error` 防死锁、真实 `worker.onerror` 崩溃恢复与 `dispose()` 清理）。
 
 ## 企业级 GA 验证与形式化证明
 

@@ -17,6 +17,8 @@ fn main() {
         let zone_other = draft.child(root, kgpui::div(4).w(80).h(80).on_drop(2, 41).drag_over(kgpui::rgb(0xdc2626), 2));
         // Deferred wildcard drop zone (kind=0) floating over x=120..160, y=40..80 (overlapping zone_ok!).
         let overlay_drop = draft.child(card, kgpui::div(5).deferred(2).anchored().anchor_position(120, 40).w(40).h(40).on_drop(0, 51));
+        // Deferred non-drop blocker floating over x=80..110, y=50..80 (overlapping zone_ok!) must occlude drops.
+        let blocker = draft.child(card, kgpui::div(6).deferred(3).anchored().anchor_position(80, 50).w(30).h(30));
     };
     assert(built);
 
@@ -53,7 +55,18 @@ fn main() {
     let is_bad = match moved_bad { Moved m => m.target_id == 0, _ => false };
     assert(is_bad && !drag.is_drag_over(tree, 4, 2));
 
-    // Move back to zone_ok and drop!
+    // Move onto deferred non-drop blocker at (95, 65) -> occluded, must NOT drop through to zone_ok!
+    let blocked = drag.step_drag(tree, kgpui::WindowInput.Pointer { 95, 65, false, false }) { tid, s => tid != s.source_id };
+    let is_blocked = match blocked { Moved m => m.target_id == 0, _ => false };
+    assert(is_blocked && !drag.is_drag_over(tree, 3, 1));
+
+    // New pointer down while active emits Cancelled instead of silently discarding it!
+    let interrupted = drag.step_drag(tree, kgpui::WindowInput.Pointer { 20, 20, true, false }) { tid, s => tid != s.source_id };
+    let was_interrupted = match interrupted { Cancelled c => c.source_id == 2 && c.payload == 777, _ => false };
+    assert(was_interrupted && drag.phase == kgpui::DragPhase.Idle);
+
+    // Re-arm and complete drop onto zone_ok cleanly!
+    let _ = drag.step_drag(tree, kgpui::WindowInput.Pointer { 20, 20, true, false }) { tid, s => tid != s.source_id };
     let _ = drag.step_drag(tree, kgpui::WindowInput.Pointer { 100, 20, false, false }) { tid, s => tid != s.source_id };
     let dropped = drag.step_drag(tree, kgpui::WindowInput.Pointer { 100, 20, false, true }) { tid, s => tid != s.source_id };
     let is_dropped = match dropped { Dropped d => d.source_id == 2 && d.target_id == 3 && d.kind == 1 && d.payload == 777 && d.handler == 31, _ => false };

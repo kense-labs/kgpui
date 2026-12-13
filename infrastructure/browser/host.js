@@ -6,6 +6,13 @@ const encoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 let segmenter;
 
+class WasiExitError extends Error {
+    constructor(code) {
+        super("WASI exit " + code);
+        this.exitCode = code;
+    }
+}
+
 export function ellipsize(ctx, text, width) {
     if (ctx.measureText(text).width <= width) return text;
     const mark = "…";
@@ -41,17 +48,19 @@ export function dictionaryBreaks(text) {
 // Synchronous exchanges keep a single K invocation alive while the host
 // answers measurement requests. No JS Promise Integration is required.
 export function runMeasured(module, values, exchange) {
-    return execute(module, values, null, null, exchange);
+    return execute(module, values, null, null, exchange, null);
 }
 
-export function run(module, values, receive, paint) {
-    return execute(module, values, receive, paint, null);
+export function run(module, values, receive, paint, options = null) {
+    return execute(module, values, receive, paint, null, options?.signal || null);
 }
 
-function execute(module, values, receive, paint, exchange) {
+function execute(module, values, receive, paint, exchange, signal) {
     const args = ["kgpui", ...values].map(v => encoder.encode(v + "\0"));
     let output = "";
-    const decoder = new TextDecoder();
+    // Separate streaming decoders so stderr never corrupts split UTF-8 on stdout.
+    const stdoutDecoder = new TextDecoder();
+    const stderrDecoder = new TextDecoder();
     const memory = () => instance.exports.memory.buffer;
     const put = (address, value) => new DataView(memory()).setUint32(address, value, true);
     const get = address => new DataView(memory()).getUint32(address, true);
@@ -75,9 +84,8 @@ function execute(module, values, receive, paint, exchange) {
             let size = 0;
             for (let i = 0; i < count; i++, vectors += 8) {
                 const data = new Uint8Array(memory(), get(vectors), get(vectors + 4));
-                const text = decoder.decode(data, { stream: true });
-                if (fd === 2) console.error(text);
-                else output += text;
+                if (fd === 2) console.error(stderrDecoder.decode(data, { stream: true }));
+                else output += stdoutDecoder.decode(data, { stream: true });
                 size += data.length;
             }
             put(written, size);
@@ -88,7 +96,7 @@ function execute(module, values, receive, paint, exchange) {
         fd_fdstat_get: () => 8,
         fd_seek: () => 70,
         poll_oneoff: () => 52,
-        proc_exit(code) { throw new Error("WASI exit " + code); },
+        proc_exit(code) { throw new WasiExitError(code); },
     };
     let remaining = new Uint8Array();
     let reading = false;
@@ -121,11 +129,15 @@ function execute(module, values, receive, paint, exchange) {
                 if (output) {
                     const frame = output;
                     output = "";
-                    paint(frame);
+                    if (!signal?.aborted) paint(frame);
+                }
+                if (signal?.aborted) {
+                    remaining = new Uint8Array();
+                    return transfer(vectors, count, bytes);
                 }
                 if (!remaining.length) {
                     const next = await receive();
-                    remaining = next ? next : new Uint8Array();
+                    remaining = !signal?.aborted && next ? next : new Uint8Array();
                 }
                 return transfer(vectors, count, bytes);
             } finally {
@@ -135,19 +147,39 @@ function execute(module, values, receive, paint, exchange) {
     }
     const instance = new WebAssembly.Instance(module, { wasi_snapshot_preview1: wasi });
     if (receive) {
-        return WebAssembly.promising(instance.exports._start)().then(() => {
-            const tail = output + decoder.decode();
-            output = "";
-            if (tail) paint(tail);
-        });
+        return WebAssembly.promising(instance.exports._start)().then(
+            () => {
+                const tail = output + stdoutDecoder.decode();
+                output = "";
+                if (tail && !signal?.aborted) paint(tail);
+            },
+            err => {
+                if (err instanceof WasiExitError && err.exitCode === 0) {
+                    const tail = output + stdoutDecoder.decode();
+                    output = "";
+                    if (tail && !signal?.aborted) paint(tail);
+                    return;
+                }
+                throw err;
+            },
+        );
     }
-    instance.exports._start();
-    return output + decoder.decode();
+    try {
+        instance.exports._start();
+    } catch (err) {
+        if (!(err instanceof WasiExitError && err.exitCode === 0)) throw err;
+    }
+    return output + stdoutDecoder.decode();
 }
 
 export function decodeText(field = "") {
     if (!field || field === "-") return "";
     return textDecoder.decode(Uint8Array.from(atob(field), c => c.charCodeAt(0)));
+}
+
+export function decodeBytes(field = "") {
+    if (!field || field === "-") return new Uint8Array();
+    return Uint8Array.from(atob(field), c => c.charCodeAt(0));
 }
 
 export function encodeText(text = "") {
@@ -161,7 +193,6 @@ export function encodeText(text = "") {
 }
 
 // Dispatch a WASM -> host platform command line emitted by browser_platform.k.
-// Returns true if the line was recognized as a platform command.
 export function applyPlatformCommand(line, handlers = {}) {
     if (line.startsWith("cursor ")) {
         handlers.onCursor?.(line.slice(7));
@@ -184,10 +215,11 @@ export function applyPlatformCommand(line, handlers = {}) {
 }
 
 // Bind browser platform services (viewport ResizeObserver, color-scheme
-// appearance, reduced motion, IME composition + candidate rect, OS file drop,
-// and CSS cursor sync) to a kgpui WASM host event channel.
+// appearance, reduced motion, latched-field IME composition + candidate rect,
+// monotonic clipboard read/write, OS file drop, and CSS cursor sync).
 export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = null, getImeField = () => 0 }) {
     const cleanups = [];
+    let hostClipSeq = 0;
     const coords = e => {
         const box = canvas.getBoundingClientRect();
         return [Math.floor(e.clientX - box.left), Math.floor(e.clientY - box.top)];
@@ -215,10 +247,26 @@ export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = n
     cleanups.push(() => motionQuery.removeEventListener("change", onMotion));
 
     if (imeInput) {
-        const onStart = () => onEvent(`ime_start ${getImeField()}`);
-        const onUpdate = e => onEvent(`ime_preedit ${getImeField()} ${encodeText(e.data || "")}`);
-        const onEnd = e => onEvent(`ime_commit ${getImeField()} ${encodeText(e.data || "")}`);
-        const onBlur = () => onEvent("ime_cancel");
+        // Latch the owning field ID at compositionstart so focus changes mid-IME
+        // cannot redirect preedit/commit onto a different field.
+        let activeImeField = 0;
+        const onStart = () => {
+            activeImeField = getImeField();
+            onEvent(`ime_start ${activeImeField}`);
+        };
+        const onUpdate = e => {
+            const fid = activeImeField || getImeField();
+            onEvent(`ime_preedit ${fid} ${encodeText(e.data || "")}`);
+        };
+        const onEnd = e => {
+            const fid = activeImeField || getImeField();
+            activeImeField = 0;
+            onEvent(`ime_commit ${fid} ${encodeText(e.data || "")}`);
+        };
+        const onBlur = () => {
+            activeImeField = 0;
+            onEvent("ime_cancel");
+        };
         imeInput.addEventListener("compositionstart", onStart);
         imeInput.addEventListener("compositionupdate", onUpdate);
         imeInput.addEventListener("compositionend", onEnd);
@@ -249,6 +297,7 @@ export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = n
     };
     const onDragLeave = e => {
         if (!draggingFiles) return;
+        if (e.relatedTarget && canvas.contains(e.relatedTarget)) return;
         draggingFiles = false;
         onEvent("file_leave");
     };
@@ -271,6 +320,17 @@ export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = n
         canvas.removeEventListener("drop", onDrop);
     });
 
+    async function requestClipboardRead(reader = () => navigator.clipboard.readText()) {
+        const seq = ++hostClipSeq;
+        try {
+            const text = await reader();
+            if (seq === hostClipSeq) onEvent(`clip_read ${seq} ${encodeText(text || "")}`);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     function applyCommand(line) {
         return applyPlatformCommand(line, {
             onCursor(css) { canvas.style.cursor = css; },
@@ -282,6 +342,7 @@ export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = n
                 imeInput.style.height = Math.max(1, h) + "px";
             },
             onClipboard(text) {
+                hostClipSeq++;
                 onClipboard?.(text);
                 if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(() => {});
             },
@@ -291,6 +352,7 @@ export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = n
 
     return {
         applyCommand,
+        requestClipboardRead,
         dispose() {
             for (const fn of cleanups) fn();
             cleanups.length = 0;
@@ -394,55 +456,101 @@ export function createPainter(canvas, font = "14px system-ui") {
     let display = [];
     let animated = false;
     let request = 0;
+    let logicalWidth = canvas.clientWidth || canvas.width || 1;
+    let logicalHeight = canvas.clientHeight || canvas.height || 1;
     const textures = new Map();
     const assets = new Map();
     const pending = new Map();
     let disposed = false;
 
+    // Enforce monotonic versions matching verification/BrowserAssetCache.tla:
+    // an older version can never downgrade a committed or pending newer version.
     async function loadAsset(key, version, url) {
         if (disposed) return false;
         key = String(key);
+        const verNum = Number(version);
         version = String(version);
-        if (assets.get(key)?.version === version) {
-            pending.delete(key);
+        const cur = assets.get(key);
+        if (cur?.version === version) {
+            const prevPending = pending.get(key);
+            if (prevPending) {
+                prevPending.image.src = "";
+                pending.delete(key);
+            }
             return true;
         }
+        const curNum = cur ? Number(cur.version) : -Infinity;
+        const pend = pending.get(key);
+        const pendNum = pend ? Number(pend.version) : -Infinity;
+        if (Number.isFinite(verNum) && (verNum <= curNum || verNum <= pendNum)) {
+            return false;
+        }
+        if (pend) pend.image.src = "";
         const image = new Image();
-        pending.set(key, image);
+        const entry = { version, image };
+        pending.set(key, entry);
         image.src = url;
         try {
             await image.decode();
-            if (disposed || pending.get(key) !== image) return false;
+            if (disposed || pending.get(key) !== entry) return false;
             assets.set(key, { version, image });
             return true;
         } catch {
             return false;
         } finally {
-            if (pending.get(key) === image) pending.delete(key);
+            if (pending.get(key) === entry) pending.delete(key);
         }
     }
 
     function unloadAsset(key) {
-        pending.delete(String(key));
-        return assets.delete(String(key));
+        key = String(key);
+        const pend = pending.get(key);
+        if (pend) {
+            pend.image.src = "";
+            pending.delete(key);
+        }
+        return assets.delete(key);
+    }
+
+    function ensureTexture(key, width, height, rgba) {
+        if (!textures.has(key)) {
+            const source = document.createElement("canvas");
+            source.width = width;
+            source.height = height;
+            const image = new ImageData(rgba, width, height);
+            source.getContext("2d").putImageData(image, 0, 0);
+            textures.set(key, source);
+        }
+        return textures.get(key);
     }
 
     function texture(fields) {
         const key = fields.slice(12, 16).join("/");
         if (!textures.has(key)) {
-            const source = document.createElement("canvas");
-            source.width = Number(fields[14]);
-            source.height = Number(fields[15]);
+            const w = Number(fields[14]);
+            const h = Number(fields[15]);
             const rgba = Uint8ClampedArray.from(atob(fields[16]), c => c.charCodeAt(0));
-            const image = new ImageData(rgba, source.width, source.height);
-            source.getContext("2d").putImageData(image, 0, 0);
-            textures.set(key, source);
+            ensureTexture(key, w, h, rgba);
         }
         return key;
     }
 
+    function prepareSurface() {
+        logicalWidth = canvas.clientWidth || canvas.width || 1;
+        logicalHeight = canvas.clientHeight || canvas.height || 1;
+        const ratio = window.devicePixelRatio || 1;
+        const pw = Math.max(1, Math.round(logicalWidth * ratio));
+        const ph = Math.max(1, Math.round(logicalHeight * ratio));
+        if (canvas.width !== pw || canvas.height !== ph) {
+            canvas.width = pw;
+            canvas.height = ph;
+        }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+
     function render(now) {
         if (disposed) return;
+        ctx.clearRect(0, 0, logicalWidth, logicalHeight);
         const seconds = reducedMotion.matches ? 0 : now / 1000;
         for (const fields of display) draw(ctx, fields, seconds, font);
         if (animated && !reducedMotion.matches && !request) {
@@ -454,13 +562,7 @@ export function createPainter(canvas, font = "14px system-ui") {
 
     function present(commands) {
         if (disposed) return;
-        const width = canvas.clientWidth, height = canvas.clientHeight;
-        const ratio = window.devicePixelRatio || 1;
-        if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
-            canvas.width = Math.round(width * ratio);
-            canvas.height = Math.round(height * ratio);
-        }
-        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        prepareSurface();
         display = [];
         animated = false;
         const used = new Set();
@@ -495,8 +597,148 @@ export function createPainter(canvas, font = "14px system-ui") {
         render(performance.now());
     }
 
+    // Zero-string-split decoder for compact binary scene frames ("KGPB" v1)
+    // emitted by browser::encode_scene_binary.
+    function presentBinary(bytes) {
+        if (disposed) return;
+        if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) {
+            throw new Error("Invalid KGPB header");
+        }
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (bytes[0] !== 0x4b || bytes[1] !== 0x47 || bytes[2] !== 0x50 || bytes[3] !== 0x42) {
+            throw new Error("Invalid KGPB magic");
+        }
+        const version = view.getUint32(4, true);
+        if (version !== 1) throw new Error("Unsupported KGPB version " + version);
+        const count = view.getUint32(8, true);
+        let pos = 12;
+        const need = n => { if (pos + n > bytes.byteLength) throw new Error("Truncated KGPB frame"); };
+
+        prepareSurface();
+        display = [];
+        animated = false;
+        const used = new Set();
+
+        for (let i = 0; i < count; i++) {
+            need(40);
+            const cx = view.getFloat32(pos, true);
+            const cy = view.getFloat32(pos + 4, true);
+            const cw = view.getFloat32(pos + 8, true);
+            const ch = view.getFloat32(pos + 12, true);
+            const x = view.getFloat32(pos + 16, true);
+            const y = view.getFloat32(pos + 20, true);
+            const w = view.getFloat32(pos + 24, true);
+            const h = view.getFloat32(pos + 28, true);
+            const opacity = view.getFloat32(pos + 32, true);
+            const r = bytes[pos + 36];
+            const g = bytes[pos + 37];
+            const b = bytes[pos + 38];
+            const tag = bytes[pos + 39];
+            pos += 40;
+            const fields = [cx, cy, cw, ch, x, y, w, h, r, g, b];
+            fields.opacity = opacity;
+
+            switch (tag) {
+                case 0: { // Fill
+                    need(4);
+                    fields.push("fill", view.getFloat32(pos, true));
+                    pos += 4;
+                    break;
+                }
+                case 1: { // Stroke
+                    need(8);
+                    fields.push("stroke", view.getFloat32(pos, true), view.getFloat32(pos + 4, true));
+                    pos += 8;
+                    break;
+                }
+                case 2: { // Ellipse
+                    fields.push("ellipse");
+                    break;
+                }
+                case 3: { // Line
+                    need(4);
+                    fields.push("line", view.getFloat32(pos, true));
+                    pos += 4;
+                    break;
+                }
+                case 4: { // Gradient
+                    need(4);
+                    fields.push("gradient", bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+                    pos += 4;
+                    break;
+                }
+                case 5: { // Path
+                    need(12);
+                    const pw = view.getFloat32(pos, true);
+                    const period = view.getFloat32(pos + 4, true);
+                    const pts = view.getUint32(pos + 8, true);
+                    pos += 12;
+                    need(pts * 8);
+                    if (period > 0) animated = true;
+                    fields.push("path", pw, period);
+                    for (let p = 0; p < pts; p++) {
+                        fields.push(view.getFloat32(pos, true), view.getFloat32(pos + 4, true));
+                        pos += 8;
+                    }
+                    break;
+                }
+                case 6: { // Asset
+                    need(16);
+                    const key = String(view.getBigInt64(pos, true));
+                    const ver = String(view.getBigInt64(pos + 8, true));
+                    pos += 16;
+                    const asset = assets.get(key);
+                    if (asset?.version !== ver) continue;
+                    fields.push("image", asset.image);
+                    break;
+                }
+                case 7: { // Image
+                    need(24);
+                    const key = String(view.getBigInt64(pos, true));
+                    const ver = String(view.getBigInt64(pos + 8, true));
+                    const iw = view.getUint32(pos + 16, true);
+                    const ih = view.getUint32(pos + 20, true);
+                    pos += 24;
+                    if (iw === 0 || ih === 0 || iw > 16384 || ih > 16384) throw new Error("Invalid KGPB image size");
+                    const byteLen = iw * ih * 4;
+                    need(byteLen);
+                    const texKey = `${key}/${ver}/${iw}/${ih}`;
+                    const rgba = new Uint8ClampedArray(bytes.slice(pos, pos + byteLen));
+                    pos += byteLen;
+                    used.add(texKey);
+                    fields.push("image", ensureTexture(texKey, iw, ih, rgba));
+                    break;
+                }
+                case 8: { // Text
+                    need(11);
+                    const size = view.getFloat32(pos, true);
+                    const flags = bytes[pos + 4];
+                    const weight = view.getUint16(pos + 5, true);
+                    const len = view.getUint32(pos + 7, true);
+                    pos += 11;
+                    need(len);
+                    const text = textDecoder.decode(bytes.subarray(pos, pos + len));
+                    pos += len;
+                    const align = (flags & 1) ? "1" : (flags & 2) ? "2" : "0";
+                    const ellipsis = (flags & 4) ? "1" : "0";
+                    const rtl = (flags & 8) ? "1" : "0";
+                    fields.push("text", text, size, align, ellipsis, rtl, weight ? String(weight) : "");
+                    break;
+                }
+                default:
+                    throw new Error("Unknown KGPB tag " + tag);
+            }
+            display.push(fields);
+        }
+        for (const key of textures.keys()) {
+            if (!used.has(key)) textures.delete(key);
+        }
+        render(performance.now());
+    }
+
     function dispose() {
         disposed = true;
+        for (const pend of pending.values()) pend.image.src = "";
         assets.clear();
         pending.clear();
         textures.clear();
@@ -510,11 +752,61 @@ export function createPainter(canvas, font = "14px system-ui") {
         return { textures: textures.size, assets: assets.size, pending: pending.size, disposed };
     }
 
-    return { present, dispose, loadAsset, unloadAsset, stats };
+    return { present, presentBinary, dispose, loadAsset, unloadAsset, stats };
 }
 
-// Mount HTML emitted by browser::Accessibility.publish and forward DOM actions
-// as decimal-string protocol lines matching browser::Accessibility.receive.
+function patchElement(cur, next) {
+    // Sync attributes without destroying the DOM node identity.
+    for (const attr of Array.from(cur.attributes)) {
+        if (!next.hasAttribute(attr.name)) cur.removeAttribute(attr.name);
+    }
+    for (const attr of Array.from(next.attributes)) {
+        if (cur.getAttribute(attr.name) !== attr.value) cur.setAttribute(attr.name, attr.value);
+    }
+    if (cur.tagName === "INPUT" || cur.tagName === "TEXTAREA") {
+        if (document.activeElement !== cur && cur.value !== next.value) cur.value = next.value;
+        return;
+    }
+    reconcileChildren(cur, next);
+}
+
+function reconcileChildren(parent, nextParent) {
+    const existingById = new Map();
+    for (const child of Array.from(parent.children)) {
+        if (child.id) existingById.set(child.id, child);
+    }
+    const nextNodes = Array.from(nextParent.childNodes);
+    let cursor = parent.firstChild;
+    for (const target of nextNodes) {
+        if (target.nodeType === 1) {
+            const match = target.id ? existingById.get(target.id) : null;
+            if (match && match.tagName === target.tagName) {
+                patchElement(match, target);
+                if (match !== cursor) parent.insertBefore(match, cursor);
+                else cursor = cursor.nextSibling;
+                existingById.delete(target.id);
+                continue;
+            }
+            const clone = target.cloneNode(true);
+            parent.insertBefore(clone, cursor);
+        } else if (target.nodeType === 3) {
+            if (cursor && cursor.nodeType === 3) {
+                if (cursor.textContent !== target.textContent) cursor.textContent = target.textContent;
+                cursor = cursor.nextSibling;
+            } else {
+                parent.insertBefore(document.createTextNode(target.textContent), cursor);
+            }
+        }
+    }
+    while (cursor) {
+        const next = cursor.nextSibling;
+        parent.removeChild(cursor);
+        cursor = next;
+    }
+}
+
+// Mount HTML emitted by browser::Accessibility.publish using keyed incremental
+// DOM patching so unchanged controls keep DOM node identity, focus, and clicks.
 export function mountAccessibility(container, onAction) {
     const send = (node, op) => {
         if (!node?.dataset?.node) return;
@@ -527,20 +819,20 @@ export function mountAccessibility(container, onAction) {
     const onInput = ({ target }) => {
         if (target.type === "range" || target.type === "number") send(target, "number " + target.value);
         else if (target.matches("input, textarea")) {
-            const bytes = encoder.encode(target.value);
-            let raw = "";
-            for (let i = 0; i < bytes.length; i += 16384) {
-                raw += String.fromCharCode(...bytes.subarray(i, i + 16384));
-            }
-            send(target, "value " + (raw ? btoa(raw) : "-"));
+            send(target, "value " + encodeText(target.value));
         }
     };
     container.addEventListener("click", onClick);
     container.addEventListener("input", onInput);
     return {
         update(html, restoreFocus = false) {
-            container.innerHTML = html;
-            if (restoreFocus) container.querySelector("[data-focused]")?.focus();
+            const tpl = document.createElement("template");
+            tpl.innerHTML = html;
+            reconcileChildren(container, tpl.content);
+            if (restoreFocus) {
+                const target = container.querySelector("[data-focused]");
+                if (target && document.activeElement !== target) target.focus();
+            }
         },
         dispose() {
             container.removeEventListener("click", onClick);

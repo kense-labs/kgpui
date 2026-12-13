@@ -52,13 +52,28 @@ WorkerCrash(r) ==
     /\ running' = running \ {r}
     /\ UNCHANGED <<queue, canceled, delivered, nextJob, disposed>>
 
-\* Cancel any queued or in-flight job that has not already delivered.
-Cancel(j) ==
+\* Cancel a queued job before dispatch.
+CancelQueued(j) ==
     /\ ~disposed
     /\ j >= 1 /\ j < nextJob
     /\ j \notin delivered /\ j \notin canceled
+    /\ \A r \in running : r[2] # j
     /\ canceled' = canceled \cup {j}
     /\ UNCHANGED <<queue, running, delivered, nextJob, disposed>>
+
+\* Cancel an in-flight job by terminating its worker immediately (freeing the slot).
+CancelActive(r) ==
+    /\ ~disposed
+    /\ r \in running
+    /\ running' = running \ {r}
+    /\ canceled' = canceled \cup {r[2]}
+    /\ UNCHANGED <<queue, delivered, nextJob, disposed>>
+
+\* Worker WASM init compile failure drains queued jobs cleanly without deadlock.
+InitFail ==
+    /\ ~disposed /\ running = {} /\ Len(queue) > 0
+    /\ queue' = <<>>
+    /\ UNCHANGED <<running, canceled, delivered, nextJob, disposed>>
 
 Dispose ==
     /\ ~disposed
@@ -70,8 +85,9 @@ Dispose ==
 Next ==
     \/ Submit
     \/ Dispatch
-    \/ \E r \in running : Complete(r) \/ WorkerCrash(r)
-    \/ \E j \in 1..MaxJobs : Cancel(j)
+    \/ \E r \in running : Complete(r) \/ WorkerCrash(r) \/ CancelActive(r)
+    \/ \E j \in 1..MaxJobs : CancelQueued(j)
+    \/ InitFail
     \/ Dispose
     \/ UNCHANGED vars
 

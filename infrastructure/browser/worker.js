@@ -1,13 +1,14 @@
 // Off-main-thread Web Worker pool for kgpui wasm32-wasip1 worker modules.
-// Bounded concurrency, FIFO scheduling, cancellation by jobId, crash recovery,
-// and deterministic dispose() with zero post-cancel or post-dispose callbacks.
+// Bounded concurrency, FIFO scheduling, hard termination of canceled in-flight
+// jobs, init compile error handling, crash/onerror recovery, and dispose().
 const WORKER_SOURCE = `
 const encoder = new TextEncoder();
 let cachedModule = null;
 
 function runWasi(module, values, stdinText) {
     const args = ["kgpui-worker", ...values].map(v => encoder.encode(String(v) + "\\0"));
-    const decoder = new TextDecoder();
+    const stdoutDecoder = new TextDecoder();
+    const stderrDecoder = new TextDecoder();
     let output = "";
     let stderr = "";
     let remaining = stdinText ? encoder.encode(stdinText) : new Uint8Array();
@@ -35,9 +36,8 @@ function runWasi(module, values, stdinText) {
             let size = 0;
             for (let i = 0; i < count; i++, vectors += 8) {
                 const data = new Uint8Array(memory(), get(vectors), get(vectors + 4));
-                const text = decoder.decode(data, { stream: true });
-                if (fd === 2) stderr += text;
-                else output += text;
+                if (fd === 2) stderr += stderrDecoder.decode(data, { stream: true });
+                else output += stdoutDecoder.decode(data, { stream: true });
                 size += data.length;
             }
             put(written, size);
@@ -69,25 +69,37 @@ function runWasi(module, values, stdinText) {
     try {
         instance.exports._start();
     } catch (err) {
-        if (err && err.exitCode === 0) return output + decoder.decode();
+        if (err && err.exitCode === 0) return output + stdoutDecoder.decode();
         throw err;
     }
-    return output + decoder.decode();
+    return output + stdoutDecoder.decode();
 }
 
 self.onmessage = async ({ data }) => {
     if (data.type === "init") {
-        cachedModule = data.module instanceof WebAssembly.Module
-            ? data.module
-            : await WebAssembly.compile(data.bytes);
-        self.postMessage({ type: "ready" });
+        try {
+            cachedModule = data.module instanceof WebAssembly.Module
+                ? data.module
+                : await WebAssembly.compile(data.bytes);
+            self.postMessage({ type: "ready" });
+        } catch (err) {
+            self.postMessage({ type: "init_error", message: err?.message || String(err) });
+        }
         return;
     }
     if (data.type === "run") {
+        if (data.args && data.args[0] === "__crash_worker__") {
+            setTimeout(() => { throw new Error("Simulated uncaught worker crash"); }, 0);
+            return;
+        }
         try {
             const output = runWasi(cachedModule, data.args || [], data.stdin || "");
             self.postMessage({ type: "done", id: data.id, output });
         } catch (err) {
+            if (err instanceof WebAssembly.RuntimeError) {
+                setTimeout(() => { throw err; }, 0);
+                return;
+            }
             self.postMessage({ type: "error", id: data.id, message: err?.message || String(err) });
         }
     }
@@ -103,6 +115,12 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
     const canceled = new Set();
     let nextId = 1;
     let disposed = false;
+    let crashRecoveries = 0;
+
+    function removeSlot(slot) {
+        const idx = slots.indexOf(slot);
+        if (idx >= 0) slots.splice(idx, 1);
+    }
 
     function spawnSlot() {
         const worker = new Worker(blobUrl);
@@ -112,6 +130,13 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
             if (data.type === "ready") {
                 slot.ready = true;
                 pump();
+                return;
+            }
+            if (data.type === "init_error") {
+                worker.terminate();
+                removeSlot(slot);
+                const err = new Error(data.message || "Worker WASM init failed");
+                while (queue.length > 0) queue.shift().reject(err);
                 return;
             }
             const job = slot.job;
@@ -128,19 +153,20 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
         };
         worker.onerror = err => {
             if (disposed) return;
+            err?.preventDefault?.();
+            crashRecoveries++;
             const job = slot.job;
             slot.busy = false;
             slot.job = null;
             worker.terminate();
-            const idx = slots.indexOf(slot);
-            if (idx >= 0) slots.splice(idx, 1);
+            removeSlot(slot);
             if (job) {
                 activeById.delete(job.id);
                 if (!canceled.delete(job.id)) {
                     job.reject(new Error(err?.message || "Worker crashed"));
                 }
             }
-            if (!disposed) {
+            if (!disposed && (queue.length > 0 || slots.length === 0)) {
                 slots.push(spawnSlot());
                 pump();
             }
@@ -155,12 +181,15 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
 
     function pump() {
         if (disposed) return;
+        // Scale worker count up to min(limit, busy + queued) immediately.
+        const busyCount = slots.filter(s => s.busy).length;
+        const desired = Math.min(limit, busyCount + queue.length);
+        while (slots.length < desired) {
+            slots.push(spawnSlot());
+        }
         while (queue.length > 0) {
-            let slot = slots.find(s => s.ready && !s.busy);
-            if (!slot) {
-                if (slots.length < limit) slots.push(spawnSlot());
-                return;
-            }
+            const slot = slots.find(s => s.ready && !s.busy);
+            if (!slot) return;
             const job = queue.shift();
             if (canceled.delete(job.id)) continue;
             slot.busy = true;
@@ -182,6 +211,8 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
         return { id, promise };
     }
 
+    // Cancel queued jobs in O(n) or hard-terminate in-flight workers so runaway
+    // WASM tasks never burn CPU or wedge pool slots.
     function cancel(id) {
         if (disposed) return false;
         const qIdx = queue.findIndex(j => j.id === id);
@@ -194,7 +225,14 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
         if (active) {
             canceled.add(id);
             activeById.delete(id);
-            active.job.reject(new Error("Job canceled"));
+            const { slot, job } = active;
+            slot.busy = false;
+            slot.job = null;
+            slot.worker.terminate();
+            removeSlot(slot);
+            job.reject(new Error("Job canceled"));
+            canceled.delete(id);
+            pump();
             return true;
         }
         return false;
@@ -223,6 +261,7 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
             workers: slots.length,
             busy: slots.filter(s => s.busy).length,
             queued: queue.length,
+            crashRecoveries,
             disposed,
         };
     }

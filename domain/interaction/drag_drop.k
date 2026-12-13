@@ -91,19 +91,31 @@ fn find_drag_source(tree: Tree&, point: Point) -> i64 {
     -1
 }
 
+// Respect visual occlusion: locate the frontmost visible node under point, then
+// walk only its ancestor chain (stopping at deferred overlay / modal boundaries).
 fn find_drop_target<CanDrop>(tree: Tree&, session: DragSession, point: Point) -> i64 {
     if session.kind <= 0 { return -1; }
+    let scope = tree.current_scope();
     var k = tree.order.len;
     while k > 0 {
         k--;
-        let i = tree.order[k];
+        var i = tree.order[k];
         let n = tree.nodes[i];
-        if !n.active || n.hidden || (n.interactive && !n.enabled) { continue; }
+        if !n.active || n.hidden || n.invisible { continue; }
         if !inside(intersection(n.bounds, n.mask), point.x, point.y) { continue; }
-        let dst = n.drop_target;
-        if (dst.drop_handler > 0 || dst.move_handler > 0) && (dst.kind == 0 || dst.kind == session.kind) {
-            if CanDrop(n.id, session) { return i; }
+        while i >= 0 {
+            let cur = tree.nodes[i];
+            if !cur.active || cur.hidden { break; }
+            if !cur.interactive || cur.enabled {
+                let dst = cur.drop_target;
+                if (dst.drop_handler > 0 || dst.move_handler > 0) && (dst.kind == 0 || dst.kind == session.kind) {
+                    if CanDrop(cur.id, session) { return i; }
+                }
+            }
+            if cur.defer_paint || i == scope { break; }
+            i = cur.parent;
         }
+        return -1;
     }
     -1
 }
@@ -127,9 +139,8 @@ fn step_drag<CanDrop>(session: DragSession&, tree: Tree&, input: WindowInput, th
         Pointer p => {
             let pos = Point { p.x, p.y };
             if p.down {
-                if p.up {
-                    let ignored = session.cancel_drag();
-                    return DragEvent.None;
+                if p.up || session.phase == DragPhase.Active {
+                    return session.cancel_drag();
                 }
                 let src_idx = tree.find_drag_source(pos);
                 if src_idx >= 0 {
@@ -145,10 +156,9 @@ fn step_drag<CanDrop>(session: DragSession&, tree: Tree&, input: WindowInput, th
                         over_id:       0,
                         threshold:     if is_finite(threshold) && threshold >= 0 { threshold } else { 4.0 },
                     };
-                } else {
-                    let ignored = session.cancel_drag();
+                    return DragEvent.None;
                 }
-                return DragEvent.None;
+                return session.cancel_drag();
             }
             if session.phase == DragPhase.Idle { return DragEvent.None; }
             if session.phase == DragPhase.Armed {

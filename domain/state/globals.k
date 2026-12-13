@@ -15,6 +15,7 @@ root struct GlobalCell<T> {
     value:      T,
     revision:   i64,
     next_token: i64,
+    live_count: i64,
     draining:   bool,
     observers:  GlobalObserver[>..<],
     index:      dictionary<i64, i64>,
@@ -29,6 +30,7 @@ fn bind_global_observer<T>(cell: GlobalCell<T>&, owner: Entity<Window>, tag: i64
     let slot = cell.observers.len;
     cell.observers.push(GlobalObserver { token, owner, tag, false, true });
     let inserted = cell.index.insert(token, slot);
+    cell.live_count++;
     token
 }
 
@@ -40,6 +42,10 @@ fn unobserve_global<T>(cell: GlobalCell<T>&, token: i64) -> bool {
     if slot >= 0 && slot < cell.observers.len && cell.observers[slot].live {
         cell.observers[slot].live = false;
         cell.observers[slot].pending = false;
+        if cell.live_count > 0 { cell.live_count--; }
+        if !cell.draining && cell.observers.len >= 32 && cell.live_count * 2 <= cell.observers.len {
+            cell.compact_global_observers();
+        }
         return true;
     }
     false
@@ -56,4 +62,5 @@ fn compact_global_observers<T>(cell: GlobalCell<T>&) {
         keep++;
     }
     while cell.observers.len > keep { let dropped = cell.observers.pop(); }
+    cell.live_count = keep;
 }

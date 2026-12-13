@@ -1,5 +1,6 @@
 namespace win32;
 import ffi;
+import math;
 
 let MONITOR_DEFAULTTOPRIMARY: u64 = 1;
 let MONITOR_DEFAULTTONEAREST: u64 = 2;
@@ -56,18 +57,28 @@ fn window_geometry_hwnd(hwnd: u64) -> kgpui::WindowGeometry {
     if g.valid_geometry() { g } else { empty }
 }
 
+fn win_coord_u64(v: f32) -> u64 {
+    if !is_finite(v) { return 0; }
+    var n = floor(v + 0.5) as i64;
+    if n < -2147483648 { n = -2147483648; }
+    if n > 2147483647 { n = 2147483647; }
+    (n as! u64) & 0xffffffff
+}
+
 fn apply_window_request_hwnd(hwnd: u64, req: kgpui::WindowRequest) -> bool {
     if !load_win32() || hwnd == 0 || !req.valid_request() || win_i32_1(system.is_window, hwnd) == 0 { return false; }
     match req.op {
         Resize => {
             if system.move_window == 0 { return false; }
             let g = window_geometry_hwnd(hwnd);
-            win_i32_6(system.move_window, hwnd, (g.bounds.x as i64) as u64, (g.bounds.y as i64) as u64, req.x as u64, req.y as u64, 1) != 0
+            if g.bounds.w <= 0 || g.bounds.h <= 0 { return false; }
+            win_i32_6(system.move_window, hwnd, win_coord_u64(g.bounds.x), win_coord_u64(g.bounds.y), (req.x as! u64) & 0xffffffff, (req.y as! u64) & 0xffffffff, 1) != 0
         },
         Move => {
             if system.move_window == 0 { return false; }
             let g = window_geometry_hwnd(hwnd);
-            win_i32_6(system.move_window, hwnd, req.x as u64, req.y as u64, (g.bounds.w as i64) as u64, (g.bounds.h as i64) as u64, 1) != 0
+            if g.bounds.w <= 0 || g.bounds.h <= 0 { return false; }
+            win_i32_6(system.move_window, hwnd, (req.x as! u64) & 0xffffffff, (req.y as! u64) & 0xffffffff, win_coord_u64(g.bounds.w), win_coord_u64(g.bounds.h), 1) != 0
         },
         Minimize => system.show_window != 0 && win_i32_2(system.show_window, hwnd, SW_MINIMIZE) >= 0,
         Maximize => system.show_window != 0 && win_i32_2(system.show_window, hwnd, SW_MAXIMIZE) >= 0,

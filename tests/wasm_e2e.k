@@ -20,6 +20,7 @@ struct Counters {
     touch_count:    i64,
     pinch_x100:     i64,
     rot_deg:        i64,
+    transparent:    bool,
 }
 
 fn split_fields(line: const u8[:], starts: i64[>..<]&, ends: i64[>..<]&) {
@@ -64,80 +65,86 @@ fn rebuild(
     let th = theme.read_global();
     let is_saved = st.saved;
     let dropped = st.dropped_item;
+    let is_transparent = st.transparent;
     drv.viewport = plat.viewport;
     toggles.state_frame(store, 1) { items, values =>
         ui.render_elements(tree, drv.state, drv.viewport) { draft =>
-            let root = draft.child(-1, kgpui::div(1).flex().bg(kgpui::rgb(th.bg)));
-            assert(draft.key_context(root, "Workbench"));
+            if is_transparent {
+                let root = draft.child(-1, kgpui::div(1).flex());
+                let dot = draft.child(root, kgpui::div(2).w(40).h(40).bg(kgpui::rgb(0xef4444)));
+            } else {
+                let root = draft.child(-1, kgpui::div(1).flex().bg(kgpui::rgb(th.bg)));
+                assert(draft.key_context(root, "Workbench"));
 
-            let sidebar = draft.child(root, kgpui::div(2).column().w(120).h(drv.viewport.h).overflow_hidden().bg(kgpui::rgb(th.surface)));
-            st.menu_open = draft.use_keyed_state(items, values, sidebar, "menu_open") { id => true };
-            let cur_open = values.read(st.menu_open);
-            let show_menu: bool = if cur_open { cur_open } else { false };
+                let sidebar = draft.child(root, kgpui::div(2).column().w(120).h(drv.viewport.h).overflow_hidden().bg(kgpui::rgb(th.surface)));
+                st.menu_open = draft.use_keyed_state(items, values, sidebar, "menu_open") { id => true };
+                let cur_open = values.read(st.menu_open);
+                let show_menu: bool = if cur_open { cur_open } else { false };
 
-            let card = draft.child(sidebar,
-                kgpui::div(3)
-                    .group("row")
-                    .flex()
-                    .w(120)
-                    .h(50)
-                    .cursor_style(kgpui::CursorStyle.OpenHand)
-                    .on_drag(1, 901, 10));
-            let badge = draft.child(card, kgpui::div(4).w(40).h(50).bg(kgpui::rgb(0x64748b)).group_hover("row", kgpui::rgb(th.accent)));
-            let ghost = draft.child(card, kgpui::div(5).invisible().w(40).h(50).bg(kgpui::rgb(0xef4444)));
-            let lbl = draft.child(card, kgpui::div(6).w(40).h(50).underline().text_color(kgpui::rgb(0x0f172a)), "Doc");
-
-            if show_menu {
-                let pop = draft.child(card,
-                    kgpui::div(7)
-                        .deferred(5)
-                        .anchored()
-                        .anchor_position(90, 20)
-                        .snap_to_window_with_margin(8)
+                let card = draft.child(sidebar,
+                    kgpui::div(3)
+                        .group("row")
+                        .flex()
                         .w(120)
-                        .h(60)
-                        .bg(kgpui::rgb(0x1e293b))
-                        .shadow_sm()
-                        .accessible(kgpui::Role.Menu)
-                        .on_click(70)
-                        .on_mouse_down_out(71),
-                    "", "Quick Actions");
+                        .h(50)
+                        .cursor_style(kgpui::CursorStyle.OpenHand)
+                        .on_drag(1, 901, 10));
+                let badge = draft.child(card, kgpui::div(4).w(40).h(50).bg(kgpui::rgb(0x64748b)).group_hover("row", kgpui::rgb(th.accent)));
+                let ghost = draft.child(card, kgpui::div(5).invisible().w(40).h(50).bg(kgpui::rgb(0xef4444)));
+                let lbl = draft.child(card, kgpui::div(6).w(40).h(50).underline().text_color(kgpui::rgb(0x0f172a)), "Doc");
+
+                if show_menu {
+                    let pop = draft.child(card,
+                        kgpui::div(7)
+                            .deferred(5)
+                            .anchored()
+                            .anchor_position(90, 20)
+                            .snap_to_window_with_margin(8)
+                            .w(120)
+                            .h(60)
+                            .bg(kgpui::rgb(0x1e293b))
+                            .shadow_sm()
+                            .accessible(kgpui::Role.Menu)
+                            .on_click(70)
+                            .on_mouse_down_out(71),
+                        "", "Quick Actions");
+                }
+
+                let theme_btn = draft.child(sidebar,
+                    kgpui::div(15)
+                        .w(120)
+                        .h(40)
+                        .bg(kgpui::rgb(0x0ea5e9))
+                        .cursor_style(kgpui::CursorStyle.PointingHand)
+                        .on_click(150),
+                    "", if th.dark { "Light Theme" } else { "Dark Theme" });
+
+                let main_w = if drv.viewport.w > 120 { drv.viewport.w - 120 } else { 120 };
+                let main_pane = draft.child(root, kgpui::div(10).grid(2, 130).w(main_w).h(drv.viewport.h));
+                let editor = draft.child(main_pane,
+                    kgpui::div(11)
+                        .track_focus()
+                        .tab_index(1)
+                        .cursor_style(kgpui::CursorStyle.IBeam)
+                        .bg(if is_saved { kgpui::rgb(0x16a34a) } else { kgpui::rgb(0x334155) })
+                        .on_action(500, 5001));
+                assert(draft.key_context(editor, "Editor"));
+
+                let folder = draft.child(main_pane,
+                    kgpui::div(12)
+                        .tab_index(2)
+                        .track_focus()
+                        .bg(if dropped == 901 { kgpui::rgb(0xf59e0b) } else { kgpui::rgb(0x475569) })
+                        .drag_over(kgpui::rgb(th.accent), 1)
+                        .on_drop(1, 120));
+
+                let rich = draft.child(main_pane, kgpui::div(13).bg(kgpui::rgb(0x1e293b)).text_color(kgpui::white()), "Read docs!");
+                assert(draft.styled_text(rich, [
+                    kgpui::TextHighlight { 5, 9, kgpui::HighlightStyle { has_color: true, color: kgpui::rgb(th.accent).ink, underline: true, tag: 33, .. } },
+                ]));
+
+                let spark = draft.child(main_pane, kgpui::canvas(14, 777));
             }
-
-            let theme_btn = draft.child(sidebar,
-                kgpui::div(15)
-                    .w(120)
-                    .h(40)
-                    .bg(kgpui::rgb(0x0ea5e9))
-                    .cursor_style(kgpui::CursorStyle.PointingHand)
-                    .on_click(150),
-                "", if th.dark { "Light Theme" } else { "Dark Theme" });
-
-            let main_w = if drv.viewport.w > 120 { drv.viewport.w - 120 } else { 120 };
-            let main_pane = draft.child(root, kgpui::div(10).grid(2, 130).w(main_w).h(drv.viewport.h));
-            let editor = draft.child(main_pane,
-                kgpui::div(11)
-                    .track_focus()
-                    .tab_index(1)
-                    .cursor_style(kgpui::CursorStyle.IBeam)
-                    .bg(if is_saved { kgpui::rgb(0x16a34a) } else { kgpui::rgb(0x334155) })
-                    .on_action(500, 5001));
-            assert(draft.key_context(editor, "Editor"));
-
-            let folder = draft.child(main_pane,
-                kgpui::div(12)
-                    .tab_index(2)
-                    .track_focus()
-                    .bg(if dropped == 901 { kgpui::rgb(0xf59e0b) } else { kgpui::rgb(0x475569) })
-                    .drag_over(kgpui::rgb(th.accent), 1)
-                    .on_drop(1, 120));
-
-            let rich = draft.child(main_pane, kgpui::div(13).bg(kgpui::rgb(0x1e293b)).text_color(kgpui::white()), "Read docs!");
-            assert(draft.styled_text(rich, [
-                kgpui::TextHighlight { 5, 9, kgpui::HighlightStyle { has_color: true, color: kgpui::rgb(th.accent).ink, underline: true, tag: 33, .. } },
-            ]));
-
-            let spark = draft.child(main_pane, kgpui::canvas(14, 777));
         }
     }
 }
@@ -197,6 +204,9 @@ fn emit_frame(
     print("ARIA ", browser::encode(html));
     browser::emit_cursor(plat.cursor);
     browser::emit_ime_rect(kgpui::Rect { 132, 24, 12, 20 }, plat.viewport);
+    var bin: u8[>..] = [];
+    assert(browser::encode_scene_binary(scene, bin));
+    print("BIN ", browser::encode(bin));
     browser::present(scene);
     print("END");
 }
@@ -407,6 +417,10 @@ fn apply_line(
     }
     if cmd == "hideimg" {
         st.show_img = false;
+        return true;
+    }
+    if cmd == "transparent" {
+        st.transparent = true;
         return true;
     }
     false

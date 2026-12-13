@@ -82,3 +82,15 @@
            ((_ to_fp_unsigned 11 53) RNE id2)))
 (check-sat)
 (pop)
+
+; --- Proof 6: KGPB v1 binary image payload byte-length bounds (no 32-bit overflow) ---
+(push)
+(declare-const w Int)
+(declare-const h Int)
+(assert (>= w 1)) (assert (<= w 16384))
+(assert (>= h 1)) (assert (<= h 16384))
+(define-const byte_len Int (* (* w h) 4))
+; Negated property: byte_len <= 0 or exceeds 1 GiB (well below 2^31 - 1 signed i32 max)
+(assert (or (<= byte_len 0) (> byte_len 1073741824)))
+(check-sat)
+(pop)

@@ -260,11 +260,11 @@ formal-styled-text:
 
 .PHONY: formal-win32
 formal-win32:
-	@test "$$($(Z3) verification/Win32Utf16.smt2)" = "$$(printf 'unsat\nunsat')"
+	@test "$$($(Z3) verification/Win32Utf16.smt2)" = "$$(printf 'unsat\nunsat\nunsat')"
 
 .PHONY: formal-browser
 formal-browser:
-	@test "$$($(Z3) verification/BrowserProtocol.smt2)" = "$$(printf 'unsat\nunsat\nunsat\nunsat\nunsat')"
+	@test "$$($(Z3) verification/BrowserProtocol.smt2)" = "$$(printf 'unsat\nunsat\nunsat\nunsat\nunsat\nunsat')"
 
 .PHONY: formal-wasm-platform
 formal-wasm-platform:
