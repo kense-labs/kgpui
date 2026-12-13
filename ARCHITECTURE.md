@@ -25,6 +25,8 @@ flowchart TD
   view --> domain
 ```
 
+The [layout domain](domain/layout/identity.k) defines typed key encoding and equality. A digest selects candidates, then the parent handle and complete key bytes determine identity. [Presentation](presentation/identity.k) adapts entity generations, reserves handles and publishes only attached keys with the committed element records. The [bounded model](verification/ElementIdentity.tla) checks reorder, duplicate siblings, failed builds, reserved numbers and exhaustion. Hosts consume numeric handles without owning the key registry.
+
 [Conditional builders](presentation/composition.k) belong to presentation. A group holds a parent index and the first index allocated within its callback. The [scope model](verification/ChildGroups.tla) compares that representation to explicit sets of allowed parents. Mounting still delegates ID validation and the preservation of focus and capture to the layout domain.
 
 The [state domain](domain/state/view_events.k) indexes typed subscriptions by sender and stores immutable delivery tokens. The [application](application/view_events.k) checks window ownership and attachment revisions before invoking user code and again before committing the result. Only the application can request a frame. The [view event model](verification/ViewEvents.tla) covers removal during delivery, conflicting writes and coalesced repaint requests.
