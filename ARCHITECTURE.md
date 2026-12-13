@@ -25,6 +25,8 @@ flowchart TD
   view --> domain
 ```
 
+The [state domain](domain/state/view_events.k) indexes typed subscriptions by sender and stores immutable delivery tokens. The [application](application/view_events.k) checks window ownership and attachment revisions before invoking user code and again before committing the result. Only the application can request a frame. The [view event model](verification/ViewEvents.tla) covers removal during delivery, conflicting writes and coalesced repaint requests.
+
 The [browser adapter](infrastructure/browser_accessibility.k) owns DOM serialization, event decoding and the lifetime of each publication. The [application layer](application/accessible_actions.k) dispatches requests and applies staged edits. The [domain](domain/accessibility/semantics.k) defines node identity, relationships, roles and numeric bounds. Both browser and AppKit adapters share these rules. The [publication model](verification/BrowserPublication.tla) checks isolation, ordering and freshness across reused node IDs.
 
 The arrows indicate source dependencies. The adapters accept and return types owned by the inner layers. For example, [desktop input](infrastructure/desktop.k) translates device events to [WindowInput](application/input.k). A test can submit the same events directly. The presentation layer emits a [Scene](presentation/scene.k) of draw commands, so rendering does not require platform handles in the layout tree.

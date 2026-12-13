@@ -89,6 +89,11 @@ fn commit_change<T>(store: Store<T>&, e: Entity<T>, writes: i64, value: T) -> bo
     if !store.alive(e) || store.entries[e.slot].writes != writes { return false; }
     store.entries[e.slot].value = value;
     store.entries[e.slot].writes++;
+    store.notify(e)
+}
+// Queue observers without changing the entity value or its write version.
+fn notify<T>(store: Store<T>&, e: Entity<T>) -> bool {
+    if !store.alive(e) { return false; }
     var id = store.entries[e.slot].first;
     while id != 0 {
         let sub = store.observers.get(id);
