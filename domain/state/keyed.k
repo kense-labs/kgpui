@@ -17,19 +17,20 @@ fn state_frame<T, F>(table: KeyedState<T>&, store: Store<T>&, view: i64) -> bool
     var write = 0;
     for i in table.keys.len {
         let key = table.keys[i];
+        var keep = false;
         block {
             let binding = table.bound.get(key);
             guard binding else { abort("Missing state binding"); }
-            let keep = if committed { binding.used } else { i < previous };
+            keep = if committed { binding.used } else { i < previous };
             if keep {
                 binding.used = false;
                 table.keys[write] = key;
                 write++;
-                continue;
+            } else {
+                let removed = store.destroy(binding.entity);
             }
-            let removed = store.destroy(binding.entity);
         }
-        let erased = table.bound.remove(key);
+        if !keep { let erased = table.bound.remove(key); }
     }
     while table.keys.len > write { let discarded = table.keys.pop(); }
     table.active = false;

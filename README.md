@@ -56,6 +56,8 @@ let built = toggles.state_frame(store, 6) { items, values =>
 };
 ```
 
+For a fixed call site use `draft.use_state(items, values, root) { id => false }`. K supplies the caller's file basename and line. The column defaults to zero. Calls on the same line or in identically named files can share a key under the same parent. Use an explicit key for lists or ambiguous locations.
+
 The initializer receives the resolved ID and runs once per continuous lifetime. A name, typed key or path can share an element's identity or exist without adding a layout node. Nest frames for multiple state types. On input, use `store.change(token) { value => value = !value; }` and `store.flush(views)` to collect the owning view IDs that need repainting. Multiple writes coalesce. See the [browser menu](tests/composition_browser.k) and [native switches](tests/keyed_gpu.k).
 
 Successful frames release omitted entities and observers. A failed render discards new bindings and retains previous ones. Writes to existing entities and external initializer effects are immediate, so keep initializers free of side effects. Use the same store and view throughout, leave destruction to the table, and call `toggles.release_state(store)` on unmount. Treat entity handles as local to their store.
