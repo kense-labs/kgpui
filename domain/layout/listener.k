@@ -8,6 +8,9 @@ struct EventListener {
     owner:   i64, id: i64, kind: EventKind, phase: Phase, button: PointerButton,
     outside: bool, next: i64 = -1,
 }
+struct ActionListener {
+    owner: i64, action: i64, handler: i64, phase: Phase = Phase.Bubble, next: i64 = -1,
+}
 fn pointer_event(kind: EventKind) -> bool {
     match kind { KeyDown => false, KeyUp => false, FocusIn => false, FocusOut => false, _ => true }
 }

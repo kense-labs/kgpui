@@ -11,6 +11,7 @@ struct Element {
     aria:              Aria, explicit_role: bool,
     shadows:           ElementShadows,
     handlers:          ElementHandlers,
+    action_hooks:      ElementActions,
     sizing:            BoxSizing, direction_set: bool, layout_border: bool, logical_justify: bool, logical_self: bool,
     alignment:         TextAlign = TextAlign.Inherit, space: WhiteSpace = WhiteSpace.Inherit, max_lines: i64,
     tab:               TabPolicy,
@@ -92,15 +93,16 @@ fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
     out
 }
 fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.semantic_role = role; out.explicit_role = true; out.checked = checked; out }
-struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0, strings: AriaStrings = AriaStrings { .. } }
+struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, context_start: i64 = 0, context_end: i64 = 0, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0, strings: AriaStrings = AriaStrings { .. } }
 root struct Elements {
-    issued:    i64, paths: PathEntry[>..<], key_bytes: u8[>..<], scratch: u8[>..],
-    buckets:   dictionary<u64, i64>, high_ids: i64[>..<], explicit_high: dictionary<i64, bool>,
-    scope:     ChildScope,
-    shadows:   BoxShadow[>..<],
-    listeners: EventListener[>..<],
-    metrics:   ClusterMetric[>..<], offsets: i64[>..<],
-    failed:    bool, records: ElementRecord[>..<], bytes: u8[>..<],
+    issued:           i64, paths: PathEntry[>..<], key_bytes: u8[>..<], scratch: u8[>..],
+    buckets:          dictionary<u64, i64>, high_ids: i64[>..<], explicit_high: dictionary<i64, bool>,
+    scope:            ChildScope,
+    shadows:          BoxShadow[>..<],
+    listeners:        EventListener[>..<],
+    action_listeners: ActionListener[>..<],
+    metrics:          ClusterMetric[>..<], offsets: i64[>..<],
+    failed:           bool, records: ElementRecord[>..<], bytes: u8[>..<],
 }
 fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", name: const u8[:] = "") -> i64 {
     let i = ui.records.len;
@@ -138,8 +140,8 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     ui.bytes.append(text);
     let split = ui.bytes.len;
     ui.bytes.append(name);
-    ui.records.push(ElementRecord { e, parent, start, split, ui.bytes.len });
-    if !ui.install_shadows(i, e.shadows) || !ui.register_handlers(i, e.handlers) { return -1; }
+    ui.records.push(ElementRecord { element: e, parent: parent, text: start, name: split, end: ui.bytes.len, .. });
+    if !ui.install_shadows(i, e.shadows) || !ui.register_handlers(i, e.handlers) || !ui.register_action_hooks(i, e.action_hooks) { return -1; }
     i
 }
 fn container<F>(ui: Elements&, parent: i64, element: Element, name: const u8[:] = "") -> i64 {
@@ -282,6 +284,7 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
             draft.nodes[index].hidden = e.hidden;
             if e.defer_paint && !draft.set_deferred(index, e.defer_priority) { valid = false; break; }
             if e.anchor.active && !draft.set_anchor(index, e.anchor) { valid = false; break; }
+            if record.context_end > record.context_start && !draft.set_key_context(index, ui.bytes[record.context_start..record.context_end]) { valid = false; break; }
             draft.nodes[index].content = e.content;
             if record.name > record.text && e.content.height == 0 && e.leading > 0 {
                 let count = label_rows(ui.bytes[record.text..record.name]);
@@ -295,6 +298,9 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
         }
         if valid {
             for h in ui.listeners { if !draft.attach_listener(h) { valid = false; break; } }
+        }
+        if valid {
+            for h in ui.action_listeners { if !draft.attach_action_listener(h) { valid = false; break; } }
         }
         if valid && ui.metrics.len > 0 {
             draft.clusters.append(ui.metrics);
@@ -325,6 +331,8 @@ fn render_elements<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect)
     ui.shadows.append(draft.shadows);
     ui.listeners.clear();
     ui.listeners.append(draft.listeners);
+    ui.action_listeners.clear();
+    ui.action_listeners.append(draft.action_listeners);
     ui.bytes.clear();
     ui.bytes.append(draft.bytes);
     ui.metrics.clear();
