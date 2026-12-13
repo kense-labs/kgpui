@@ -55,9 +55,9 @@ fn paint_styled_text(ui: Elements&, record: ElementRecord, scene: Scene&, mask: 
         let r = runs[i];
         let w = widths[i];
         let span_rect = Rect { x, top, w, height };
-        if r.style.has_background && !r.style.background.is_transparent() && w > 0 {
-            scene.draw(clip, span_rect, r.style.background.ink, Paint.Fill { 2 });
-            if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = r.style.background.alpha * e.alpha; }
+        if r.style.has_background && r.style.bg_alpha > 0 && w > 0 {
+            scene.draw(clip, span_rect, r.style.background, Paint.Fill { 2 });
+            if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = r.style.bg_alpha * e.alpha; }
         }
         let ink = if r.style.has_color { r.style.color } else { e.ink };
         let weight = if r.style.weight > 0 { r.style.weight } else { e.weight };

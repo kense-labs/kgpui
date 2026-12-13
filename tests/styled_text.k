@@ -5,7 +5,7 @@ fn main() {
     // 1) Pure partition & overlapping highlight merge checks.
     let sample = "Open docs now";
     let h1 = kgpui::TextHighlight { 5, 9, kgpui::HighlightStyle { has_color: true, color: kgpui::rgb(0x2563eb).ink, underline: true, tag: 42, .. } };
-    let h2 = kgpui::TextHighlight { 7, 13, kgpui::HighlightStyle { has_background: true, background: kgpui::rgb(0xfef08a), weight: 700, .. } };
+    let h2 = kgpui::TextHighlight { 7, 13, kgpui::HighlightStyle { has_background: true, background: kgpui::rgb(0xfef08a).ink, weight: 700, .. } };
     var runs: kgpui::StyledRun[>..<] = [];
     assert(kgpui::resolve_styled_runs(sample, [h1, h2], runs));
     // Expected cuts: [0..5), [5..7), [7..9), [9..13)

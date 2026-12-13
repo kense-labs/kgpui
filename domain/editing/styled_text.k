@@ -4,7 +4,7 @@ import math;
 
 struct HighlightStyle {
     has_color:      bool, color: Color,
-    has_background: bool, background: Rgba,
+    has_background: bool, background: Color, bg_alpha: f32 = 1,
     underline:      bool,
     strikethrough:  bool,
     weight:         i64,
@@ -31,7 +31,7 @@ fn is_utf8_boundary(text: const u8[:], pos: i64) -> bool {
 
 fn valid_highlight_style(s: HighlightStyle) -> bool {
     s.weight >= 0 && s.weight <= 1000 && s.tag >= 0 &&
-        s.background.alpha >= 0 && s.background.alpha <= 1
+        s.bg_alpha >= 0 && s.bg_alpha <= 1
 }
 
 fn valid_highlights(text: const u8[:], highlights: const TextHighlight[:]) -> bool {
@@ -47,7 +47,7 @@ fn valid_highlights(text: const u8[:], highlights: const TextHighlight[:]) -> bo
 fn merge_highlight(base: HighlightStyle, over: HighlightStyle) -> HighlightStyle {
     var out = base;
     if over.has_color { out.has_color = true; out.color = over.color; }
-    if over.has_background { out.has_background = true; out.background = over.background; }
+    if over.has_background { out.has_background = true; out.background = over.background; out.bg_alpha = over.bg_alpha; }
     if over.underline { out.underline = true; }
     if over.strikethrough { out.strikethrough = true; }
     if over.weight > 0 { out.weight = over.weight; }

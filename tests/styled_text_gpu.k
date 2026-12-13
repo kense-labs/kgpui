@@ -18,7 +18,7 @@ fn main() {
         // 8 ASCII chars over 160px -> 20px per char; chars [4..8) highlighted in amber (0xf59e0b).
         let lbl = draft.child(root, kgpui::div(2).w(160).h(40).text_color(kgpui::white()), "ABCD1234");
         assert(draft.styled_text(lbl, [
-            kgpui::TextHighlight { 4, 8, kgpui::HighlightStyle { has_background: true, background: kgpui::rgb(0xf59e0b), underline: true, tag: 9, .. } },
+            kgpui::TextHighlight { 4, 8, kgpui::HighlightStyle { has_background: true, background: kgpui::rgb(0xf59e0b).ink, underline: true, tag: 9, .. } },
         ]));
     };
     assert(built && host.begin_frame(tree, []) && ui.paint_elements(tree, host.state, scene) && host.finish_frame(scene, images));
