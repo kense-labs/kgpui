@@ -83,6 +83,25 @@ Use `tab_index(n)` to make an element focusable and include it in keyboard trave
 
 Create a handle with `kgpui::focus_handle(id)` using the same stable ID as the element. Call `host.focus(tree, handle)`, `host.focus_next(tree)` or `host.focus_prev(tree)` to change focus, reveal the target and refresh hover. The [desktop example test](tests/tab_gpu.k) shows a non-stop group, a pointer-only tab skip, keyboard wraparound and accessibility focus. Headless callers can use `handle.focus(tree, state)` and the corresponding tree methods. Handles are scoped to the supplied tree. Check the result when a target may be hidden, disabled or outside the current modal scope.
 
+## View subscriptions
+
+Keep a single `ViewEvents<S,T,E>` for a pair of source and target stores and one event type. Handles are local to these stores and their application. You may use the same store for both sides. Subscribe after attaching the target view and retain the returned token for explicit cancellation.
+
+```k
+var channel = kgpui::ViewEvents<i64, bool, i64> { .. };
+let token = channel.subscribe_view(app, controls, button, panels, view);
+let queued = channel.emit_from(controls, button, 42);
+let changes = channel.deliver_views(app, controls, panels) { value, sender, event, id =>
+    if id == token && event == 42 { value = !value; }
+};
+```
+
+Each emission visits the sender's subscriptions in registration order. Delivery processes the batch present at entry. Recursive delivery returns zero and newly queued events wait for the next batch. The callback edits a tentative model copy. If the sender, target, attachment, window or subscription expires during the callback, the copy is discarded. A newer write to the target also wins. These checks cannot undo external side effects in the callback.
+
+Every successful commit queues observers and requests a frame from the target window. Use `app.notify_view(panels, view)` for an explicit notification without a value change. Repeated notifications coalesce until the observer queue and pending frame are consumed. Call `channel.unsubscribe_view(token)` to cancel pending and future deliveries. Each drain also scans and compacts the subscription list, including idle channels when drained with an empty queue.
+
+The [native test](tests/view_events_gpu.k) routes a button click through a typed event and verifies the resulting pixels. The [store tests](tests/view_events.k) cover slot reuse, reentrant updates, migration and cancellation.
+
 ## Routed input
 
 Use [`host.begin_event_frame(tree)`](tests/routed_gpu.k) with a callback returning `kgpui::EventReply`. A headless caller can use [`batch.route_input`](tests/routed_input.k) with the same callback. Use `track_pointer()` for a hit target and `track_focus()` for a focusable element. An ancestor can style its subtree using `hover` and `focus_within`.

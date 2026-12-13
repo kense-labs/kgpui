@@ -39,8 +39,9 @@ fn emit<T, E>(bus: Emitter<T, E>&, event: E) {
 fn deliver<T, E, F>(bus: Emitter<T, E>&, store: Store<T>&) -> i64 {
     if bus.draining { return 0; }
     bus.draining = true;
-    defer { bus.draining = false; }
     let count = bus.queue.len;
+    defer { bus.draining = false; }
+    defer consume_deliveries(bus.queue, count);
     var committed = 0;
     for i in count {
         let message = bus.queue[i];
@@ -53,7 +54,9 @@ fn deliver<T, E, F>(bus: Emitter<T, E>&, store: Store<T>&) -> i64 {
         F(&model, message.payload);
         if store.commit_change(target, before.writes, model) { committed++; }
     }
-    for i in count..bus.queue.len { bus.queue[i - count] = bus.queue[i]; }
-    bus.queue.resize(bus.queue.len - count, default<Delivery<E>>());
     committed
+}
+fn consume_deliveries<E>(queue: Delivery<E>[>..<]&, count: i64) {
+    for i in count..queue.len { queue[i - count] = queue[i]; }
+    queue.resize(queue.len - count, default<Delivery<E>>());
 }

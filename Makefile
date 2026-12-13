@@ -2,7 +2,7 @@ K ?= k
 K_MACOS ?= $(K)
 JAVA ?= java
 TLA2TOOLS_JAR ?= tla2tools.jar
-TESTS = browser_accessibility accessible_number aria decoration mapped_input element_input flex_box label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
+TESTS = view_events browser_accessibility accessible_number aria decoration mapped_input element_input flex_box label_flow text_style opacity tab virtual_list virtual_rows scroll prepaint routed_input elements color keymap key_router animation animation_player spring spring_player pnm clipboard_image image_cache tiff bitmap webp gif jpeg image_player render_image quad box_shadow devanagari normalize equivalence mapped gvar variation cff collection cursive arabic visual_label file_drop menu clipboard cursor assets atlas clip document editor events executor fallback font grid ime inspect interaction kgpui label list path position query recycle routing semantics shaping shutdown stamp svg text touch unicode visual
 MODELS = $(basename $(notdir $(wildcard verification/*.tla)))
 
 .PHONY: test check boundaries desktop macos macos-desktop formal bench
@@ -70,7 +70,7 @@ boundaries:
 	  probe domain.layout virtual_list scroll line grid list query; \
 	  probe domain.interaction tab keymap animation spring position touch; \
 	  probe domain recycle; \
-	  probe application accessible_number mapped_input routed_input key_router animation_player spring_player clipboard_image image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
+	  probe application view_events accessible_number mapped_input routed_input key_router animation_player spring_player clipboard_image image_cache image_player file_drop menu clipboard cursor executor shutdown semantics interaction routing; \
 	  probe presentation aria decoration flex_box label_flow text_style opacity virtual_rows prepaint elements render_image quad box_shadow stamp assets font label text visual bidi inspect path
 
 macos:
@@ -121,6 +121,7 @@ desktop:
 	$(K) build --debug examples/windows.k -o target/windows-example
 	target/windows-example --smoke
 	$(K) --debug tests/keymap_gpu.k
+	$(K) --debug tests/view_events_gpu.k
 	$(K) --debug tests/element_input_gpu.k
 	$(K) --debug tests/routed_gpu.k
 	$(K) --debug tests/flex_box_gpu.k

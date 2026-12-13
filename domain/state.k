@@ -6,3 +6,4 @@ import domain.state.window;
 import domain.state.recycle;
 import domain.state.attachment;
 import domain.state.geometry;
+import domain.state.view_events;
