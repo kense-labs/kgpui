@@ -61,6 +61,12 @@ Use `div(1).flex().items_center().gap(8).px(12)` for a horizontal container. Set
 
 Use `w` and `h` with logical pixels or lengths such as `percent(0.5)`. Physical minimum and maximum dimensions take pixel values. The parent direction determines how these map to main and cross axes. A definite zero is distinct from an automatic dimension. The viewport still determines the root rectangle.
 
+Use `size(24)` for a square or `size(percent(0.5))` for half of each parent dimension. Reset a dimension with `w_auto()`, `h_auto()` or `size_auto()`. Use `left`, `right`, `top`, `bottom`, `inset_x` and `inset_y` for physical offsets. Existing `square` and `inset_left` builders still work. Code that accessed the former text fields `Element.size` and `Element.left` directly should use `font_size` and `alignment == TextAlign.Left`. Use `text_size` and `text_left` when building labels.
+
+Use `m`, `mx`, `my`, `ml`, `mr`, `mt` and `mb` for margins. Each accepts signed pixels, a percentage or `Length.Auto`. Percentage margins on all four edges use the containing width. Later setters override only the affected edges. For example, `div(2).size(24).m(4).ml_auto()` consumes available space on the left of a button while retaining four pixels on the other edges. The `_auto()` variants also work on pairs and all edges.
+
+Wrapped lines in `div(id)` stretch by default. A supplied `div(id, style)` retains the explicit style's line distribution. Use `content_start()`, `content_center()`, `content_end()`, `content_between()`, `content_around()`, `content_evenly()` or `content_stretch()` to change it. `content_normal()` restores stretch. Logical `justify_start()` and `justify_end()` follow writing direction even in reverse flow. An individual child can use `self_start()` or `self_end()` for logical alignment, `self_flex_start()` or `self_flex_end()` to follow wrap reversal, and `self_auto()` to inherit again.
+
 Use `p`, `px`, `py`, `pl`, `pr`, `pt` and `pb` for physical padding. `border_1().border_color(rgb(0x171717))` reserves a pixel on every edge. Individual edges can override that width, for example `border_b_2()`. The older `outline` draws inside the bounds without consuming space. `overflow_hidden()` clips descendants to the outer bounds minus painted borders. Transparent borders reserve layout space. Scrolling keeps the existing content viewport.
 
 ### Inherited label styles
