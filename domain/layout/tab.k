@@ -26,6 +26,16 @@ fn focus(h: FocusHandle, tree: Tree&, state: State&, keyboard: bool = true) -> b
     tree.reveal(h.id);
     true
 }
+fn blur(h: FocusHandle, state: State&) -> bool {
+    if h.id <= 0 || state.focus != h.id { return false; }
+    state.focus = 0;
+    true
+}
+fn clear_focus(state: State&) -> bool {
+    if state.focus == 0 { return false; }
+    state.focus = 0;
+    true
+}
 
 // Group indices form a signed lexicographic path. Share equal prefixes so
 // nested groups need linear storage even when every container can focus.

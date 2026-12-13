@@ -1,8 +1,15 @@
 namespace kgpui;
 
+enum WindowAppearance { Light, Dark, VibrantLight, VibrantDark }
+fn is_dark(a: WindowAppearance) -> bool { a == WindowAppearance.Dark || a == WindowAppearance.VibrantDark }
+
 // A platform surface owns one logical window. Closing a window invalidates
 // outstanding handles before the slot can be reused by a new surface.
-struct Window { root: i64, input: State, repaint: bool, minimized: bool, occluded: bool }
+struct Window {
+    root:                i64, input: State, repaint: bool, minimized: bool, occluded: bool,
+    appearance:          WindowAppearance = WindowAppearance.Light,
+    appearance_revision: i64,
+}
 // Minimized and occluded are independent. An expose can arrive before the
 // restore, and a restore may leave a window behind another one.
 enum WindowChange { Minimize, Restore, Occlude, Expose }
