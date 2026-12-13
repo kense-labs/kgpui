@@ -18,6 +18,23 @@ Run `k examples/elements.k` for a [declarative counter](examples/elements.k). Bu
 
 Call `paint_elements` and `describe_elements` after layout or input changes. Both use the same declarations. Labels inherit foreground and size. Supply a separate accessible name when the visible text needs context. The default desktop measurement uses the built-in font at its fixed size. For custom typography, call `measure_elements` on the draft inside `render_elements` with a function returning logical width and height.
 
+### Parent-scoped element IDs
+
+Keep one `Elements`, `Tree` and `State` together per window. Inside a render callback, key children by stable item identity so reordering preserves focus, capture and scroll position.
+
+```k
+let panel = draft.keyed(-1, "panel");
+let root = draft.child(-1, panel);
+let save = draft.keyed(root, "save").on_click(42);
+let button = draft.child(root, save);
+```
+
+After a successful render, `ui.lookup_id(0, "save")` returns the handle under the first record, or zero if absent. The parent argument is a current record index, with -1 for the root. Two panels can each have a save button. A duplicate sibling key or attaching a keyed element to another parent rejects the frame. Removing a key for one committed frame retires its handle. A rejected frame preserves mounted keys and retires newly issued handles.
+
+Use `draft.keyed(root, "row", item_id)` for a signed item number. [Typed keys](domain/layout/identity.k) also support unsigned integers, raw paths, 16-byte UUIDs, 20-byte opaque IDs, source locations and focus handles. `kgpui::entity_id("documents", entity)` includes the store name, slot and generation. Give each store a distinct name. Use `keyed_path` and `lookup_path` for a nonempty sequence of typed keys. The builder copies key bytes immediately.
+
+Explicit `div(id)` numbers are global within the tree. Prefer positive numbers below 2^52. The allocator uses 2^52 through 2^53 − 1 for exact browser transport and remembers explicit numbers in that range across frames, including rejected builds. Never pass a generated handle back to `div`. See [identity tests](tests/identity.k).
+
 ### Conditional elements and child groups
 
 Use `when`, `when_some` and `when_none` to transform an element only when the condition matches. An unselected branch never runs. A present option containing zero or false still selects `when_some`. Use `when_else(condition, named_function) { e => ... }` for two branches. K accepts a named function as the first branch and a trailing block as the second. `map` can return another type.

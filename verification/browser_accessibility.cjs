@@ -125,6 +125,9 @@ async function captureGroups(page, html) {
     if (index === 2) await save.click();
   }
   const lines = await page.evaluate(() => events);
-  assert.deepEqual(lines, ["6 1 2 press", "6 2 2 press", "6 2 3 press", "6 3 4 press"]);
+  assert.deepEqual(lines, [
+    "6 1 4503599627370496 press", "6 2 4503599627370496 press",
+    "6 2 4503599627370498 press", "6 3 4503599627370497 press"
+  ]);
   return lines;
 }

@@ -1,10 +1,12 @@
 namespace kgpui;
 import std;
+import dictionary;
 import math;
 
 // A value describes one element. Its ID survives reordering. Layout indices
 // and offsets into the associated text arena are local to one render.
 struct Element {
+    key_slot:          i64 = -1,
     keyboard_border:   FocusBorder,
     aria:              Aria, explicit_role: bool,
     shadows:           ElementShadows,
@@ -91,6 +93,8 @@ fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
 fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.semantic_role = role; out.explicit_role = true; out.checked = checked; out }
 struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0, strings: AriaStrings = AriaStrings { .. } }
 root struct Elements {
+    issued:    i64, paths: PathEntry[>..<], key_bytes: u8[>..<], scratch: u8[>..],
+    buckets:   dictionary<u64, i64>, high_ids: i64[>..<], explicit_high: dictionary<i64, bool>,
     scope:     ChildScope,
     shadows:   BoxShadow[>..<],
     listeners: EventListener[>..<],
@@ -112,6 +116,7 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
     }
     let brush, valid = prepare_quad_brush(e.background, Rect { 0, 0, 1, 1 }, 1, 1);
     if !valid || e.max_lines < 0 || e.font_size > 512 || e.weight < 0 || e.weight > 1000 { ui.failed = true; return -1; }
+    if !ui.bind_id(parent, e) { ui.failed = true; return -1; }
     if parent >= 0 {
         let p = ui.records[parent].element;
         if e.alignment == TextAlign.Inherit { e.alignment = p.alignment; }
@@ -304,11 +309,14 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
 // Build a complete draft before publishing either side of the mapping.
 fn render_elements<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect) -> bool {
     var draft = Elements { .. };
+    draft.prepare_ids(ui);
+    defer ui.retain_allocations(draft);
     F(&draft);
     if !draft.mount_elements(tree, state, viewport) { return false; }
     ui.failed = false;
     ui.records.clear();
     ui.records.append(draft.records);
+    ui.publish_ids(draft);
     ui.shadows.clear();
     ui.shadows.append(draft.shadows);
     ui.listeners.clear();
