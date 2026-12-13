@@ -31,6 +31,7 @@ struct Node {
     control:           i64 = -1,
     listener_head:     i64 = -1, listener_tail: i64 = -1,
     action_head:       i64 = -1, action_tail: i64 = -1,
+    drag_source:       DragSource, drop_target: DropTarget,
     context_start:     i64, context_end: i64,
     tab:               TabPolicy,
     scroll_begin:      i64         = -1, scroll_count: i64, scroll_sorted: bool,

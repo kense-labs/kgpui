@@ -11,6 +11,8 @@ struct EventListener {
 struct ActionListener {
     owner: i64, action: i64, handler: i64, phase: Phase = Phase.Bubble, next: i64 = -1,
 }
+struct DragSource { kind: i64, payload: i64, handler: i64 }
+struct DropTarget { kind: i64, drop_handler: i64, move_handler: i64 }
 fn pointer_event(kind: EventKind) -> bool {
     match kind { KeyDown => false, KeyUp => false, FocusIn => false, FocusOut => false, _ => true }
 }
