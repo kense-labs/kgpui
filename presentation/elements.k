@@ -103,12 +103,13 @@ fn on_click(e: Element, action: i64, focusable: bool = true) -> Element {
     out
 }
 fn accessible(e: Element, role: Role, checked: i64 = -1) -> Element { var out = e; out.semantic_role = role; out.explicit_role = true; out.checked = checked; out }
-struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, context_start: i64 = 0, context_end: i64 = 0, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0, strings: AriaStrings = AriaStrings { .. } }
+struct ElementRecord { element: Element, parent: i64, text: i64, name: i64, end: i64, context_start: i64 = 0, context_end: i64 = 0, highlight_start: i64 = 0, highlight_count: i64 = 0, paragraph: ParagraphMeasure = ParagraphMeasure { .. }, shadow_start: i64 = 0, shadow_count: i64 = 0, strings: AriaStrings = AriaStrings { .. } }
 root struct Elements {
     issued:           i64, paths: PathEntry[>..<], key_bytes: u8[>..<], scratch: u8[>..],
     buckets:          dictionary<u64, i64>, high_ids: i64[>..<], explicit_high: dictionary<i64, bool>,
     scope:            ChildScope,
     shadows:          BoxShadow[>..<],
+    highlights:       TextHighlight[>..<],
     listeners:        EventListener[>..<],
     action_listeners: ActionListener[>..<],
     metrics:          ClusterMetric[>..<], offsets: i64[>..<],
@@ -349,6 +350,8 @@ fn render_elements<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect)
     ui.publish_ids(draft);
     ui.shadows.clear();
     ui.shadows.append(draft.shadows);
+    ui.highlights.clear();
+    ui.highlights.append(draft.highlights);
     ui.listeners.clear();
     ui.listeners.append(draft.listeners);
     ui.action_listeners.clear();
@@ -484,7 +487,11 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
         if record.name > record.text {
             let text_box = n.style.content_box(box);
             if text_box.w > 0 && text_box.h > 0 {
-                ui.paint_label_rows(record, scene, visible, text_box, n.style.rtl);
+                if record.highlight_count > 0 {
+                    ui.paint_styled_text(record, scene, visible, text_box, n.style.rtl);
+                } else {
+                    ui.paint_label_rows(record, scene, visible, text_box, n.style.rtl);
+                }
             }
         }
         if !F(&scene, i, n) { return false; }

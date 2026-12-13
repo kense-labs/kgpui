@@ -12,3 +12,4 @@ import domain.editing.text;
 import domain.editing.visual;
 import domain.editing.ime;
 import domain.editing.clipboard;
+import domain.editing.styled_text;
