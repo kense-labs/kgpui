@@ -103,9 +103,14 @@ async function runWasiFile(wasmPath, { input = null, collectStdout = false } = {
     const first = allTargets[0];
     await spawnAsync(kBin, ["build", "--target", "wasm32-wasip1", path.join("tests", `${first}.k`), "-o", path.join(outDir, `${first}.wasm`)]);
 
-    // Compile remaining targets in parallel. prepaint's 10K-deep tree test needs >8MB WASM data stack.
+    // Compile remaining targets in parallel.
+    // prepaint's 10K-deep tree test and box_shadow's >16MB raster_cache guard test need >8MB WASM data stack.
     await mapPool(allTargets.slice(1), concurrency, async name => {
-        const extra = name === "prepaint" ? ["--stack-reserve", "32M"] : [];
+        const extra = name === "prepaint"
+            ? ["--stack-reserve", "32M"]
+            : name === "box_shadow"
+                ? ["--stack-reserve", "64M"]
+                : [];
         await spawnAsync(kBin, [
             "build", "--target", "wasm32-wasip1", ...extra,
             path.join("tests", `${name}.k`),
