@@ -11,24 +11,34 @@ fn main() {
     var host = browser::Accessibility { window: 6, .. };
     var html:    u8[>..<]  = [];
     var actions: i64[>..<] = [];
+    var toggles = kgpui::KeyedState<bool> { .. };
+    var store = kgpui::Store<bool> { .. };
+    var token = kgpui::Entity<bool> { .. };
+    var initialized = 0;
     var expanded = false;
     var toggle = 0;
     var save = 0;
     var remove = 0;
     let replay = args().len > 1;
     for step in 3 {
-        let built = ui.render_elements(tree, state, kgpui::Rect { 0, 0, 270, 40 }) { draft =>
-            let parent = draft.child(-1, kgpui::div(1).flex());
-            let menu = draft.child(parent, draft.keyed(parent, "more").w(90).on_click(101).aria_expanded(expanded), "", if expanded { "Less" } else { "More" });
-            let buttons = draft.children(parent, [3, 4]) { group, p, i, id =>
-                let included = group.when(p, expanded || id == 4) { row, container =>
-                    let child = row.child(container, row.keyed(container, "command", id).w(90).on_click(100 + id), "", if id == 3 { "Remove" } else { "Save" });
+        let built = toggles.state_frame(store, 6) { items, values =>
+            ui.render_elements(tree, state, kgpui::Rect { 0, 0, 270, 40 }) { draft =>
+                let parent = draft.child(-1, kgpui::div(1).flex());
+                token = draft.use_keyed_state(items, values, parent, "more") { id => initialized++; false };
+                let current = values.read(token);
+                guard current else { abort("Missing toggle state"); }
+                expanded = current;
+                let menu = draft.child(parent, draft.keyed(parent, "more").w(90).on_click(101).aria_expanded(expanded), "", if expanded { "Less" } else { "More" });
+                let buttons = draft.children(parent, [3, 4]) { group, p, i, id =>
+                    let included = group.when(p, expanded || id == 4) { row, container =>
+                        let child = row.child(container, row.keyed(container, "command", id).w(90).on_click(100 + id), "", if id == 3 { "Remove" } else { "Save" });
+                    };
+                    assert(included);
                 };
-                assert(included);
-            };
-            assert(buttons);
+                assert(buttons);
+            }
         };
-        assert(built && ui.describe_elements(tree, state, semantics) && host.publish(semantics, html));
+        assert(built && initialized == 1 && ui.describe_elements(tree, state, semantics) && host.publish(semantics, html));
         assert((find(html, "Remove") >= 0) == expanded);
         if step == 0 {
             toggle = ui.lookup_id(0, "more");
@@ -50,7 +60,13 @@ fn main() {
         actions.clear();
         assert(host.receive(semantics, line) && host.drain(semantics, state, actions) == 1 && actions.len == 1);
         let action = ui.element_action(tree, actions[0]);
-        if step < 2 { assert(action == 101 && state.focus == toggle); expanded = !expanded; }
+        if step < 2 {
+            assert(action == 101 && state.focus == toggle);
+            let changed = store.change(token) { value => value = !value; };
+            var views: i64[>..<] = [];
+            store.flush(views);
+            assert(changed && views == [6]);
+        }
         else { assert(action == 104 && state.focus == save); }
     }
 }

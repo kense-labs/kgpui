@@ -35,6 +35,31 @@ Use `draft.keyed(root, "row", item_id)` for a signed item number. [Typed keys](d
 
 Explicit `div(id)` numbers are global within the tree. Prefer positive numbers below 2^52. The allocator uses 2^52 through 2^53 − 1 for exact browser transport and remembers explicit numbers in that range across frames, including rejected builds. Never pass a generated handle back to `div`. See [identity tests](tests/identity.k).
 
+### Keyed component state
+
+Keep a `KeyedState<T>` per view and state type alongside a stable `Store<T>`. Wrap every render, including frames that omit the component. Return the result of `render_elements` or `host.render_view` from the callback.
+
+```k
+var toggles = kgpui::KeyedState<bool> { .. };
+var store = kgpui::Store<bool> { .. };
+var token = kgpui::Entity<bool> { .. };
+// Inside the frame loop
+let built = toggles.state_frame(store, 6) { items, values =>
+    ui.render_elements(tree, state, viewport) { draft =>
+        let root = draft.child(-1, kgpui::div(1));
+        token = draft.use_keyed_state(items, values, root, "more") { id => false };
+        let current = values.read(token);
+        guard current else { abort("Missing toggle state"); }
+        let expanded: bool = current;
+        let menu = draft.child(root, draft.keyed(root, "more").aria_expanded(expanded).on_click(101));
+    }
+};
+```
+
+The initializer receives the resolved ID and runs once per continuous lifetime. A name, typed key or path can share an element's identity or exist without adding a layout node. Nest frames for multiple state types. On input, use `store.change(token) { value => value = !value; }` and `store.flush(views)` to collect the owning view IDs that need repainting. Multiple writes coalesce. See the [browser menu](tests/composition_browser.k) and [native switches](tests/keyed_gpu.k).
+
+Successful frames release omitted entities and observers. A failed render discards new bindings and retains previous ones. Writes to existing entities and external initializer effects are immediate, so keep initializers free of side effects. Use the same store and view throughout, leave destruction to the table, and call `toggles.release_state(store)` on unmount. Treat entity handles as local to their store.
+
 ### Conditional elements and child groups
 
 Use `when`, `when_some` and `when_none` to transform an element only when the condition matches. An unselected branch never runs. A present option containing zero or false still selects `when_some`. Use `when_else(condition, named_function) { e => ... }` for two branches. K accepts a named function as the first branch and a trailing block as the second. `map` can return another type.

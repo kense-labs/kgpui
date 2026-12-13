@@ -54,10 +54,15 @@ fn resolve_path(ui: Elements&, parent: i64, parts: const ElementId[:], create: b
     if id == 0 { return -1; }
     ui.index_path(owner, id, digest, ui.scratch, -1)
 }
-fn keyed_path(ui: Elements&, parent: i64, parts: const ElementId[:]) -> Element {
-    if ui.failed || !ui.scope.accepts_child(parent) { ui.failed = true; return div(0); }
+fn keyed_slot(ui: Elements&, parent: i64, parts: const ElementId[:]) -> i64 {
+    if ui.failed || !ui.scope.accepts_child(parent) { ui.failed = true; return -1; }
     let slot = ui.resolve_path(parent, parts, true);
-    if slot < 0 { ui.failed = true; return div(0); }
+    if slot < 0 { ui.failed = true; return -1; }
+    slot
+}
+fn keyed_path(ui: Elements&, parent: i64, parts: const ElementId[:]) -> Element {
+    let slot = ui.keyed_slot(parent, parts);
+    if slot < 0 { return div(0); }
     var e = div(ui.paths[slot].id);
     e.key_slot = slot;
     e
@@ -96,9 +101,9 @@ fn publish_ids(ui: Elements&, draft: Elements&) {
     ui.paths.clear();
     ui.key_bytes.clear();
     for k in draft.paths {
-        if k.record < 0 { continue; }
+        if k.record == -1 { continue; }
         let slot = ui.index_path(k.owner, k.id, k.digest, draft.key_bytes[k.start..k.end], k.record);
-        ui.records[k.record].element.key_slot = slot;
+        if k.record >= 0 { ui.records[k.record].element.key_slot = slot; }
     }
 }
 // Even an aborted builder can expose a handle to the caller. Never
