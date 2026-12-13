@@ -64,7 +64,7 @@ jobs:
           echo "K_BIN=$K_BIN" >> "$GITHUB_ENV"
           "$K_BIN" --version
 
-      - name: Check 217-module layer boundaries, entry point & formatting
+      - name: Check 218-module layer boundaries, entry point & formatting
         run: |
           "$K_BIN" --debug verification/layers.k -- *.k $(find domain application presentation infrastructure -name '*.k' -type f)
           "$K_BIN" check kgpui.k
@@ -77,7 +77,7 @@ jobs:
             infrastructure/win32/visibility.k infrastructure/win32/menu.k \
             $(ls tests/*.k | grep -vE 'ime_macos|file_drop_macos') examples verification
 
-      - name: Run all 95 unit suites & browser snapshots
+      - name: Run all 96 unit suites & browser snapshots
         run: |
           mkdir -p target
           "$K_BIN" --debug tests/composition_browser.k > target/composition.html

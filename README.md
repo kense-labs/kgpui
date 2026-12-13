@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 **kgpui** is a pure-K GUI framework engineered as a seamless replacement for Rust GPUI, with zero Rust GPUI dependency. It ships a complete application runtime, Flexbox/Grid layout engine, deferred & anchored overlays, contextual keymaps & action dispatch, in-app drag and drop, rich/interactive text, Unicode 17 shaping & editing, multi-window orchestration, accessibility, and opt-in native adapters for macOS (Metal + AppKit), Windows (Direct3D 12 + Win32), and Web (WASI + Chromium).
 
-The core consists of **217 pure-K library modules** organized in a strict 4-layer DDD architecture (`domain` → `application` / `presentation` → opt-in `infrastructure`), mechanically enforced by [verification/layers.k](verification/layers.k) and backed by **84 TLA+ formal models** and **19 Z3 SMT proofs**. See the full [Rust GPUI Parity & Enterprise GA Matrix](docs/GPUI_PARITY_GA.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+The core consists of **218 pure-K library modules** organized in a strict 4-layer DDD architecture (`domain` → `application` / `presentation` → opt-in `infrastructure`), mechanically enforced by [verification/layers.k](verification/layers.k) and backed by **88 TLA+ formal models** and **21 Z3 SMT proofs**. See the full [Rust GPUI Parity & Enterprise GA Matrix](docs/GPUI_PARITY_GA.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Run the counter
 

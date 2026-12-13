@@ -4,7 +4,7 @@
 
 **kgpui** 是使用 K 语言编写的企业级 GUI 框架，面向 **100% 无缝替换 Rust GPUI** 而设计，零 Rust GPUI 依赖。提供完整的应用运行时、Flexbox / CSS Grid 布局引擎、延迟与锚定浮层、声明式键上下文与动作分发、应用内拖放、富文本与可交互文本、Unicode 17 排版编辑、多窗口编排、辅助功能以及面向 **macOS（Metal + AppKit）**、**Windows（Direct3D 12 + Win32）** 与 **Web（WASI + Chromium）** 的可选原生平台适配层。
 
-核心库包含 **217 个纯 K 模块**，遵循严格 4 层 DDD 架构（`domain` → `application` / `presentation` → 可选 `infrastructure`），由 [verification/layers.k](verification/layers.k) 自动强制校验，并配备 **84 个 TLA+ 形式化模型** 与 **19 项 Z3 SMT 数学证明**。完整对等矩阵与架构说明见 [docs/GPUI_PARITY_GA.md](docs/GPUI_PARITY_GA.md) 与 [ARCHITECTURE.md](ARCHITECTURE.md)。
+核心库包含 **218 个纯 K 模块**，遵循严格 4 层 DDD 架构（`domain` → `application` / `presentation` → 可选 `infrastructure`），由 [verification/layers.k](verification/layers.k) 自动强制校验，并配备 **88 个 TLA+ 形式化模型** 与 **21 项 Z3 SMT 数学证明**。完整对等矩阵与架构说明见 [docs/GPUI_PARITY_GA.md](docs/GPUI_PARITY_GA.md) 与 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 快速开始
 
