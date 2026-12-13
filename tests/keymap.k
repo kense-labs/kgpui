@@ -15,6 +15,15 @@ fn main() {
     for bad in ["Editor &&", "(Editor", "mode == full == other", "A || | B", "!", "a b", "A && (B || C))"] { assert(!map.bind_keys([key], 42, bad)); }
     assert(map.bind_keys([key], 3, "Workspace && !Editor") && map.key_depth(stack, 6) < 0);
     assert(stack.pop_context() && map.key_depth(stack, 6) == 1);
+    // Descendant (A > B) backtracks across repeated outer context names.
+    var nested = kgpui::KeyContexts { .. };
+    assert(nested.push_context("Pane"));
+    assert(nested.push_context("Modal"));
+    assert(nested.push_context("Pane"));
+    assert(nested.push_context("Editor"));
+    var back_map = kgpui::Keymap { .. };
+    assert(back_map.bind_keys([key], 77, "Pane > !Modal"));
+    assert(back_map.key_depth(nested, 0) == 4);
     print("Context predicates passed");
 }
 
@@ -52,4 +61,17 @@ fn precedence() {
     map.clear_keymap();
     map.matches_for(contexts, [a], matches);
     assert(!matches.pending && matches.exact.len == 0);
+    // Shallow global chord must not hijack a deeper local exact binding.
+    assert(map.bind_keys([a], 10, "Editor"));
+    assert(map.bind_keys([a, b], 11, "Workspace"));
+    map.matches_for(contexts, [a], matches);
+    assert(!matches.pending && matches.exact.len == 1 && matches.exact[0].index == 0);
+    // Unbinding action 12 on [a, c] must not suppress live action 13 on [a, c].
+    assert(map.bind_keys([a, c], 13, "Editor"));
+    assert(map.bind_keys([a, c], 12, "Editor", kgpui::BindingMode.Unbind));
+    map.matches_for(contexts, [a], matches);
+    assert(matches.pending);
+    var all_offers: kgpui::KeyCandidate[>..<] = [];
+    map.possible_next(contexts, [], all_offers);
+    assert(all_offers.len >= 2);
 }

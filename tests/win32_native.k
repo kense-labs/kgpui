@@ -15,6 +15,7 @@ fn main() {
     // 1) Pure UTF-8 <-> UTF-16LE codec checks (BMP, CJK, emoji surrogate pairs, invalid surrogates).
     check_utf16("");
     check_utf16("kgpui Windows");
+    check_utf16("café naïve");
     check_utf16("中文测试 — Win32");
     check_utf16("Rocket 🚀✨ OK");
     var back: u8[>..] = [];
@@ -43,6 +44,8 @@ fn main() {
     assert(readback.entries.len == 1);
     let e = readback.entries[0];
     assert(readback.bytes[e.start..e.end] == "kgpui Win32 剪贴板 🚀");
+    // Unconditional write_clipboard_text also succeeds.
+    assert(win32::write_clipboard_text(item));
 
     // Restore original clipboard cleanly if it held text.
     if had_saved { let ignored = win32::write_clipboard_text(saved); }
@@ -73,6 +76,18 @@ fn main() {
     let hmenu = win32::build_win32_menu(bar);
     assert(hmenu != 0 && win32::menu_item_count(hmenu) == 2);
     assert(win32::destroy_win32_menu(hmenu));
+    assert(!win32::destroy_win32_menu(0) && win32::menu_item_count(0) == -1);
+    // Dock/popup menu with disabled submenu and Services placeholder.
+    var dock = kgpui::MenuBar { dock: true, .. };
+    let dsub = dock.add_menu(-1, "More", true);
+    assert(dsub >= 0 && dock.add_menu_action(dsub, "Open", 301) >= 0);
+    let hpop = win32::build_win32_menu(dock);
+    assert(hpop != 0 && win32::menu_item_count(hpop) == 1 && win32::destroy_win32_menu(hpop));
+    var svc = kgpui::MenuBar { .. };
+    let sm = svc.add_menu(-1, "App");
+    assert(sm >= 0 && svc.add_services(sm, "Services") >= 0);
+    let hsvc = win32::build_win32_menu(svc);
+    assert(hsvc != 0 && win32::destroy_win32_menu(hsvc));
 
     // 6) 64-bit action IDs (> 65535): raw build_win32_menu rejects silent 16-bit truncation,
     // while build_win32_menu_mapped maps 16-bit WM_COMMAND IDs bijectively back to 64-bit actions.
@@ -87,6 +102,8 @@ fn main() {
     assert(win32::resolve_win32_command(mapped, 1) == 1000001);
     assert(win32::resolve_win32_command(mapped, 2) == 4503599627370497);
     assert(win32::resolve_win32_command(mapped, 0) == 0 && win32::resolve_win32_command(mapped, 3) == 0);
+    // Rebuilding over an active Win32Menu cleanly destroys the previous HMENU.
+    assert(win32::build_win32_menu_mapped(bar, mapped));
     assert(win32::destroy_win32_menu_mapped(mapped) && mapped.hmenu == 0);
 
     print("Win32 native UTF-16, clipboard sequence guard, display/geometry, visibility and HMENU passed");

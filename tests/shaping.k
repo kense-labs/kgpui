@@ -35,5 +35,17 @@ fn main() {
         if shaped { assert(run.glyphs.len == 2); }
     }
     assert(f.shape_latin("", run) && run.glyphs.len == 0 && run.width == 0);
+    // Canonical NFD->NFC cluster composition (when composite glyph exists) and original_scalars fallback.
+    let accent, accent_ok = kgpui::truetype(embed_file("fallback.ttf"));
+    assert(accent_ok);
+    let nfd = [65 as u8, 0xcc, 0x81];
+    var units: kgpui::NormalScalar[>..<] = [];
+    assert(accent.original_scalars(nfd, units) && units.len == 2);
+    var with_aacute = accent;
+    // Format-12 cmap mapping U+00C1 (193) -> glyph 1.
+    let c1_map = [0 as u8, 12, 0, 0, 0, 0, 0, 28, 0, 0, 0, 0, 0, 0, 0, 1,
+                  0, 0, 0, 193, 0, 0, 0, 193, 0, 0, 0, 1];
+    with_aacute.mapping = c1_map;
+    assert(with_aacute.mapped_scalars(nfd, units) && units.len == 1 && units[0].cp == 193);
     print("OpenType Latin substitutions, positioning and byte clusters passed");
 }

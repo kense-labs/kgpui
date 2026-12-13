@@ -18,12 +18,12 @@ fn clear_raster_cache(scene: Scene&) {
 fn begin_raster(scene: Scene&, version: i64, bytes: i64) -> i64 {
     block {
         let tile = scene.shadow_tiles.get(version);
-        if tile && tile + bytes <= scene.shadow_pixels.len {
-            scene.bytes.append(scene.shadow_pixels[tile..tile + bytes]);
+        if tile && tile.length == bytes && tile.start + bytes <= scene.shadow_pixels.len {
+            scene.bytes.append(scene.shadow_pixels[tile.start..tile.start + bytes]);
             return -1;
         }
     }
-    if bytes + scene.shadow_pixels.len > 16777216 || scene.shadow_tiles.count >= 1024 {
+    if bytes <= 16777216 && (bytes + scene.shadow_pixels.len > 16777216 || scene.shadow_tiles.count >= 1024) {
         scene.clear_raster_cache();
     }
     let start = scene.shadow_pixels.len;
@@ -31,8 +31,13 @@ fn begin_raster(scene: Scene&, version: i64, bytes: i64) -> i64 {
     start
 }
 fn finish_raster(scene: Scene&, version: i64, start: i64) {
-    let stored = scene.shadow_tiles.insert(version, start);
+    let length = scene.shadow_pixels.len - start;
     scene.bytes.append(scene.shadow_pixels[start..]);
+    if length <= 16777216 {
+        let stored = scene.shadow_tiles.insert(version, RasterTile { start, length });
+    } else {
+        scene.shadow_pixels.resize(start, 0);
+    }
 }
 fn raster_pixel(scene: Scene&, idx: i64, ink: Color, alpha: u8) {
     scene.shadow_pixels[idx] = ink.r;

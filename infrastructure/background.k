@@ -1,6 +1,7 @@
 namespace background;
 import channel;
 import dictionary;
+import os;
 
 // Worker messages contain flat copies, never references into the UI store.
 // Join all producers before releasing the channel in the UI owner.
@@ -52,13 +53,20 @@ fn preferred(turn: i64) -> Priority {
     Priority.User
 }
 fn take<T, Q, R>(ports: Ports<T, Q, R>, turn: i64) -> Request<T, Q> {
+    let first = preferred(turn);
+    var spins = 0;
     loop {
-        for priority in [preferred(turn), Priority.User, Priority.Normal, Priority.Idle] {
-            let task_item, ok = channel::try_recv(ports.lane(priority));
-            if ok == 1 { return task_item; }
+        let task_item, ok = channel::try_recv(ports.lane(first));
+        if ok == 1 { return task_item; }
+        for priority in [Priority.User, Priority.Normal, Priority.Idle] {
+            if priority == first { continue; }
+            let next_item, found = channel::try_recv(ports.lane(priority));
+            if found == 1 { return next_item; }
         }
         // A peer can consume the last item after another lane was scanned.
-        // This worker still owns a permit, so at least one item remains.
+        // Back off cooperatively instead of burning a full core while racing.
+        spins++;
+        if spins >= 16 { sleep_ms(if spins >= 64 { 1 } else { 0 }); }
     }
 }
 // A successful step has already published the reply. Hosts may signal the

@@ -39,5 +39,17 @@ fn main() {
     }
     assert(image.revision == revision && kgpui::image_revision(image.pixels) == pixels);
     assert(image.sample_image(239999).index == 4 && image.sample_image(240000).index == 0);
+    // Verify all 14 VP8L predictor modes and color transform without cross-channel carry.
+    let l:  i64 = 0xff204060;
+    let t:  i64 = 0xff406080;
+    let tl: i64 = 0xff102030;
+    let tr: i64 = 0xff507090;
+    assert(kgpui::ll_predict(0, l, t, tl, tr) == 0xff000000);
+    assert(kgpui::ll_predict(5, l, t, tl, tr) == kgpui::ll_average(kgpui::ll_average(l, tr), t));
+    assert(kgpui::ll_predict(7, l, t, tl, tr) == 0xff305070);
+    assert(kgpui::ll_predict(10, l, t, tl, tr) == kgpui::ll_average(kgpui::ll_average(l, tl), kgpui::ll_average(t, tr)));
+    assert(kgpui::ll_predict(12, l, t, tl, tr) == 0xff5080b0);
+    assert(kgpui::ll_predict(13, l, t, tl, tr) == 0xff406890);
+    assert((kgpui::ll_color(0xff102030, 0x00202020) & 0xff00ff00) == 0xff002000);
     print(data.len, " truncated WebP inputs, invalid chunks and atomic replacement passed");
 }

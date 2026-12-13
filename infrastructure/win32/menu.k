@@ -36,65 +36,73 @@ fn menu_item_count(hmenu: u64) -> i64 {
     win_i32_1(system.menu_item_count, hmenu)
 }
 
-// Materialize a validated kgpui::MenuBar into a Win32Menu with 16-bit WM_COMMAND mapping.
-fn build_win32_menu_mapped(bar: kgpui::MenuBar&, out: Win32Menu&) -> bool {
-    if out.hmenu != 0 { let ignored = destroy_win32_menu_mapped(out); }
-    if !load_win32() || !bar.valid_menu() { return false; }
+fn build_win32_menu_inner(bar: kgpui::MenuBar&, mapped: bool, out: Win32Menu&) -> u64 {
+    if !load_win32() || !bar.valid_menu() { return 0; }
+    if !mapped {
+        for item in bar.items {
+            match item.kind {
+                Action => { if item.action <= 0 || item.action > 65535 { return 0; } },
+                _ => {},
+            }
+        }
+    }
     let root = if bar.dock { win_u64_0(system.create_popup) } else { win_u64_0(system.create_menu) };
-    if root == 0 { return false; }
+    if root == 0 { return 0; }
+    var keep = false;
+    defer {
+        if !keep {
+            if mapped { out.command_actions.clear(); }
+            let ignored = destroy_win32_menu(root);
+        }
+    }
     var handles: u64[>..<] = [];
     handles.resize(bar.items.len, 0);
     var wide: u8[>..] = [];
     for i in bar.items.len {
         let item = bar.items[i];
         let parent_menu = if item.parent < 0 { root } else { handles[item.parent] };
-        if parent_menu == 0 { out.command_actions.clear(); let ignored = destroy_win32_menu(root); return false; }
+        if parent_menu == 0 { return 0; }
         match item.kind {
             Separator => {
-                if win_i32_4(system.append_menu_w, parent_menu, MF_SEPARATOR, 0, 0) == 0 {
-                    out.command_actions.clear();
-                    let ignored = destroy_win32_menu(root);
-                    return false;
-                }
+                if win_i32_4(system.append_menu_w, parent_menu, MF_SEPARATOR, 0, 0) == 0 { return 0; }
             },
             Submenu => {
                 let sub = win_u64_0(system.create_popup);
                 if sub == 0 || !utf8_to_utf16le(bar.bytes[item.start..item.end], wide) {
                     if sub != 0 { let ignored = destroy_win32_menu(sub); }
-                    out.command_actions.clear();
-                    let ignored = destroy_win32_menu(root);
-                    return false;
+                    return 0;
                 }
                 var flags = MF_POPUP;
                 if item.options.disabled { flags |= MF_GRAYED; }
                 if win_i32_4(system.append_menu_w, parent_menu, flags, sub, ffi::slice_ptr(wide)) == 0 {
                     let ignored = destroy_win32_menu(sub);
-                    out.command_actions.clear();
-                    let ignored = destroy_win32_menu(root);
-                    return false;
+                    return 0;
                 }
                 handles[i] = sub;
             },
             Action => {
-                if out.command_actions.len >= 65535 || !utf8_to_utf16le(bar.bytes[item.start..item.end], wide) {
-                    out.command_actions.clear();
-                    let ignored = destroy_win32_menu(root);
-                    return false;
-                }
-                out.command_actions.push(item.action);
-                let cmd_id = out.command_actions.len as u64;
+                if (mapped && out.command_actions.len >= 65535) || !utf8_to_utf16le(bar.bytes[item.start..item.end], wide) { return 0; }
+                let cmd_id = if mapped {
+                    out.command_actions.push(item.action);
+                    out.command_actions.len as u64
+                } else { item.action as u64 };
                 var flags = MF_STRING;
                 if item.options.disabled { flags |= MF_GRAYED; }
                 if item.options.checked { flags |= MF_CHECKED; }
-                if win_i32_4(system.append_menu_w, parent_menu, flags, cmd_id, ffi::slice_ptr(wide)) == 0 {
-                    out.command_actions.clear();
-                    let ignored = destroy_win32_menu(root);
-                    return false;
-                }
+                if win_i32_4(system.append_menu_w, parent_menu, flags, cmd_id, ffi::slice_ptr(wide)) == 0 { return 0; }
             },
             Services => {},
         }
     }
+    keep = true;
+    root
+}
+
+// Materialize a validated kgpui::MenuBar into a Win32Menu with 16-bit WM_COMMAND mapping.
+fn build_win32_menu_mapped(bar: kgpui::MenuBar&, out: Win32Menu&) -> bool {
+    if out.hmenu != 0 { let ignored = destroy_win32_menu_mapped(out); }
+    let root = build_win32_menu_inner(bar, true, out);
+    if root == 0 { return false; }
     out.hmenu = root;
     true
 }
@@ -102,60 +110,6 @@ fn build_win32_menu_mapped(bar: kgpui::MenuBar&, out: Win32Menu&) -> bool {
 // Materialize a validated kgpui::MenuBar into a raw HMENU (rejects actions > 65535
 // to prevent silent Win32 16-bit WM_COMMAND truncation; use build_win32_menu_mapped for 64-bit IDs).
 fn build_win32_menu(bar: kgpui::MenuBar&) -> u64 {
-    if !load_win32() || !bar.valid_menu() { return 0; }
-    for item in bar.items {
-        match item.kind {
-            Action => { if item.action <= 0 || item.action > 65535 { return 0; } },
-            _ => {},
-        }
-    }
-    let root = if bar.dock { win_u64_0(system.create_popup) } else { win_u64_0(system.create_menu) };
-    if root == 0 { return 0; }
-    var handles: u64[>..<] = [];
-    handles.resize(bar.items.len, 0);
-    var wide: u8[>..] = [];
-    for i in bar.items.len {
-        let item = bar.items[i];
-        let parent_menu = if item.parent < 0 { root } else { handles[item.parent] };
-        if parent_menu == 0 { let ignored = destroy_win32_menu(root); return 0; }
-        match item.kind {
-            Separator => {
-                if win_i32_4(system.append_menu_w, parent_menu, MF_SEPARATOR, 0, 0) == 0 {
-                    let ignored = destroy_win32_menu(root);
-                    return 0;
-                }
-            },
-            Submenu => {
-                let sub = win_u64_0(system.create_popup);
-                if sub == 0 || !utf8_to_utf16le(bar.bytes[item.start..item.end], wide) {
-                    if sub != 0 { let ignored = destroy_win32_menu(sub); }
-                    let ignored = destroy_win32_menu(root);
-                    return 0;
-                }
-                var flags = MF_POPUP;
-                if item.options.disabled { flags |= MF_GRAYED; }
-                if win_i32_4(system.append_menu_w, parent_menu, flags, sub, ffi::slice_ptr(wide)) == 0 {
-                    let ignored = destroy_win32_menu(sub);
-                    let ignored = destroy_win32_menu(root);
-                    return 0;
-                }
-                handles[i] = sub;
-            },
-            Action => {
-                if !utf8_to_utf16le(bar.bytes[item.start..item.end], wide) {
-                    let ignored = destroy_win32_menu(root);
-                    return 0;
-                }
-                var flags = MF_STRING;
-                if item.options.disabled { flags |= MF_GRAYED; }
-                if item.options.checked { flags |= MF_CHECKED; }
-                if win_i32_4(system.append_menu_w, parent_menu, flags, item.action as u64, ffi::slice_ptr(wide)) == 0 {
-                    let ignored = destroy_win32_menu(root);
-                    return 0;
-                }
-            },
-            Services => {},
-        }
-    }
-    root
+    var unused = Win32Menu { .. };
+    build_win32_menu_inner(bar, false, unused)
 }

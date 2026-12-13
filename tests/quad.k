@@ -128,8 +128,33 @@ fn main() {
     let huge = kgpui::Rect { 0, 0, 4096, 4096 };
     q = kgpui::PaintQuad { bounds: huge, background: kgpui::solid_background(kgpui::gray(255)), .. };
     assert(scene.paint_quad(huge, q, 31) && scene.bytes.len == bytes);
-    assert(!scene.paint_quad(huge, q, 32, 1, 0.5));
-    assert(scene.paint_quad(mask, q, 32, 1, 0.5));
-    assert(scene.paint_quad(mask, q, 33, 1, 0) && scene.commands.len == 4);
+    // Solid translucent, unrounded solid border, and uniform rounded solid quads
+    // avoid CPU pixel rasterization and work at 4K/Retina dimensions.
+    assert(scene.paint_quad(huge, q, 32, 1, 0.5) && scene.bytes.len == bytes);
+    assert(scene.commands[scene.commands.len - 1].opacity == 0.5);
+    let huge_border = kgpui::PaintQuad { bounds: huge, background: kgpui::solid_background(kgpui::gray(0), 0), widths: kgpui::uniform_border(2), border: kgpui::rgba(kgpui::gray(200), 0.75), .. };
+    let before_border = scene.commands.len;
+    assert(scene.paint_quad(huge, huge_border, 34) && scene.bytes.len == bytes && scene.commands.len == before_border + 4);
+    let huge_rounded = kgpui::PaintQuad { bounds: huge, corners: kgpui::uniform_corners(8), background: kgpui::solid_background(kgpui::gray(128), 0.6), .. };
+    assert(scene.paint_quad(huge, huge_rounded, 35) && scene.bytes.len == bytes);
+    // 4K/Retina quad with BOTH solid fill and border (unrounded + rounded inset Stroke + over-thick fallback).
+    let huge_both = kgpui::PaintQuad { bounds: huge, background: kgpui::solid_background(kgpui::gray(40), 0.9), widths: kgpui::uniform_border(2), border: kgpui::rgba(kgpui::gray(220), 1), .. };
+    let before_both = scene.commands.len;
+    assert(scene.paint_quad(huge, huge_both, 37) && scene.bytes.len == bytes && scene.commands.len == before_both + 5);
+    let huge_round_both = kgpui::PaintQuad { bounds: huge, corners: kgpui::uniform_corners(8), background: kgpui::solid_background(kgpui::gray(40), 0.9), widths: kgpui::uniform_border(4), border: kgpui::rgba(kgpui::gray(220), 1), .. };
+    let before_rb = scene.commands.len;
+    assert(scene.paint_quad(huge, huge_round_both, 38) && scene.bytes.len == bytes && scene.commands.len == before_rb + 2);
+    assert(scene.commands[before_rb + 1].rect == kgpui::Rect { 2, 2, 4092, 4092 });
+    let huge_thick = kgpui::PaintQuad { bounds: huge, corners: kgpui::uniform_corners(8), background: kgpui::solid_background(kgpui::gray(0), 0), widths: kgpui::uniform_border(4096), border: kgpui::rgba(kgpui::gray(220), 1), .. };
+    assert(scene.paint_quad(huge, huge_thick, 39) && scene.bytes.len == bytes);
+    // Huge clipped finite rect must not overflow float-to-int span bounds.
+    let giant = kgpui::Rect { -500000, -500000, 1000000, 1000000 };
+    let giant_q = kgpui::PaintQuad { bounds: giant, corners: kgpui::uniform_corners(4), background: kgpui::solid_background(kgpui::gray(90), 1), .. };
+    assert(scene.paint_quad(kgpui::Rect { 0, 0, 8, 8 }, giant_q, 40));
+    // Non-vectorized huge rasters still respect the 4M-pixel raster cap.
+    let huge_pattern = kgpui::PaintQuad { bounds: huge, background: kgpui::pattern_slash(kgpui::rgba(kgpui::gray(255), 0.5), 3, 4), .. };
+    assert(!scene.paint_quad(huge, huge_pattern, 36));
+    let before_zero = scene.commands.len;
+    assert(scene.paint_quad(mask, q, 33, 1, 0) && scene.commands.len == before_zero);
     print("Metal quad samples, 282 split renders, alpha, device snapping, clipping and image keys passed");
 }

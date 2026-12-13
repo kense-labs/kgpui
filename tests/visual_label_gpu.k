@@ -196,5 +196,20 @@ fn main() {
     assert(scene.rasterize_label(0, font, 1, 1));
     assert(scene.rasterize_label(1, font, 2, 1));
     assert(scene.bytes[..6] == "אבOA" && scene.bytes[6..20006] == scene.bytes[20006..]);
+    // Built-in ui::font ellipsis fallback + Paint.Path (fill polygon & rotating polyline) + visual_key.
+    assert(host.begin_frame(tree, []));
+    scene.reset();
+    scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+    scene.label(first, kgpui::Rect { 0, 0, 32, 24 }, kgpui::gray(255), "VeryLongTruncatedLabel", 0, true, true);
+    scene.label(first, kgpui::Rect { 0, 24, 2, 24 }, kgpui::gray(255), "TooNarrow", 0, true, true);
+    scene.path(second, kgpui::Rect { 0, 50, 40, 40 }, kgpui::gray(255), [kgpui::Point { 0, -10 }, kgpui::Point { 10, 10 }, kgpui::Point { -10, 10 }], 0);
+    scene.path(second, kgpui::Rect { 50, 50, 40, 40 }, kgpui::gray(200), [kgpui::Point { -8, 0 }, kgpui::Point { 8, 0 }], 2, 1.0);
+    assert(host.finish_frame(scene, images, 0.25));
+    var ed = kgpui::Editor { .. };
+    var lay = kgpui::TextLayout { .. };
+    assert(ed.load_text("AאבB") && lay.shape_line(ed, [0 as f32, 10, 30, 20, 20, 10, 30, 40], 20));
+    assert(desktop::visual_key(lay, ed, gfx::scancode("Right") as i32, 0));
+    assert(!desktop::visual_key(lay, ed, gfx::scancode("Right") as i32, gfx::MOD_CTRL));
+    assert(!desktop::visual_key(lay, ed, gfx::scancode("A") as i32, 0));
     print("Coupled axes, variable TrueType and CFF2, RTL atlas, warm reuse, GPU pixels, bitmap equivalence and semantic bytes passed");
 }

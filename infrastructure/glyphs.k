@@ -29,32 +29,36 @@ fn cache_glyph(images: Images&, face: kgpui::TrueTypeFace, id: i64, stamp: kgpui
     if stamp.key < 0 { return empty, false; }
     let hit = images.tiles.get(stamp.key);
     if hit {
-        images.pages[hit.page].used = images.frame;
+        if hit.page >= 0 { images.pages[hit.page].used = images.frame; }
         images.glyphs.hits++;
         return hit, true;
     }
     var bitmap = kgpui::StrokeMask { .. };
     let offset, valid = face.glyph_mask(id, stamp, scale, ATLAS_SIDE, bitmap);
     if !valid { return empty, false; }
-    // Reserve a slot even for spaces so the metadata cache stays bounded.
-    let slot = kgpui::atlas_placement(images.pages, ATLAS_SIDE, max(1, bitmap.width), max(1, bitmap.height), images.frame);
+    // Zero-width glyphs (e.g. spaces) need no atlas pixels and must not
+    // evict a live 512x512 texture sheet.
+    if bitmap.width == 0 {
+        let tile = Tile { -1, kgpui::Rect { 0, 0, 0, 0 }, offset };
+        if images.tiles.count < 4096 { let added = images.tiles.insert(stamp.key, tile); }
+        return tile, true;
+    }
+    let slot = kgpui::atlas_placement(images.pages, ATLAS_SIDE, bitmap.width, bitmap.height, images.frame);
     if slot.page < 0 { return empty, false; }
     if slot.recycle {
         images.clear_page(slot.page);
         images.glyphs.recycled++;
     }
-    if bitmap.width > 0 {
-        var handle = images.sheets[slot.page];
-        if handle.id == 0 {
-            handle = gfx::texture2d(ATLAS_SIDE, ATLAS_SIDE);
-            if handle.id == 0 { return empty, false; }
-            images.sheets[slot.page] = handle;
-        }
-        let region = gfx::Region { x: slot.x as i32, y: slot.y as i32, w: bitmap.width as i32, h: bitmap.height as i32, d: 1 };
-        if !gfx::update_texture(handle, region, bitmap.rgba) { return empty, false; }
-        images.glyphs.uploads++;
-        images.glyphs.bytes += bitmap.rgba.len;
+    var handle = images.sheets[slot.page];
+    if handle.id == 0 {
+        handle = gfx::texture2d(ATLAS_SIDE, ATLAS_SIDE);
+        if handle.id == 0 { return empty, false; }
+        images.sheets[slot.page] = handle;
     }
+    let region = gfx::Region { x: slot.x as i32, y: slot.y as i32, w: bitmap.width as i32, h: bitmap.height as i32, d: 1 };
+    if !gfx::update_texture(handle, region, bitmap.rgba) { return empty, false; }
+    images.glyphs.uploads++;
+    images.glyphs.bytes += bitmap.rgba.len;
     let tile = Tile { slot.page, kgpui::Rect { slot.x, slot.y, bitmap.width, bitmap.height }, offset };
     images.pages[slot.page] = slot.next;
     let added = images.tiles.insert(stamp.key, tile);

@@ -60,6 +60,8 @@ fn paint_label_rows(ui: Elements&, record: ElementRecord, scene: Scene&, mask: R
         let cut = span.more && row + 1 == rows;
         if span.start == span.end && !cut { continue; }
         let line = Rect { box.x, top + height * row, box.w, height };
+        if line.y + line.h <= clip.y { continue; }
+        if line.y >= clip.y + clip.h { break; }
         let bytes = text[span.start..span.end];
         let right = e.alignment == TextAlign.Right;
         if cut {

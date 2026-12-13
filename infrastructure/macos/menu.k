@@ -21,7 +21,7 @@ fn receive_command(target: u64, command: u64, sender: u64) {
     }
     let tag = get(sender, "tag") as! i64;
     if tag < TAG_STEP || flag0(system.msg, sender, selector("isEnabled")) == 0 { return; }
-    if tag / TAG_STEP == dock_epoch { dock_events.push(tag); return; }
+    if tag / TAG_STEP == dock_epoch { if dock_events.len < 4096 { dock_events.push(tag); } return; }
     if tag / TAG_STEP != installed { return; }
     // Standard Edit commands belong to the responder of an open native panel.
     if command != selector("kgpuiCommand:") {
@@ -32,7 +32,7 @@ fn receive_command(target: u64, command: u64, sender: u64) {
                 flag3(system.msg, app, selector("sendAction:to:from:"), command, recipient, sender) != 0 { return; }
         }
     }
-    menu_events.push(tag);
+    if menu_events.len < 4096 { menu_events.push(tag); }
 }
 fn menu_selector(role: kgpui::MenuRole) -> u64 {
     match role {

@@ -181,6 +181,7 @@ fn main() {
         true
     });
     assert(canvas_drawn == 1 && ui.describe_elements(tree, drv.state, sem) && sem.nodes.len > 0);
+    let _ = drv.simulate_move(app, tree, keymap, contexts, router, 40, 40) { sig => kgpui::EventReply { .. } };
     assert(kgpui::focus_handle(11).blur(drv.state) && drv.state.focus == 0);
     toggles.release_state(store);
 

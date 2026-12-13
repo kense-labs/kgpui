@@ -17,6 +17,17 @@ fn main() {
     assert(!p.init_platform(400, 260, 9.0));
     assert(p.init_platform(400, 260, 2.0));
     assert(p.physical_width() == 800 && p.physical_height() == 520);
+    assert(!p.set_viewport(0, 200, 1) && !p.set_viewport(400, 200, 10));
+    assert(p.set_viewport(480, 300, 1.5) && p.physical_width() == 720 && p.physical_height() == 450);
+    assert(p.set_viewport(400, 260, 2.0));
+    p.set_appearance(true);
+    assert(p.appearance == kgpui::WindowAppearance.Dark);
+    p.set_appearance(false);
+    assert(p.appearance == kgpui::WindowAppearance.Light);
+    p.set_reduced_motion(true);
+    assert(p.reduced_motion);
+    p.set_reduced_motion(false);
+    assert(!p.reduced_motion);
 
     // 2. IME composition lifecycle + cross-field & blur isolation
     assert(!p.ime_start(12, 11, editor));
@@ -31,6 +42,10 @@ fn main() {
     assert(p.ime_commit(11, 11, "中文", editor));
     assert(!editor.composing && !p.ime_active && editor.text == "Hello 中文");
 
+    assert(!p.ime_cancel(editor));
+    assert(p.ime_start(11, 11, editor));
+    assert(p.ime_preedit(11, 11, "cancelme", editor) && editor.composing);
+    assert(p.ime_cancel(editor) && !p.ime_active && !editor.composing && editor.text == "Hello 中文");
     // Blur cancels active composition cleanly
     assert(p.ime_start(11, 11, editor));
     assert(p.ime_preedit(11, 11, "wip", editor));
@@ -53,8 +68,9 @@ fn main() {
     assert(p.file_drop_push("设计稿.png"));
     assert(!p.file_drop_push(""));
     assert(p.file_drop_finish() == 2);
-    assert(p.file_name_at(0) == "report.pdf" && p.file_name_at(1) == "设计稿.png");
-    assert(!p.files.active);
+    assert(p.file_name_at(0) == "report.pdf" && p.file_name_at(1) == "设计稿.png" && p.file_name_at(-1) == "" && p.file_name_at(2) == "");
+    assert(!p.files.active && !p.file_move(1, 2, 12) && !p.file_drop_begin(1, 2, 12) && p.file_drop_finish() == 0 && !p.file_leave());
+    assert(p.file_enter(10, 10, 12) && p.file_leave() && !p.files.active);
 
     // 5. Multi-touch 2-finger pinch & rotate via kgpui::Touches
     var c1 = browser::touch_event(touches, tree, state, kgpui::TouchPhase.Begin, 10, 80, 40);
@@ -68,9 +84,16 @@ fn main() {
     let _ = browser::touch_event(touches, tree, state, kgpui::TouchPhase.Cancel, 11, -1, -1);
     assert(touches.points.len == 0);
 
-    // 6. IME candidate rect clamping
+    // 6. IME candidate rect clamping & host command emitters
     let clamped = browser::clamp_ime_rect(kgpui::Rect { -10, 250, 500, 40 }, p.viewport);
     assert(clamped.x == 0 && clamped.y == 250 && clamped.w == 400 && clamped.h == 10);
+    let clamped_hi = browser::clamp_ime_rect(kgpui::Rect { 999, 999, -5, -5 }, p.viewport);
+    assert(clamped_hi.x == 400 && clamped_hi.y == 260 && clamped_hi.w == 0 && clamped_hi.h == 0);
+    browser::emit_cursor(kgpui::CursorStyle.PointingHand);
+    browser::emit_ime_rect(kgpui::Rect { 10, 20, 2, 18 }, p.viewport);
+    browser::emit_clipboard("");
+    browser::emit_title("");
+    browser::emit_title("kgpui");
 
     // 7. Base64 field decode helper
     var dec: u8[>..<] = [];

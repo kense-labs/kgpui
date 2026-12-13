@@ -155,6 +155,7 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
             if (disposed) return;
             err?.preventDefault?.();
             crashRecoveries++;
+            const wasReady = slot.ready;
             const job = slot.job;
             slot.busy = false;
             slot.job = null;
@@ -166,10 +167,12 @@ export function createWorkerPool(wasmModuleOrBytes, { maxWorkers = 2 } = {}) {
                     job.reject(new Error(err?.message || "Worker crashed"));
                 }
             }
-            if (!disposed && (queue.length > 0 || slots.length === 0)) {
-                slots.push(spawnSlot());
-                pump();
+            if (!wasReady && !job) {
+                const startErr = new Error(err?.message || "Worker startup failed");
+                while (queue.length > 0) queue.shift().reject(startErr);
+                return;
             }
+            if (!disposed && queue.length > 0) pump();
         };
         if (wasmModuleOrBytes instanceof WebAssembly.Module) {
             worker.postMessage({ type: "init", module: wasmModuleOrBytes });

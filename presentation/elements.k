@@ -113,6 +113,7 @@ root struct Elements {
     listeners:        EventListener[>..<],
     action_listeners: ActionListener[>..<],
     metrics:          ClusterMetric[>..<], offsets: i64[>..<],
+    mounted_revision: i64, mounted_signature: u64, active_flags: u8[>..],
     failed:           bool, records: ElementRecord[>..<], bytes: u8[>..<],
 }
 fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", name: const u8[:] = "") -> i64 {
@@ -332,8 +333,16 @@ fn mount_elements_with<F>(ui: Elements&, tree: Tree&, state: State&, viewport: R
         if valid { valid = F(&draft) && ui.matches_tree(draft); }
         valid
     };
-    if committed && prior_hover != 0 {
-        for t in tree.targets { if t.id == prior_hover && t.enabled { state.hover = prior_hover; break; } }
+    if committed {
+        ui.mounted_revision = tree.revision;
+        ui.mounted_signature = tree.signature;
+        if prior_hover != 0 {
+            let found = tree.ids.get(prior_hover);
+            if found {
+                let target = tree.nodes[found].target;
+                if target >= 0 && tree.targets[target].enabled { state.hover = prior_hover; }
+            }
+        }
     }
     committed
 }
@@ -345,6 +354,8 @@ fn render_elements<F>(ui: Elements&, tree: Tree&, state: State&, viewport: Rect)
     F(&draft);
     if !draft.mount_elements(tree, state, viewport) { return false; }
     ui.failed = false;
+    ui.mounted_revision = draft.mounted_revision;
+    ui.mounted_signature = draft.mounted_signature;
     ui.records.clear();
     ui.records.append(draft.records);
     ui.publish_ids(draft);
@@ -389,6 +400,7 @@ fn element_fill(e: Element, state: State, within: bool = false, dragging_over: b
 }
 fn matches_tree(ui: Elements&, tree: Tree&) -> bool {
     if ui.failed || ui.records.len == 0 || tree.nodes.len != ui.records.len { return false; }
+    if ui.mounted_revision > 0 && ui.mounted_revision == tree.revision && ui.mounted_signature == tree.signature { return true; }
     for i in ui.records.len {
         if ui.records[i].element.id != tree.nodes[i].id || ui.records[i].parent != tree.nodes[i].parent { return false; }
     }
@@ -426,9 +438,28 @@ fn describe_elements(ui: Elements&, tree: Tree&, state: State, snapshot: Semanti
 fn paint_elements(ui: Elements&, tree: Tree&, state: State, scene: Scene&, scale: f32 = 1, drag: DragSession = DragSession { .. }) -> bool {
     ui.paint_elements_with(tree, state, scene, scale, drag) { canvas, index, node => true }
 }
+fn mark_ancestor_path(tree: Tree&, flags: u8[>..]&, id: i64, bit: u8) {
+    if id <= 0 { return; }
+    let found = tree.ids.get(id);
+    guard found else { return; }
+    var cur: i64 = found;
+    while cur >= 0 {
+        let n = tree.nodes[cur];
+        if !n.active || n.hidden { break; }
+        flags[cur] = flags[cur] | bit;
+        cur = n.parent;
+    }
+}
 fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene&, scale: f32 = 1, drag: DragSession = DragSession { .. }) -> bool {
     if !ui.matches_tree(tree) || !is_finite(scale) || scale <= 0 || scale > 8 { return false; }
     scene.reset();
+    ui.active_flags.clear();
+    ui.active_flags.resize(tree.nodes.len, 0);
+    mark_ancestor_path(tree, ui.active_flags, state.hover, 1);
+    mark_ancestor_path(tree, ui.active_flags, state.capture, 2);
+    mark_ancestor_path(tree, ui.active_flags, state.focus, 4);
+    let drag_active = drag.phase == DragPhase.Active && drag.over_id > 0;
+    if drag_active { mark_ancestor_path(tree, ui.active_flags, drag.over_id, 8); }
     var pending: BorderPass[>..<] = [];
     var keys = DecorationKeys { .. };
     for i in tree.order {
@@ -451,30 +482,31 @@ fn paint_elements_with<F>(ui: Elements&, tree: Tree&, state: State, scene: Scene
             for j in start..scene.commands.len { scene.commands[j].opacity *= e.alpha; }
             continue;
         }
+        let bits = ui.active_flags[i];
         var visual = state;
-        if (e.has_hover || e.has_pressed) && state.hover != 0 && tree.contains_target(e.id, state.hover) { visual.hover = e.id; }
-        if e.has_pressed && state.capture != 0 && tree.contains_target(e.id, state.capture) { visual.capture = e.id; }
-        let within = e.has_within && state.focus != 0 && tree.contains_target(e.id, state.focus);
-        let dragging_over = e.has_drag_over && drag.is_drag_over(tree, e.id, e.drag_over_kind);
+        if (e.has_hover || e.has_pressed) && (bits & 1) != 0 { visual.hover = e.id; }
+        if e.has_pressed && (bits & 2) != 0 { visual.capture = e.id; }
+        let within = e.has_within && (bits & 4) != 0;
+        let dragging_over = e.has_drag_over && drag_active && (bits & 8) != 0 && (e.drag_over_kind == 0 || drag.kind == e.drag_over_kind);
         var grp_hover = false;
         if e.has_group_hover && state.hover != 0 {
             let g = tree.group_ancestor(i, e.group_hover_target);
-            if g >= 0 && tree.contains_target(tree.nodes[g].id, state.hover) { grp_hover = true; }
+            if g >= 0 && (ui.active_flags[g] & 1) != 0 { grp_hover = true; }
         }
         var grp_active = false;
         if e.has_group_active && state.capture != 0 && state.hover != 0 {
             let g = tree.group_ancestor(i, e.group_active_target);
-            if g >= 0 && tree.contains_target(tree.nodes[g].id, state.capture) && tree.contains_target(tree.nodes[g].id, state.hover) { grp_active = true; }
+            if g >= 0 && (ui.active_flags[g] & 3) == 3 { grp_active = true; }
         }
         var grp_focus = false;
         if e.has_group_focus && state.focus != 0 {
             let g = tree.group_ancestor(i, e.group_focus_target);
-            if g >= 0 && tree.contains_target(tree.nodes[g].id, state.focus) { grp_focus = true; }
+            if g >= 0 && (ui.active_flags[g] & 4) != 0 { grp_focus = true; }
         }
         var grp_drag = false;
-        if e.has_group_drag && drag.phase == DragPhase.Active {
+        if e.has_group_drag && drag_active && (e.group_drag_kind == 0 || drag.kind == e.group_drag_kind) {
             let g = tree.group_ancestor(i, e.group_drag_target);
-            if g >= 0 && drag.is_drag_over(tree, tree.nodes[g].id, e.group_drag_kind) { grp_drag = true; }
+            if g >= 0 && (ui.active_flags[g] & 8) != 0 { grp_drag = true; }
         }
         let fill = e.element_fill(visual, within, dragging_over, grp_hover, grp_active, grp_focus, grp_drag);
         if !fill.is_transparent() {

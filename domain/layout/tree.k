@@ -67,10 +67,14 @@ root struct Tree {
     rules:            Rule[>..<],
     tracks:           Track[>..<],
     clusters:         ClusterMetric[>..<],
-    pinned:           bool,
+    pinned:           bool, deferred_start: i64, revision: i64, signature: u64,
     scopes:           Scope[>..<],
     nodes:            Node[>..<], ids: dictionary<i64, i64>,
     order:            i64[>..<], targets: Target[>..<],
+}
+
+fn tree_sig_mix(h: u64, id: i64, parent: i64) -> u64 {
+    ((h ^ (id as u64)) * 1099511628211 ^ ((parent + 2) as u64)) * 1099511628211
 }
 
 // Indices are local to this tree. IDs persist across rebuilds.
@@ -86,6 +90,8 @@ fn add(tree: Tree&, parent: i64, id: i64, style: Style) -> i64 {
         tree.nodes[index].previous = tree.nodes[parent].tail;
         tree.nodes[parent].tail = index;
     }
+    tree.revision++;
+    tree.signature = tree_sig_mix(tree.signature, id, parent);
     index
 }
 // Percent gaps contribute zero when measuring an indefinite axis.
@@ -641,33 +647,83 @@ fn set_offset(tree: Tree&, index: i64, requested: f32) {
     let offset = clamp(requested, 0.0, root.limit);
     if offset == root.offset { return; }
     tree.nodes[index].offset = offset;
-    if tree.pinned {
-        let viewport = tree.nodes[0].bounds;
-        tree.layout_geometry(viewport);
+    if !tree.pinned {
+        var previous = -1;
+        var mask = root.mask;
+        var x: f32 = 0;
+        var y: f32 = 0;
+        for k in root.begin + 1..root.end {
+            let i = tree.order[k];
+            let parent = tree.nodes[i].parent;
+            if parent != previous {
+                previous = parent;
+                let p = tree.nodes[parent];
+                let s = p.style;
+                let r = p.bounds;
+                mask = s.child_mask(r, p.mask);
+                let horizontal = scrolls_x(s);
+                x = r.x - (if horizontal { physical(p.style, p.offset) } else { 0.0 });
+                y = r.y - (if horizontal { 0.0 } else { physical(p.style, p.offset) });
+            }
+            tree.nodes[i].bounds.x = x + tree.nodes[i].local_x;
+            tree.nodes[i].bounds.y = y + tree.nodes[i].local_y;
+            tree.nodes[i].mask = mask;
+            let target = tree.nodes[i].target;
+            if target >= 0 { tree.targets[target].bounds = intersection(tree.nodes[i].bounds, mask); }
+        }
         return;
     }
-    var previous = -1;
-    var mask = root.mask;
-    var x: f32 = 0;
-    var y: f32 = 0;
-    for k in root.begin + 1..root.end {
+    let viewport = tree.nodes[0].bounds;
+    var moved: bool[>..] = [];
+    moved.resize(tree.nodes.len, false);
+    moved[index] = true;
+    for k in root.begin + 1..tree.order.len {
         let i = tree.order[k];
-        let parent = tree.nodes[i].parent;
-        if parent != previous {
-            previous = parent;
-            let p = tree.nodes[parent];
-            let s = p.style;
-            let r = p.bounds;
-            mask = s.child_mask(r, p.mask);
-            let horizontal = scrolls_x(s);
-            x = r.x - (if horizontal { physical(p.style, p.offset) } else { 0.0 });
-            y = r.y - (if horizontal { 0.0 } else { physical(p.style, p.offset) });
+        let cur = tree.nodes[i];
+        let parent = cur.parent;
+        let pin = cur.pin;
+        if pin.width > 0 {
+            if !moved[pin.anchor] && (parent < 0 || !moved[parent]) { continue; }
+            let next_bounds = anchored(tree.nodes[parent].bounds, tree.nodes[pin.anchor].bounds, pin.width, pin.height, pin.gap);
+            let final_bounds = if cur.anchor.active {
+                resolve_anchor(viewport, Point { next_bounds.x, next_bounds.y }, Size { next_bounds.w, next_bounds.h }, cur.anchor)
+            } else { next_bounds };
+            let next_mask = if cur.defer_paint { viewport } else { tree.nodes[parent].style.child_mask(tree.nodes[parent].bounds, tree.nodes[parent].mask) };
+            tree.nodes[i].bounds = final_bounds;
+            tree.nodes[i].mask = next_mask;
+            moved[i] = true;
+            if cur.target >= 0 { tree.targets[cur.target].bounds = intersection(final_bounds, next_mask); }
+            continue;
         }
-        tree.nodes[i].bounds.x = x + tree.nodes[i].local_x;
-        tree.nodes[i].bounds.y = y + tree.nodes[i].local_y;
-        tree.nodes[i].mask = mask;
-        let target = tree.nodes[i].target;
-        if target >= 0 { tree.targets[target].bounds = intersection(tree.nodes[i].bounds, mask); }
+        if parent < 0 || !moved[parent] { continue; }
+        let p = tree.nodes[parent];
+        let s = p.style;
+        let r = p.bounds;
+        let next_mask = if cur.defer_paint { viewport } else { s.child_mask(r, p.mask) };
+        let horizontal = scrolls_x(s);
+        let ox = r.x - (if horizontal { physical(p.style, p.offset) } else { 0.0 });
+        let oy = r.y - (if horizontal { 0.0 } else { physical(p.style, p.offset) });
+        if cur.anchor.active {
+            if !cur.anchor.has_point {
+                let raw_x = ox + cur.local_x;
+                let raw_y = oy + cur.local_y;
+                let next_bounds = resolve_anchor(viewport, Point { raw_x, raw_y }, Size { cur.bounds.w, cur.bounds.h }, cur.anchor);
+                tree.nodes[i].bounds = next_bounds;
+                tree.nodes[i].mask = next_mask;
+                moved[i] = true;
+                if cur.target >= 0 { tree.targets[cur.target].bounds = intersection(next_bounds, next_mask); }
+            } else if next_mask != cur.mask {
+                tree.nodes[i].mask = next_mask;
+                moved[i] = true;
+                if cur.target >= 0 { tree.targets[cur.target].bounds = intersection(cur.bounds, next_mask); }
+            }
+            continue;
+        }
+        tree.nodes[i].bounds.x = ox + cur.local_x;
+        tree.nodes[i].bounds.y = oy + cur.local_y;
+        tree.nodes[i].mask = next_mask;
+        moved[i] = true;
+        if cur.target >= 0 { tree.targets[cur.target].bounds = intersection(tree.nodes[i].bounds, next_mask); }
     }
 }
 
@@ -714,6 +770,7 @@ fn emit_subtree(tree: Tree&, root: i64, viewport: Rect, scope: i64, pending: Def
                 tree.nodes[i].bounds = anchored(tree.nodes[parent].bounds, anchor.bounds, pin.width, pin.height, pin.gap);
             }
             if i == root && root > 0 { tree.nodes[i].mask = viewport; }
+            let raw_origin = Point { tree.nodes[i].bounds.x, tree.nodes[i].bounds.y };
             if !hidden && tree.nodes[i].anchor.active {
                 let b = tree.nodes[i].bounds;
                 tree.nodes[i].bounds = resolve_anchor(viewport, Point { b.x, b.y }, Size { b.w, b.h }, tree.nodes[i].anchor);
@@ -728,8 +785,10 @@ fn emit_subtree(tree: Tree&, root: i64, viewport: Rect, scope: i64, pending: Def
             if n.parent >= 0 {
                 let p = tree.nodes[n.parent];
                 let horizontal = scrolls_x(p.style);
-                tree.nodes[i].local_x = n.bounds.x - p.bounds.x + (if horizontal { physical(p.style, p.offset) } else { 0.0 });
-                tree.nodes[i].local_y = n.bounds.y - p.bounds.y + (if horizontal { 0.0 } else { physical(p.style, p.offset) });
+                let ref_x = if n.anchor.active && !n.anchor.has_point { raw_origin.x } else { n.bounds.x };
+                let ref_y = if n.anchor.active && !n.anchor.has_point { raw_origin.y } else { n.bounds.y };
+                tree.nodes[i].local_x = ref_x - p.bounds.x + (if horizontal { physical(p.style, p.offset) } else { 0.0 });
+                tree.nodes[i].local_y = ref_y - p.bounds.y + (if horizontal { 0.0 } else { physical(p.style, p.offset) });
             }
             if n.active && (n.tab.group || n.tab.index != 0) { custom_tabs = true; }
             if n.interactive && n.active && !n.invisible {
@@ -778,6 +837,7 @@ fn layout_geometry(tree: Tree&, viewport: Rect) {
     var pending: DeferredNode[>..<] = [];
     var seq = 0;
     tree.emit_subtree(0, viewport, scope, pending, seq, custom_tabs);
+    tree.deferred_start = tree.order.len;
     while pending.len > 0 {
         var best = 0;
         for k in 1..pending.len {
@@ -909,6 +969,8 @@ fn rebuild<F>(tree: Tree&, state: State&, viewport: Rect) -> bool {
     tree.nodes.append(draft.nodes);
     tree.scopes.append(draft.scopes);
     for i in tree.nodes.len { let added = tree.ids.insert(tree.nodes[i].id, i); }
+    tree.revision++;
+    tree.signature = draft.signature;
     tree.layout(viewport);
     state.focus = 0;
     state.hover = 0;

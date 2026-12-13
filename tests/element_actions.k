@@ -123,6 +123,7 @@ fn main() {
     var ws_ctx = kgpui::KeyContexts { .. };
     assert(ws_ui.render_elements(ws_tree, state, vp) { draft =>
         let r = draft.child(-1, kgpui::div(1).track_focus());
+        assert(draft.key_context(r, ""));
         assert(draft.key_context(r, "  Editor   mode=normal  "));
     });
     assert(ws_tree.build_key_contexts(1, ws_ctx));

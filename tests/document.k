@@ -17,4 +17,9 @@ fn main() {
         assert(!kgpui::raster_svg(image, xml, 4, 4));
         assert(image.len == 8 && image[0] == 191 && image[6] == 191);
     }
+    // XML decl, comment, title text, comma-separated viewBox, rotate transform, polygon/polyline/line shapes.
+    assert(kgpui::raster_svg(image, "<?xml version='1.0'?><!-- c --><svg viewBox='0,0,8,8'><title>icon</title><g transform='rotate(90 4 4)'><polygon points='1,1 7,1 4,7' fill='red'/><polyline points='1,1 7,7' fill='none' stroke='blue' stroke-width='1'/><line x1='0' y1='4' x2='8' y2='4' stroke='green' stroke-width='1'/></g></svg>", 8, 8));
+    assert(image.len == 256);
+    assert(!kgpui::raster_svg(image, "<!-- unterminated", 4, 4));
+    assert(!kgpui::raster_svg(image, "<?xml unterminated", 4, 4));
 }

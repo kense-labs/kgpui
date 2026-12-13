@@ -28,6 +28,16 @@ fn grapheme_natural_width(text: const u8[:], pos: i64, font_size: f32) -> f32 {
     font_size * 0.6
 }
 
+fn offset_at_or_after(offsets: const i64[:], value: i64) -> i64 {
+    var lo = 0;
+    var hi = offsets.len;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if offsets[mid] < value { lo = mid + 1; } else { hi = mid; }
+    }
+    lo
+}
+
 // Compute run advances within a line span [span_start, span_end) using measured
 // ClusterMetric widths when available, or font-scaled natural widths (never
 // stretching text across an oversized container).
@@ -45,6 +55,8 @@ fn styled_span_widths(
     widths.clear();
     if text.len == 0 || runs.len == 0 || span_end <= span_start { return; }
     let fs = if font_size > 0 { font_size } else { 14.0 };
+    let has_metrics = metrics.len > 0 && offsets.len == metrics.len;
+    var ci = if has_metrics { offset_at_or_after(offsets, span_start) } else { 0 };
     var raw:   f32[>..<] = [];
     var total: f32       = 0;
     for r in runs {
@@ -52,10 +64,11 @@ fn styled_span_widths(
         let b = min(r.end, span_end);
         var w: f32 = 0;
         if b > a {
-            if metrics.len > 0 && offsets.len == metrics.len {
-                for ci in metrics.len {
-                    let c_start = offsets[ci];
-                    if c_start >= a && c_start < b { w += max(0.0, metrics[ci].width); }
+            if has_metrics {
+                while ci < metrics.len && offsets[ci] < a { ci++; }
+                while ci < metrics.len && offsets[ci] < b {
+                    w += max(0.0, metrics[ci].width);
+                    ci++;
                 }
             } else {
                 var pos = a;
@@ -105,8 +118,10 @@ fn paint_styled_text(ui: Elements&, record: ElementRecord, scene: Scene&, mask: 
             LabelRange { start, end, next <= text.len }
         };
         if span.end <= span.start { continue; }
-        styled_span_widths(text, runs, span.start, span.end, metrics, offsets, e.font_size, box.w, widths);
         let row_y = top + height * row;
+        if row_y + height <= clip.y { continue; }
+        if row_y >= clip.y + clip.h { break; }
+        styled_span_widths(text, runs, span.start, span.end, metrics, offsets, e.font_size, box.w, widths);
         var x = box.x;
         for i in runs.len {
             let r = runs[i];
@@ -116,20 +131,18 @@ fn paint_styled_text(ui: Elements&, record: ElementRecord, scene: Scene&, mask: 
             if b <= a || w <= 0 { continue; }
             let span_rect = Rect { x, row_y, w, height };
             if r.style.has_background && r.style.bg_alpha > 0 {
-                scene.draw(clip, span_rect, r.style.background, Paint.Fill { 2 });
-                if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = r.style.bg_alpha * e.alpha; }
+                // paint_elements_with multiplies all emitted commands by e.alpha.
+                scene.draw(clip, span_rect, r.style.background, Paint.Fill { 2 }, r.style.bg_alpha);
             }
             let ink = if r.style.has_color { r.style.color } else { e.ink };
             let weight = if r.style.weight > 0 { r.style.weight } else { e.weight };
             scene.label(clip, span_rect, ink, text[a..b], e.font_size, true, false, rtl, weight, false);
             if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = e.ink_alpha; }
             if (r.style.underline || e.has_underline) && height >= 2 {
-                scene.draw(clip, Rect { x, row_y + height - 2, w, 1 }, ink, Paint.Fill { 0 });
-                if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = e.ink_alpha; }
+                scene.draw(clip, Rect { x, row_y + height - 2, w, 1 }, ink, Paint.Fill { 0 }, e.ink_alpha);
             }
             if (r.style.strikethrough || e.has_line_through) && height >= 2 {
-                scene.draw(clip, Rect { x, row_y + height / 2, w, 1 }, ink, Paint.Fill { 0 });
-                if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = e.ink_alpha; }
+                scene.draw(clip, Rect { x, row_y + height / 2, w, 1 }, ink, Paint.Fill { 0 }, e.ink_alpha);
             }
             x += w;
         }

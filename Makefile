@@ -270,6 +270,18 @@ formal-browser:
 formal-wasm-platform:
 	@test "$$($(Z3) verification/WasmPlatform.smt2)" = "$$(printf 'unsat\nunsat\nunsat\nunsat')"
 
+.PHONY: formal-quad-border
+formal-quad-border:
+	@test "$$($(Z3) verification/QuadBorder.smt2)" = "$$(printf 'unsat\nunsat')"
+
+.PHONY: formal-shadow-span
+formal-shadow-span:
+	@test "$$($(Z3) verification/ShadowSpan.smt2)" = "$$(printf 'unsat\nunsat')"
+
+.PHONY: formal-quad-interior
+formal-quad-interior:
+	@test "$$($(Z3) verification/QuadInterior.smt2)" = "$$(printf 'unsat\nunsat\nunsat')"
+
 .PHONY: wasm
 wasm: browser-accessibility browser-composition
 	@mkdir -p target

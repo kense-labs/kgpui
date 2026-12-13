@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 **kgpui** is a pure-K GUI framework engineered as a seamless replacement for Rust GPUI, with zero Rust GPUI dependency. It ships a complete application runtime, Flexbox/Grid layout engine, deferred & anchored overlays, contextual keymaps & action dispatch, in-app drag and drop, rich/interactive text, Unicode 17 shaping & editing, multi-window orchestration, accessibility, and opt-in native adapters for macOS (Metal + AppKit), Windows (Direct3D 12 + Win32), and Web (WASI + Chromium).
 
-The core consists of **218 pure-K library modules** organized in a strict 4-layer DDD architecture (`domain` → `application` / `presentation` → opt-in `infrastructure`), mechanically enforced by [verification/layers.k](verification/layers.k) and backed by **88 TLA+ formal models** and **21 Z3 SMT proofs**. See the full [Rust GPUI Parity & Enterprise GA Matrix](docs/GPUI_PARITY_GA.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+The core consists of **218 pure-K library modules** organized in a strict 4-layer DDD architecture (`domain` → `application` / `presentation` → opt-in `infrastructure`), mechanically enforced by [verification/layers.k](verification/layers.k) and backed by **90 TLA+ formal models** and **25 Z3 SMT proofs**. See the full [Rust GPUI Parity & Enterprise GA Matrix](docs/GPUI_PARITY_GA.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Run the counter
 
@@ -567,8 +567,8 @@ Verified with K v0.4.1 across macOS (Apple Silicon Metal + AppKit), Windows 11 (
 make check                                      # 218-module layer boundaries, isolated probes, format --check
 make test                                       # 96 unit suites, browser snapshots, Unicode 17 & image corpora
 make desktop                                    # 48 GPU pixel-readback, multi-window & example smoke tests
-make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # All 88 TLA+ formal models
-make formal-overlay formal-drag formal-styled-text formal-win32 formal-browser formal-wasm-platform # Z3 SMT proofs (21 targets total)
+make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # All 90 TLA+ formal models
+make formal-overlay formal-drag formal-styled-text formal-win32 formal-browser formal-wasm-platform formal-quad-border formal-shadow-span formal-quad-interior # Z3 SMT proofs (24 targets / 25 .smt2 files)
 make bench                                      # Performance benchmarks
 
 # Native & Enterprise WebAssembly platform suites
@@ -580,7 +580,7 @@ make wasm-core                                  # All 113 wasm32-wasip1 unit, sn
 k --debug tests/win32_native.k
 ```
 
-The [tests](tests) include full-stack enterprise E2E tests ([enterprise_e2e.k](tests/enterprise_e2e.k), [enterprise_e2e_gpu.k](tests/enterprise_e2e_gpu.k), [wasm_e2e.k](tests/wasm_e2e.k), [wasm_worker.k](tests/wasm_worker.k), [browser_platform.k](tests/browser_platform.k)), self-contained browser host & Web Worker pool runtimes ([infrastructure/browser/host.js](infrastructure/browser/host.js), [infrastructure/browser/worker.js](infrastructure/browser/worker.js)), Unicode 17 conformance corpora (19,338 line breaks, 861,948 BiDi cases, 1,094,978 normalization checks), TIFF/BMP/ICO/WebP/GIF/PNG/JPEG/APNG reference corpora, and GPU pixel readbacks. The [verification suite](verification) provides 88 TLA+ models and 21 Z3 SMT real/integer/floating-point arithmetic proofs.
+The [tests](tests) include full-stack enterprise E2E tests ([enterprise_e2e.k](tests/enterprise_e2e.k), [enterprise_e2e_gpu.k](tests/enterprise_e2e_gpu.k), [wasm_e2e.k](tests/wasm_e2e.k), [wasm_worker.k](tests/wasm_worker.k), [browser_platform.k](tests/browser_platform.k)), self-contained browser host & Web Worker pool runtimes ([infrastructure/browser/host.js](infrastructure/browser/host.js), [infrastructure/browser/worker.js](infrastructure/browser/worker.js)), Unicode 17 conformance corpora (19,338 line breaks, 861,948 BiDi cases, 1,094,978 normalization checks), TIFF/BMP/ICO/WebP/GIF/PNG/JPEG/APNG reference corpora, and GPU pixel readbacks — verified at **100.00%** browser JS V8 line coverage (`940/940`), **>99.3%** core K coverage, **97.62%** Windows Win32 coverage, and **97.36%** macOS AppKit/Metal coverage. The [verification suite](verification) provides 90 TLA+ models and 25 Z3 SMT real/integer/floating-point arithmetic proofs (52 `check-sat` obligations, all `unsat`).
 
 ## License
 

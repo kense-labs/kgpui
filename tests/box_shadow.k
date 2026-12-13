@@ -146,5 +146,17 @@ fn main() {
         let value = field.shadow_alpha(14.5 + i, 42);
         assert(value <= field.shadow_alpha(15.5 + i, 42) && value == field.shadow_alpha(57.5 - i, 42));
     }
+    // Verify image_rgba rejects mismatched version/dimensions for an existing key,
+    // and raster_cache does not retain >16 MB tiles in shadow_pixels.
+    let px = [255 as u8, 0, 0, 255];
+    assert(scene.image_rgba(clip, kgpui::Rect { 0, 0, 1, 1 }, 500, 1, 1, 1, px));
+    assert(!scene.image_rgba(clip, kgpui::Rect { 0, 0, 1, 1 }, 500, 2, 1, 1, px));
+    var big_scene = kgpui::Scene { .. };
+    let start = big_scene.begin_raster(999, 16777220);
+    assert(start == 0 && big_scene.shadow_pixels.len == 16777220);
+    big_scene.finish_raster(999, start);
+    assert(big_scene.shadow_pixels.len == 0 && !big_scene.shadow_tiles.contains(999));
+    let giant_box = kgpui::Rect { -500000, -500000, 1000000, 1000000 };
+    assert(scene.paint_drop_shadows(kgpui::Rect { 0, 0, 8, 8 }, giant_box, square, [edge], 35));
     print("Box shadow coverage, corners, spread, clipping, collapse and transactional cache passed");
 }

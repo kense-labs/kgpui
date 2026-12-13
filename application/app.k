@@ -12,8 +12,7 @@ root struct App<G> {
     animation_epoch_ms: i64,
 }
 fn open_window<G>(app: App<G>&, root: i64) -> Entity<Window> {
-    if app.stopped { return Entity<Window> { .. }; }
-    assert(root > 0);
+    if app.stopped || root <= 0 { return Entity<Window> { .. }; }
     let handle = allocate(app.entries, app.free, Window { root: root, repaint: true, .. });
     let activated = app.activate_window(handle);
     handle

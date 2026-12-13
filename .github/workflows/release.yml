@@ -22,7 +22,7 @@ env:
 
 jobs:
   formal:
-    name: Formal Proofs (88 TLA+ & 21 Z3)
+    name: Formal Proofs (90 TLA+ & 25 Z3)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -39,16 +39,16 @@ jobs:
           sudo apt-get install -y -qq z3
           curl -fsSL -o /tmp/tla2tools.jar "https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar"
 
-      - name: Run all 88 TLA+ models (TLC)
+      - name: Run all 90 TLA+ models (TLC)
         run: make formal TLA2TOOLS_JAR=/tmp/tla2tools.jar
 
-      - name: Run all 21 Z3 SMT proofs
+      - name: Run all 25 Z3 SMT proofs
         run: |
           make formal-revision formal-icon formal-pnm formal-spring formal-animation \
                formal-color formal-scroll formal-list formal-tab formal-opacity \
                formal-weight formal-label formal-flex formal-margins formal-listeners \
                formal-overlay formal-drag formal-styled-text formal-win32 formal-browser \
-               formal-wasm-platform
+               formal-wasm-platform formal-quad-border formal-shadow-span formal-quad-interior
 
   verify-linux:
     name: Verify Linux x64 (Layers, Format, 96 Units & Corpora)
@@ -270,9 +270,10 @@ jobs:
 
           - **Enterprise WebAssembly Target (`kgpui.browser` + `infrastructure/browser/{host,worker}.js`)**: zero-dependency browser host runtime (JSPI `stream` single-instance with `AbortSignal` & `command` fallback modes, compact `KGPB` v1 binary scene codec `encode_scene_binary`/`presentBinary` with pixel-exact text parity, Canvas 2D HiDPI painter with `clearRect`/BoxShadow/texture GC/monotonic `loadAsset`, incremental keyed ARIA DOM reconciler, `browser_platform.k` for latched-field IME/monotonic clipboard/OS file drop/multi-touch/CSS cursor/ResizeObserver/appearance), plus off-main-thread Web Worker pool (`worker.js`) with bounded concurrency, hard active cancellation, `init_error` safety, and `worker.onerror` auto-recovery.
           - **First-Principles Core & Win32 Hardening**: real `ClusterMetric` measured advances & multi-line wrapping in `StyledText`/`InteractiveText`, visual-occlusion-aware `find_drop_target` + preserved `Cancelled` drag events, normalized `KeyContexts` chord stability, `GlobalCell` automatic dead-slot compaction, and Win32 `Win32Menu` 16-bit `WM_COMMAND` bijection + `GlobalSize` / `MoveWindow` hardening.
+          - **Cross-Platform Performance, Reliability & Coverage Hardening (v1.1.2)**: zero-byte GPU `Paint.Fill` for solid quads, 4K/Retina GPU vector fallback (disjoint 4-strip borders & inset strokes), ~45% faster bit-exact `box_shadow` flat-span fill with float-domain pre-clamping, `O(D)` ancestor bitmasks & FNV-1a tree-signature cache verification, bounded `Editor` undo history & incremental splice reindexing, `Keymap` descendant backtracking & `Unbind`/`Disable` suppression, deadlock-free multi-window wire framing & monotonic `Desktop` asset upload fast-paths, leak-free `defer` Win32 FFI cleanup, and transactional zero-copy WebAssembly `host.js`/`worker.js` hardening with **100.00%** JS V8 coverage (`940/940`), **>99.3%** core K coverage, **97.62%** Win32 coverage, and **97.36%** macOS AppKit/Metal coverage.
 
           ## Verification (CI-Verified)
-          - **Formal Proofs**: 88 TLA+ models (TLC, 0 errors) + 21 Z3 SMT proofs (`unsat`), including `WasmRuntime`, `BrowserAssetCache`, `WasmWorkerPool`, `BrowserImeClipboard`, `BrowserPublication`, `BrowserProtocol.smt2`, and `WasmPlatform.smt2`.
+          - **Formal Proofs**: 90 TLA+ models (TLC, 0 errors) + 25 Z3 SMT proofs (`unsat`), including `DesktopAssetCache`, `KeymapPrecedence`, `QuadBorder.smt2`, `ShadowSpan.smt2`, `QuadInterior.smt2`, `WasmRuntime`, `BrowserAssetCache`, `WasmWorkerPool`, `BrowserImeClipboard`, `BrowserPublication`, `BrowserProtocol.smt2`, and `WasmPlatform.smt2`.
           - **Cross-Platform CI**: 218-module layer boundaries, formatting, 96 unit suites, Unicode 17 & image reference corpora on Linux x64, AppKit native suite on macOS ARM64, Win32 native suite on Windows x64, and full WebAssembly CI (all 113 `wasm32-wasip1` unit/snapshot/Unicode 17/image corpora suites + real Chromium E2E across `stream@1x`, `command@1x`, HiDPI `stream@2x`, Web Worker pool, IME, clipboard, file drop, multi-touch & CDP AXTree).
           - **Real Hardware GPU E2E**: Verified on Apple Silicon (Metal + AppKit + WASI/Chromium) and NVIDIA RTX 4090 Windows 11 (Direct3D 12 + Console Session 1 multi-window).
           EOF

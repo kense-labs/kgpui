@@ -85,5 +85,27 @@ fn main() {
     });
     assert(ui.highlights.len == prev_hl);
 
+    // 5) Opacity on StyledText must NOT double-multiply highlight bg_alpha (must be bg_alpha * alpha, not bg_alpha * alpha^2).
+    let op_hl = [kgpui::TextHighlight { 0, 4, kgpui::HighlightStyle { has_background: true, background: kgpui::rgb(0x22c55e).ink, bg_alpha: 0.8, .. } }];
+    assert(ui.render_elements(tree, state, vp) { draft =>
+        let root = draft.child(-1, kgpui::div(1).w(200).h(40).opacity(0.5));
+        let lbl = draft.child(root, kgpui::div(2).w(200).h(24).text_color(kgpui::white()), "code");
+        assert(draft.styled_text(lbl, op_hl));
+    });
+    assert(ui.paint_elements(tree, state, scene));
+    var checked_bg = false;
+    for cmd in scene.commands {
+        match cmd.paint {
+            Fill => {
+                if cmd.ink == kgpui::rgb(0x22c55e).ink {
+                    assert(cmd.opacity > 0.39 && cmd.opacity < 0.41);
+                    checked_bg = true;
+                }
+            },
+            _ => {},
+        }
+    }
+    assert(checked_bg);
+
     print("StyledText span partitioning, overlap merging, UTF-8 validation, InteractiveText hit-testing and rollback passed");
 }

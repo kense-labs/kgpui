@@ -354,6 +354,7 @@ export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = n
         applyCommand,
         requestClipboardRead,
         dispose() {
+            hostClipSeq++;
             for (const fn of cleanups) fn();
             cleanups.length = 0;
         },
@@ -361,27 +362,34 @@ export function bindPlatform({ canvas, imeInput = null, onEvent, onClipboard = n
 }
 
 function draw(ctx, fields, seconds, font) {
-    const [left, top, cw, ch, x, y, w, h, r, g, b] = fields.slice(0, 11).map(Number);
+    const left = +fields[0], top = +fields[1], cw = +fields[2], ch = +fields[3];
+    const x = +fields[4], y = +fields[5], w = +fields[6], h = +fields[7];
+    const r = +fields[8], g = +fields[9], b = +fields[10];
     const kind = fields[11];
-    const radius = Number(fields[12]);
+    const radius = +fields[12];
+    const bounded = kind === "fill" || kind === "image" || kind === "gradient" || kind === "ellipse";
+    const needsClip = !bounded || left > x || top > y || left + cw < x + w || top + ch < y + h;
     ctx.save();
     ctx.globalAlpha *= fields.opacity ?? 1;
-    ctx.beginPath();
-    ctx.rect(left, top, cw, ch);
-    ctx.clip();
-    ctx.fillStyle = ctx.strokeStyle = "rgb(" + [r, g, b].join(",") + ")";
+    if (needsClip) {
+        ctx.beginPath();
+        ctx.rect(left, top, cw, ch);
+        ctx.clip();
+    }
+    const rgb = `rgb(${r},${g},${b})`;
+    ctx.fillStyle = ctx.strokeStyle = rgb;
     ctx.beginPath();
     switch (kind) {
         case "image":
             ctx.drawImage(fields[12], x, y, w, h);
             break;
         case "path": {
-            const period = Number(fields[13]);
+            const period = +fields[13];
             ctx.translate(x + w / 2, y + h / 2);
             if (period > 0) ctx.rotate((seconds % period) * 2 * Math.PI / period);
-            ctx.moveTo(Number(fields[14]), Number(fields[15]));
+            ctx.moveTo(+fields[14], +fields[15]);
             for (let i = 16; i < fields.length; i += 2) {
-                ctx.lineTo(Number(fields[i]), Number(fields[i + 1]));
+                ctx.lineTo(+fields[i], +fields[i + 1]);
             }
             if (radius > 0) {
                 ctx.lineWidth = radius;
@@ -390,10 +398,10 @@ function draw(ctx, fields, seconds, font) {
             break;
         }
         case "gradient": {
-            const vertical = Number(fields[15]);
+            const vertical = +fields[15];
             const gradient = ctx.createLinearGradient(x, y, vertical ? x : x + w, vertical ? y + h : y);
-            gradient.addColorStop(0, ctx.fillStyle);
-            gradient.addColorStop(1, "rgb(" + fields.slice(12, 15).join(",") + ")");
+            gradient.addColorStop(0, rgb);
+            gradient.addColorStop(1, `rgb(${+fields[12]},${+fields[13]},${+fields[14]})`);
             ctx.fillStyle = gradient;
             ctx.fillRect(x, y, w, h);
             break;
@@ -594,6 +602,10 @@ export function createPainter(canvas, font = "14px system-ui") {
         for (const key of textures.keys()) {
             if (!used.has(key)) textures.delete(key);
         }
+        if (!animated && request) {
+            cancelAnimationFrame(request);
+            request = 0;
+        }
         render(performance.now());
     }
 
@@ -614,9 +626,8 @@ export function createPainter(canvas, font = "14px system-ui") {
         let pos = 12;
         const need = n => { if (pos + n > bytes.byteLength) throw new Error("Truncated KGPB frame"); };
 
-        prepareSurface();
-        display = [];
-        animated = false;
+        const nextDisplay = [];
+        let nextAnimated = false;
         const used = new Set();
 
         for (let i = 0; i < count; i++) {
@@ -673,8 +684,9 @@ export function createPainter(canvas, font = "14px system-ui") {
                     const period = view.getFloat32(pos + 4, true);
                     const pts = view.getUint32(pos + 8, true);
                     pos += 12;
+                    if (pts < 2 || pts > 1048576) throw new Error("Invalid KGPB path");
                     need(pts * 8);
-                    if (period > 0) animated = true;
+                    if (period > 0) nextAnimated = true;
                     fields.push("path", pw, period);
                     for (let p = 0; p < pts; p++) {
                         fields.push(view.getFloat32(pos, true), view.getFloat32(pos + 4, true));
@@ -703,10 +715,16 @@ export function createPainter(canvas, font = "14px system-ui") {
                     const byteLen = iw * ih * 4;
                     need(byteLen);
                     const texKey = `${key}/${ver}/${iw}/${ih}`;
-                    const rgba = new Uint8ClampedArray(bytes.slice(pos, pos + byteLen));
+                    let tex = textures.get(texKey);
+                    if (!tex) {
+                        const rgba = bytes.buffer instanceof ArrayBuffer
+                            ? new Uint8ClampedArray(bytes.buffer, bytes.byteOffset + pos, byteLen)
+                            : new Uint8ClampedArray(bytes.subarray(pos, pos + byteLen));
+                        tex = ensureTexture(texKey, iw, ih, rgba);
+                    }
                     pos += byteLen;
                     used.add(texKey);
-                    fields.push("image", ensureTexture(texKey, iw, ih, rgba));
+                    fields.push("image", tex);
                     break;
                 }
                 case 8: { // Text
@@ -728,10 +746,17 @@ export function createPainter(canvas, font = "14px system-ui") {
                 default:
                     throw new Error("Unknown KGPB tag " + tag);
             }
-            display.push(fields);
+            nextDisplay.push(fields);
         }
+        prepareSurface();
+        display = nextDisplay;
+        animated = nextAnimated;
         for (const key of textures.keys()) {
             if (!used.has(key)) textures.delete(key);
+        }
+        if (!animated && request) {
+            cancelAnimationFrame(request);
+            request = 0;
         }
         render(performance.now());
     }
@@ -824,17 +849,22 @@ export function mountAccessibility(container, onAction) {
     };
     container.addEventListener("click", onClick);
     container.addEventListener("input", onInput);
+    let lastHtml = null;
     return {
         update(html, restoreFocus = false) {
-            const tpl = document.createElement("template");
-            tpl.innerHTML = html;
-            reconcileChildren(container, tpl.content);
+            if (html !== lastHtml) {
+                lastHtml = html;
+                const tpl = document.createElement("template");
+                tpl.innerHTML = html;
+                reconcileChildren(container, tpl.content);
+            }
             if (restoreFocus) {
                 const target = container.querySelector("[data-focused]");
                 if (target && document.activeElement !== target) target.focus();
             }
         },
         dispose() {
+            lastHtml = null;
             container.removeEventListener("click", onClick);
             container.removeEventListener("input", onInput);
             container.innerHTML = "";
@@ -895,5 +925,19 @@ export function bindPointer(canvas, group, emit) {
         const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
         emit(0, ...coords(e), Math.round(e.deltaY * scale));
         e.preventDefault();
+    };
+    return {
+        dispose() {
+            canvas.onpointerdown = null;
+            canvas.onpointermove = null;
+            canvas.onpointerleave = null;
+            canvas.onpointerup = null;
+            canvas.onpointercancel = null;
+            canvas.onlostpointercapture = null;
+            canvas.onwheel = null;
+            group.onblur = null;
+            fingers.clear();
+            pointer = null;
+        },
     };
 }

@@ -30,6 +30,11 @@ fn main() {
     }
     assert(t.visual_move(e, true, true) && e.selection.anchor == 0 && e.selection.cursor == 1);
     assert(t.visual_move(e, true, true) && e.selection.anchor == 0 && e.selection.cursor == 2);
+    // Collapsing an active selection moves to its visual edge; clamping at boundary returns true.
+    assert(t.visual_move(e, true, false) && e.selection.anchor == e.selection.cursor);
+    assert(e.select_range(0, 2) && t.visual_move(e, false, false) && e.selection.anchor == 0 && e.selection.cursor == 0);
+    assert(t.visual_move(e, false, false) && e.selection.cursor == 0);
+    assert(e.select_range(0, 2));
     var scene = kgpui::Scene { .. };
     assert(t.paint_text(e, scene, kgpui::Point { 3, 5 }, kgpui::Rect { 0, 0, 100, 30 }, kgpui::gray(0), kgpui::gray(100), true));
     assert(scene.commands.len == 3 && scene.commands[0].rect.x == 3 && scene.commands[1].rect.x == 23);
@@ -83,6 +88,20 @@ fn measured_rows() {
 
     assert(t.hit_text(1, 0).index == 3 && t.hit_text(1, 21).index == 5);
     assert(t.hit_text(19, 0).index == 1 && t.hit_text(19, 21).index == 3);
+    // Scrolled paint_text over multi-line runs + focused caret at wrap edge + underline_marked_text.
+    assert(e.load_text("abcd\nefgh\nijkl"));
+    let wrapped = t.typeset(e, 40, 20) { cluster => 10.0 };
+    assert(wrapped && t.lines.len == 3);
+    assert(e.select_range(0, 14));
+    scene.reset();
+    assert(t.paint_text(e, scene, kgpui::Point { 0, 0 }, kgpui::Rect { 0, 20, 40, 20 }, kgpui::gray(0), kgpui::gray(80), false));
+    assert(scene.commands.len >= 2);
+    assert(e.select_range(4, 4));
+    scene.reset();
+    assert(t.paint_text(e, scene, kgpui::Point { 0, 0 }, kgpui::Rect { 0, 0, 40, 60 }, kgpui::gray(0), kgpui::gray(80), true, true));
+    assert(scene.commands.len >= 4);
+    assert(t.underline_marked_text(e, kgpui::Utf16Range { 1, 8 }, scene, kgpui::Point { 0, 0 }, kgpui::Rect { 0, 0, 40, 60 }, kgpui::gray(10)));
+    assert(!t.underline_marked_text(e, kgpui::Utf16Range { 2, 2 }, scene, kgpui::Point { 0, 0 }, kgpui::Rect { 0, 0, 40, 60 }, kgpui::gray(10)));
 }
 
 // Independent unit-width host. Compare crossing a wrap with resolving
@@ -133,6 +152,16 @@ fn contextual_rows() {
                 e.place_runs(rows, runs, edges);
                 for run in runs {
                     for i in 2 * run.start..2 * run.end { assert(expected[i] == edges[i]); }
+                }
+                if cases == 0 {
+                    var lay = kgpui::TextLayout { .. };
+                    assert(lay.shape_rows(e, rows, edges, 20));
+                    lay.runs.append(runs);
+                    var run_scene = kgpui::Scene { .. };
+                    assert(lay.paint_text(e, run_scene, kgpui::Point { .. }, kgpui::Rect { 0, 0, 100, 40 }, kgpui::gray(0), kgpui::gray(80), false));
+                    assert(run_scene.commands.len >= runs.len);
+                    run_scene.reset();
+                    assert(lay.paint_text(e, run_scene, kgpui::Point { .. }, kgpui::Rect { 0, 20, 100, 20 }, kgpui::gray(0), kgpui::gray(80), false));
                 }
                 cases++;
             }

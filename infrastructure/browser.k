@@ -97,6 +97,7 @@ fn encode_scene_binary(scene: kgpui::Scene&, out: u8[>..]&) -> bool {
                 out.push(if g.vertical { 1 } else { 0 });
             },
             Path p => {
+                if p.start < 0 || p.length < 2 || p.length > 1048576 || p.start + p.length > scene.points.len { out.clear(); return false; }
                 out.push(5);
                 binary::write_f32le(out, p.width);
                 binary::write_f32le(out, p.period);

@@ -66,5 +66,10 @@ fn main() {
         partial.positions = face.positions[..n];
         if partial.shape_script("لَاِ", run, "arab") { assert(run.width == 1000); }
     }
+    assert(kgpui::compose_arabic(0x627, 0x653) == 0x622 && kgpui::compose_arabic(0x627, 0x654) == 0x623);
+    assert(kgpui::compose_arabic(0x627, 0x655) == 0x625 && kgpui::compose_arabic(0x648, 0x654) == 0x624);
+    assert(kgpui::compose_arabic(0x64a, 0x654) == 0x626 && kgpui::compose_arabic(0x6d5, 0x654) == 0x6c0);
+    assert(kgpui::compose_arabic(0x6c1, 0x654) == 0x6c2 && kgpui::compose_arabic(0x6d2, 0x654) == 0x6d3);
+    assert(kgpui::compose_arabic(0x628, 0x654) == 0 && kgpui::compose_arabic(0x648, 0x655) == 0);
     print("Arabic forms, join controls, fallback, ligature components, contextual expansion, marks and truncation passed");
 }

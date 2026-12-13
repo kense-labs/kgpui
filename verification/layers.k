@@ -27,7 +27,7 @@ fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if file == "infrastructure/desktop.k" || file == "infrastructure/glyphs.k" { return dep == "gfx" || dep == "ui" || dep == "vec"; }
     if file == "infrastructure/browser.k" || file == "infrastructure/browser_accessibility.k" || file == "infrastructure/browser_platform.k" { return dep == "base64"; }
     if file == "infrastructure/image_loader.k" { return dep == "channel" || dep == "os" || dep == "std"; }
-    if file == "infrastructure/background.k" { return dep == "channel"; }
+    if file == "infrastructure/background.k" { return dep == "channel" || dep == "os"; }
     if file == "domain.k" { return starts(dep, "domain."); }
     if file == "application.k" { return dep == "domain" || starts(dep, "application."); }
     if file == "presentation.k" { return dep == "domain" || starts(dep, "presentation."); }

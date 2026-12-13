@@ -183,10 +183,17 @@ fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images:
         images.font_revision = fonts.revision;
     }
     let font = ui::font(ctx);
+    var has_clip = false;
+    var last_clip = kgpui::Rect { .. };
+    var stops: i64[>..] = [];
     for c in scene.commands {
         let r = c.rect;
         let ink = color(c.ink, c.opacity);
-        ui::push_scissor(ctx, box(c.clip));
+        if !has_clip || c.clip != last_clip {
+            ui::push_scissor(ctx, box(c.clip));
+            last_clip = c.clip;
+            has_clip = true;
+        }
         match c.paint {
             Fill f => ui::fill_rect(ctx, box(r), f.radius, ink),
             Stroke s => ui::stroke_rect(ctx, box(r), s.radius, s.width, ink),
@@ -221,19 +228,29 @@ fn render(ctx: ui::Context, scene: kgpui::Scene&, viewport: kgpui::Rect, images:
             Text t => {
                 let text = scene.bytes[t.start..t.start + t.length];
                 if fonts.faces.len > 0 {
+                    has_clip = false;
                     if images.draw_label(ctx, c, text, fonts) { continue; }
                     images.glyphs.fallbacks++;
+                    ui::push_scissor(ctx, box(c.clip));
+                    last_clip = c.clip;
+                    has_clip = true;
                 }
                 if t.ellipsis && ui::text_width(font, text) > r.w {
-                    var editor = kgpui::Editor { .. };
-                    if !editor.load_text(text) || ui::text_width(font, "…") > r.w { continue; }
+                    if !kgpui::valid_utf8(text) || ui::text_width(font, "…") > r.w { continue; }
+                    stops.clear();
+                    stops.push(0);
+                    var pos = 0;
+                    while pos < text.len {
+                        pos = kgpui::next_grapheme(text, pos);
+                        stops.push(pos);
+                    }
                     var lo = 0;
-                    var hi = editor.boundaries.len - 1;
+                    var hi = stops.len - 1;
                     while lo + 1 < hi {
                         let mid = lo + (hi - lo) / 2;
-                        if ui::text_width(font, str(text[..editor.boundaries[mid]], "…")) <= r.w { lo = mid; } else { hi = mid; }
+                        if ui::text_width(font, str(text[..stops[mid]], "…")) <= r.w { lo = mid; } else { hi = mid; }
                     }
-                    let fit = str(text[..editor.boundaries[lo]], "…");
+                    let fit = str(text[..stops[lo]], "…");
                     let fitted = ui::text_width(font, fit);
                     let box = ui::rect(r.x + kgpui::label_offset(r.w - fitted, t.left, t.right), r.y + (r.h - 20) / 2, fitted + 1, 20);
                     ui::draw_text(ctx, box, fit, font, ui::rgba(0, 0, 0, 0), ink);
@@ -529,6 +546,19 @@ fn finish_frame(host: Host&, scene: kgpui::Scene&, images: Images&, seconds: f64
 fn upload_asset(images: Images&, asset: kgpui::Asset, rgba: const u8[:]) -> bool {
     if asset.key <= 0 || asset.version < 0 || asset.width < 1 || asset.height < 1 ||
         asset.width > rgba.len / 4 / asset.height || asset.width * asset.height * 4 != rgba.len { return false; }
+    let existing = images.assets.get(asset.key);
+    if existing {
+        if asset.version < existing.version { return false; }
+        if asset.version == existing.version && existing.handle.id != 0 && existing.width == asset.width && existing.height == asset.height {
+            return true;
+        }
+        if existing.handle.id != 0 && existing.width == asset.width && existing.height == asset.height {
+            if !gfx::update_texture(existing.handle, rgba) { return false; }
+            let entry: Texture& = images.assets.get_or_insert(asset.key, Texture { .. });
+            entry.version = asset.version;
+            return true;
+        }
+    }
     let handle = gfx::texture2d(asset.width, asset.height);
     if handle.id == 0 { return false; }
     if !gfx::update_texture(handle, rgba) { gfx::release(handle); return false; }

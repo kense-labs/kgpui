@@ -2,6 +2,7 @@ import kgpui from "..";
 fn main() {
     var app = kgpui::App<i64> { .. };
     var models = kgpui::Store<i64> { .. };
+    assert(app.open_window(0).generation == 0 && app.open_window(-5).generation == 0);
     let a = app.open_window(1);
     let b = app.open_window(2);
     let model = models.create(1);

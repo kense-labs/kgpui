@@ -1,6 +1,9 @@
 namespace kgpui;
 import std;
 
+let MAX_HISTORY_STEPS = 4096;
+let MAX_HISTORY_BYTES = 16777216;
+
 // Cursor and selection positions are grapheme indices. History stores byte
 // deltas so a newly inserted combining mark can merge with an adjacent cluster.
 struct Selection { anchor: i64, cursor: i64 }
@@ -81,6 +84,95 @@ fn move_cursor(e: Editor&, forward: bool, extend: bool) {
     e.upstream = false;
     e.selection = Selection { if extend { s.anchor } else { at }, at };
 }
+fn reindex_splice(e: Editor&, start: i64, remove: i64, length: i64) {
+    e.paragraph_rtl.clear();
+    e.breaks.clear();
+    e.dictionary_ready = false;
+    e.revision++;
+    let old_len = e.boundaries.len;
+    let keep = max(1, boundary_at_or_after(e.boundaries, start));
+    let delta = length - remove;
+    var sync = boundary_at_or_after(e.boundaries, start + remove);
+    var mid_b: i64[>..] = [];
+    var mid_u: i64[>..] = [];
+    var at = e.boundaries[keep - 1];
+    var units = e.units[keep - 1];
+    var synced = false;
+    while at < e.text.len {
+        while sync < old_len && e.boundaries[sync] + delta < at { sync++; }
+        if at >= start + length && sync < old_len && e.boundaries[sync] + delta == at &&
+            at > 0 && e.text[at - 1] < 128 && e.text[at - 1] != 13 && e.text[at] < 128 && e.text[at] != 10 {
+            synced = true;
+            break;
+        }
+        let end = next_grapheme(e.text, at);
+        while at < end {
+            let cp, n = utf8_decode(e.text, at);
+            units += if cp > 65535 { 2 } else { 1 };
+            at += n;
+        }
+        mid_b.push(at);
+        mid_u.push(units);
+    }
+    if synced {
+        let unit_delta = units - e.units[sync];
+        let tail_start = sync + 1;
+        let tail = old_len - tail_start;
+        let dst = keep + mid_b.len;
+        let total = dst + tail;
+        if dst > tail_start {
+            e.boundaries.resize(total, 0);
+            e.units.resize(total, 0);
+            for i in tail {
+                let s_idx = tail_start + tail - 1 - i;
+                let d_idx = dst + tail - 1 - i;
+                e.boundaries[d_idx] = e.boundaries[s_idx] + delta;
+                e.units[d_idx] = e.units[s_idx] + unit_delta;
+            }
+        } else {
+            for i in tail {
+                let s_idx = tail_start + i;
+                let d_idx = dst + i;
+                e.boundaries[d_idx] = e.boundaries[s_idx] + delta;
+                e.units[d_idx] = e.units[s_idx] + unit_delta;
+            }
+            e.boundaries.resize(total, 0);
+            e.units.resize(total, 0);
+        }
+        for i in mid_b.len {
+            e.boundaries[keep + i] = mid_b[i];
+            e.units[keep + i] = mid_u[i];
+        }
+        return;
+    }
+    e.boundaries.resize(keep, 0);
+    e.units.resize(keep, 0);
+    e.boundaries.append(mid_b);
+    e.units.append(mid_u);
+}
+fn trim_history(e: Editor&) {
+    if e.history.len <= MAX_HISTORY_STEPS && e.bytes.len <= MAX_HISTORY_BYTES { return; }
+    var drop = 0;
+    while drop < e.history.len - 1 {
+        let remaining_steps = e.history.len - drop;
+        let remaining_bytes = e.bytes.len - e.history[drop].data;
+        if remaining_steps <= MAX_HISTORY_STEPS && remaining_bytes <= MAX_HISTORY_BYTES { break; }
+        drop++;
+    }
+    if drop == 0 { return; }
+    let byte_shift = e.history[drop].data;
+    let keep_steps = e.history.len - drop;
+    for i in keep_steps {
+        var item = e.history[drop + i];
+        item.data -= byte_shift;
+        e.history[i] = item;
+    }
+    e.history.resize(keep_steps, Edit { .. });
+    let keep_bytes = e.bytes.len - byte_shift;
+    for i in keep_bytes { e.bytes[i] = e.bytes[byte_shift + i]; }
+    e.bytes.resize(keep_bytes, 0);
+    e.position = max(0, e.position - drop);
+}
 fn splice_bytes(e: Editor&, at: i64, remove: i64, source: i64, length: i64) {
     let tail = e.text.len - at - remove;
     if length > remove {
@@ -91,7 +183,7 @@ fn splice_bytes(e: Editor&, at: i64, remove: i64, source: i64, length: i64) {
         e.text.resize(at + length + tail, 0);
     }
     for i in length { e.text[at + i] = e.bytes[source + i]; }
-    e.reindex_from(at);
+    e.reindex_splice(at, remove, length);
 }
 fn replace_range(e: Editor&, left: i64, right: i64, text: const u8[:]) -> bool {
     if e.boundaries.len == 0 { e.reindex(); }
@@ -114,6 +206,7 @@ fn replace_range(e: Editor&, left: i64, right: i64, text: const u8[:]) -> bool {
     e.selection = Selection { cursor, cursor };
     e.history.push(Edit { before, e.selection, start, offset, end - start, text.len });
     e.position++;
+    e.trim_history();
     true
 }
 fn insert_text(e: Editor&, text: const u8[:]) -> bool {
@@ -179,6 +272,31 @@ fn replace_utf16(e: Editor&, text: const u8[:], anchor: i64, cursor: i64) -> boo
     if !candidate.load_text(text) || max(anchor, cursor) > candidate.units[candidate.units.len - 1] { return false; }
     let a = candidate.grapheme_offset(anchor, anchor > cursor);
     let b = candidate.grapheme_offset(cursor, cursor > anchor);
-    if e.text != text && !e.replace_range(0, e.units.len - 1, text) { return false; }
+    if e.text != candidate.text {
+        if e.position < e.history.len {
+            let cut = e.history[e.position].data;
+            e.bytes.resize(cut, 0);
+            while e.history.len > e.position { let dropped = e.history.pop(); }
+        }
+        let before = e.selection;
+        let removed = e.text.len;
+        let offset = e.bytes.len;
+        e.bytes.append(e.text);
+        e.bytes.append(candidate.text);
+        e.text.clear();
+        e.text.append(candidate.text);
+        e.boundaries.clear();
+        e.boundaries.append(candidate.boundaries);
+        e.units.clear();
+        e.units.append(candidate.units);
+        e.paragraph_rtl.clear();
+        e.breaks.clear();
+        e.dictionary_ready = false;
+        e.revision++;
+        let end_cursor = e.boundaries.len - 1;
+        e.history.push(Edit { before, Selection { end_cursor, end_cursor }, 0, offset, removed, candidate.text.len });
+        e.position++;
+        e.trim_history();
+    }
     e.select_range(a, b)
 }

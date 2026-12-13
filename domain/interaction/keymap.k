@@ -142,7 +142,8 @@ recursive fn key_matches(map: Keymap&, stack: KeyContexts&, node: i64, start: i6
         Descendant => {
             var i = start + 1;
             while i < end && budget > 0 {
-                if map.key_matches(stack, expr.left, start, i, limit, budget) { return map.key_matches(stack, expr.right, i, end, end, budget); }
+                if map.key_matches(stack, expr.left, start, i, limit, budget) &&
+                    map.key_matches(stack, expr.right, i, end, end, budget) { return true; }
                 i++;
             }
             return false;
@@ -209,7 +210,7 @@ fn matches_for(map: Keymap&, contexts: KeyContexts&, input: const Key[:], out: K
     out.exact.clear();
     out.pending = false;
     if input.len == 0 { return; }
-    var extensions: i64[>..<] = [];
+    var extensions: KeyCandidate[>..<] = [];
     var link = map.first_rule(input[0].code);
     while link != 0 {
         let index = link - 1;
@@ -219,7 +220,7 @@ fn matches_for(map: Keymap&, contexts: KeyContexts&, input: const Key[:], out: K
         let depth = map.key_depth(contexts, index);
         if depth < 0 { continue; }
         if rule.count == input.len { out.exact.insert_candidate(KeyCandidate { index, depth }); }
-        else { extensions.push(index); }
+        else { extensions.insert_candidate(KeyCandidate { index, depth }); }
     }
     var disabled = -1;
     var unbound: i64[>..<] = [];
@@ -238,17 +239,20 @@ fn matches_for(map: Keymap&, contexts: KeyContexts&, input: const Key[:], out: K
         if !hidden { out.exact[keep] = candidate; keep++; }
     }
     out.exact.resize(keep, KeyCandidate { .. });
-    // Only a later declaration can extend an exact match. For a given
-    // sequence the last declaration decides whether the prefix is live.
+    // An extension keeps the prefix live only if it outranks the winning exact
+    // binding (deeper context, or later declaration at equal depth) and is not
+    // disabled or unbound by a higher-precedence rule for the same sequence.
     for i in extensions.len {
-        let index = extensions[i];
-        if keep > 0 && out.exact[0].index > index { break; }
-        let rule = map.rules[index];
+        let ext = extensions[i];
+        if keep > 0 && (ext.depth < out.exact[0].depth || (ext.depth == out.exact[0].depth && ext.index < out.exact[0].index)) { break; }
+        let rule = map.rules[ext.index];
         if rule.mode != BindingMode.Run { continue; }
         var suppressed = false;
         for j in i {
-            let other = map.rules[extensions[j]];
-            if other.count == rule.count && map.keys[other.first..other.first + other.count] == map.keys[rule.first..rule.first + rule.count] { suppressed = true; break; }
+            let other = map.rules[extensions[j].index];
+            if other.count != rule.count || map.keys[other.first..other.first + other.count] != map.keys[rule.first..rule.first + rule.count] { continue; }
+            if other.mode == BindingMode.Disable && other.source <= rule.source { suppressed = true; break; }
+            if other.mode == BindingMode.Unbind && other.action == rule.action { suppressed = true; break; }
         }
         if !suppressed { out.pending = true; break; }
     }
@@ -256,13 +260,26 @@ fn matches_for(map: Keymap&, contexts: KeyContexts&, input: const Key[:], out: K
 fn possible_next(map: Keymap&, contexts: KeyContexts&, input: const Key[:], out: KeyCandidate[>..<]&) {
     out.clear();
     var full = KeyMatches { .. };
+    if input.len > 0 {
+        var link = map.first_rule(input[0].code);
+        while link != 0 {
+            let index = link - 1;
+            let r = map.rules[index];
+            link = r.next;
+            if r.count <= input.len || r.mode != BindingMode.Run { continue; }
+            let keys = map.keys[r.first..r.first + r.count];
+            if !begins(keys, input) { continue; }
+            map.matches_for(contexts, keys, full);
+            for candidate in full.exact { if candidate.index == index { out.insert_candidate(candidate); break; } }
+        }
+        return;
+    }
     var index = map.rules.len;
     while index > 0 {
         index--;
         let r = map.rules[index];
         if r.count <= input.len || r.mode != BindingMode.Run { continue; }
         let keys = map.keys[r.first..r.first + r.count];
-        if !begins(keys, input) { continue; }
         map.matches_for(contexts, keys, full);
         for candidate in full.exact { if candidate.index == index { out.insert_candidate(candidate); break; } }
     }

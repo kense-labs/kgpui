@@ -22,9 +22,10 @@ struct ButtonInfo {
     id: i64, focusable: bool, enabled: bool, busy: bool, checked: i64, start: i64, length: i64, bounds: Rect,
 }
 struct ImageRef { version: i64, width: i64, height: i64, start: i64 }
+struct RasterTile { start: i64, length: i64 }
 root struct Scene {
     images:       dictionary<i64, ImageRef>,
-    shadow_tiles: dictionary<i64, i64>, shadow_pixels: u8[>..<],
+    shadow_tiles: dictionary<i64, RasterTile>, shadow_pixels: u8[>..<],
     points: Point[>..<], buttons: ButtonInfo[>..<], commands: Command[>..<], bytes: u8[>..<] }
 
 fn reset(scene: Scene&) {
@@ -34,8 +35,8 @@ fn reset(scene: Scene&) {
     scene.commands.clear();
     scene.bytes.clear();
 }
-fn draw(scene: Scene&, mask: Rect, r: Rect, ink: Color, paint: Paint) {
-    if mask.w > 0 && mask.h > 0 { scene.commands.push(Command { mask, r, ink, paint }); }
+fn draw(scene: Scene&, mask: Rect, r: Rect, ink: Color, paint: Paint, opacity: f32 = 1) {
+    if mask.w > 0 && mask.h > 0 { scene.commands.push(Command { mask, r, ink, paint, opacity }); }
 }
 fn label(scene: Scene&, mask: Rect, r: Rect, ink: Color, text: const u8[:], size: f32 = 0, left: bool = false, ellipsis: bool = false, rtl: bool = false, weight: i64 = 0, right: bool = false) {
     let start = scene.bytes.len;

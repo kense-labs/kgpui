@@ -105,7 +105,7 @@ fn close_borders(pending: BorderPass[>..<]&, position: i64, ui: Elements&, tree:
         let start = scene.commands.len;
         let key = keys.reserve_decorations(tree, scene, 1);
         if !scene.paint_quad(node.mask, q, key, scale) { return false; }
-        if scene.commands.len > start { scene.commands[start].opacity *= e.alpha; }
+        for j in start..scene.commands.len { scene.commands[j].opacity *= e.alpha; }
     }
     true
 }

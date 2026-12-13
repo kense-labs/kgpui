@@ -215,7 +215,8 @@ fn decode_frame(s: Surface&, reply: const u8[:]) -> bool {
     s.menu_version = c.long();
     let opened = c.byte();
     let menus = c.number();
-    if c.failed || event_count > 65536 || menus > MAX_MENU_EVENTS || opened > 1 || s.menu_version < 0 ||
+    if c.failed || !(s.viewport.w >= 0 && s.viewport.w <= 16384 && s.viewport.h >= 0 && s.viewport.h <= 16384 && s.scale > 0 && s.scale <= 8) ||
+        event_count > 65536 || menus > MAX_MENU_EVENTS || opened > 1 || s.menu_version < 0 ||
         reply.len - c.pos < 38 * event_count + 8 * menus { return false; }
     s.menu_opened = opened != 0;
     s.events.clear();
@@ -312,7 +313,7 @@ fn finish_frame<G>(s: Surface&, app: kgpui::App<G>&, scene: kgpui::Scene&, redra
     }
     if redraw || !s.cached {
         data.push(DRAW);
-        if !encode_scene(scene, data) { return false; }
+        if !encode_scene(scene, data) { s.close(app); return false; }
     } else { data.push(REPLAY); }
     if !s.acknowledge(data) { s.close(app); return false; }
     s.drawing = false;
@@ -523,6 +524,15 @@ fn report(fd: i64, batch: InputBatch&, generation: i64, opened: bool, menus: con
     if batch.accepts_files { reply.append(batch.file_packet); }
     batch.write_accessibility(reply) && send_packet(fd, reply)
 }
+fn scene_animated(scene: kgpui::Scene&) -> bool {
+    for c in scene.commands {
+        match c.paint {
+            Path p => { if p.period > 0 { return true; } },
+            _ => {},
+        }
+    }
+    false
+}
 fn display(ctx: ui::Context, images: desktop::Images&, scene: kgpui::Scene&, fonts: desktop::Fonts) {
     let size = gfx::screen_size();
     if size.x <= 0 || size.y <= 0 { return; }
@@ -566,6 +576,9 @@ fn run_child<F>(fonts: desktop::Fonts) {
     var scene = kgpui::Scene { .. };
     var pending = false;
     var cached = false;
+    var animated = false;
+    var last_w: f32 = 0;
+    var last_h: f32 = 0;
     if !net::set_timeout(fd, 5000, 5000) || !net::write_all(fd, config[4..36]) { return; }
     loop {
         // While covered, wake immediately for parent commands but poll
@@ -591,7 +604,12 @@ fn run_child<F>(fonts: desktop::Fonts) {
                 for slot in menu_events { commands.push(desktop::CommandAt { batch.events.len, slot }); }
             }
             if ready == 0 {
-                if cached && !batch.resume_pending { display(ctx, images, scene, fonts); }
+                let size = gfx::screen_size();
+                if cached && !batch.resume_pending && !batch.visibility.suspended() && (animated || size.x != last_w || size.y != last_h) {
+                    display(ctx, images, scene, fonts);
+                    last_w = size.x;
+                    last_h = size.y;
+                }
             } else if kind == PERFORM_MENU {
                 let response = [if performed { 1 as u8 } else { 0 as u8 }];
                 if !send_packet(fd, response) { return; }
@@ -712,10 +730,14 @@ fn run_child<F>(fonts: desktop::Fonts) {
             if kind == DRAW {
                 if !decode_scene(packet[1..], scene) { return; }
                 cached = true;
+                animated = scene_animated(scene);
             }
             if !cached { return; }
             if !batch.visibility.suspended() {
                 display(ctx, images, scene, fonts);
+                let size = gfx::screen_size();
+                last_w = size.x;
+                last_h = size.y;
                 batch.resume_pending = false;
             }
             pending = false;

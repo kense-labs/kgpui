@@ -172,6 +172,50 @@ fn test_clip_escape_hit_outside_scroll_accessibility_and_borders() {
     let scrolled_box = tree.nodes[p_idx].bounds;
     // After scrolling down 40px: item1 y becomes 1 - 40 = -39; +10 = -29; SwitchAxis flips or clamps to margin 8.
     assert(scrolled_box.y >= 8 && scrolled_box.y + scrolled_box.h <= vp.h - 8);
+    // Incremental scroll translation must match a fresh full layout_geometry pass bit-for-bit.
+    var snap_bounds: kgpui::Rect[>..<] = [];
+    var snap_masks:  kgpui::Rect[>..<] = [];
+    for n in tree.nodes { snap_bounds.push(n.bounds); snap_masks.push(n.mask); }
+    tree.layout_geometry(vp);
+    for i in tree.nodes.len {
+        assert(tree.nodes[i].bounds == snap_bounds[i] && tree.nodes[i].mask == snap_masks[i]);
+    }
+    // Also verify pin_to floating panel anchored to a scrolled item matches layout_geometry bit-for-bit.
+    var ptree = kgpui::Tree { .. };
+    let proot = ptree.add(-1, 1, kgpui::Style { flow: kgpui::Flow.Stack, .. });
+    let pscroll = ptree.add(proot, 2, kgpui::Style { basis: 100, cross: 100, clip: true, scroll: true, .. });
+    let pa = ptree.add(pscroll, 3, kgpui::Style { basis: 110, .. });
+    let pb = ptree.add(pscroll, 4, kgpui::Style { basis: 110, .. });
+    let ppanel = ptree.add(proot, 5, kgpui::Style { .. });
+    ptree.interact(ppanel, true, true);
+    let pchild = ptree.add(ppanel, 6, kgpui::Style { basis: 12, .. });
+    assert(ptree.pin_to(ppanel, pa, 60, 24, 4));
+    ptree.layout(vp);
+    assert(ptree.scroll_at(20, 20, 30));
+    var p_bounds: kgpui::Rect[>..<] = [];
+    var p_masks:  kgpui::Rect[>..<] = [];
+    for n in ptree.nodes { p_bounds.push(n.bounds); p_masks.push(n.mask); }
+    ptree.layout_geometry(vp);
+    for i in ptree.nodes.len {
+        assert(ptree.nodes[i].bounds == p_bounds[i] && ptree.nodes[i].mask == p_masks[i]);
+    }
+    // Non-deferred fixed-point anchor inside scroll container propagates updated mask to children.
+    var htree = kgpui::Tree { .. };
+    let hroot = htree.add(-1, 1, kgpui::Style { basis: 100, cross: 100, clip: true, scroll: true, .. });
+    let hbox = htree.add(hroot, 2, kgpui::Style { basis: 110, clip: true, .. });
+    let hfixed = htree.add(hbox, 3, kgpui::Style { basis: 40, cross: 40, .. });
+    assert(htree.set_anchor(hfixed, kgpui::AnchorSpec { active: true, has_point: true, point: kgpui::Point { 10, 50 }, .. }));
+    let hchild = htree.add(hfixed, 4, kgpui::Style { basis: 20, cross: 20, .. });
+    let hpad = htree.add(hroot, 5, kgpui::Style { basis: 110, .. });
+    htree.layout(kgpui::Rect { 0, 0, 100, 100 });
+    assert(htree.scroll_at(20, 20, 40));
+    var h_bounds: kgpui::Rect[>..<] = [];
+    var h_masks:  kgpui::Rect[>..<] = [];
+    for n in htree.nodes { h_bounds.push(n.bounds); h_masks.push(n.mask); }
+    htree.layout_geometry(kgpui::Rect { 0, 0, 100, 100 });
+    for i in htree.nodes.len {
+        assert(htree.nodes[i].bounds == h_bounds[i] && htree.nodes[i].mask == h_masks[i]);
+    }
 
     // Accessibility exposes the deferred Menu with its unclipped window bounds even when parent scrolled offscreen!
     var snap = kgpui::Semantics { .. };

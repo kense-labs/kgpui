@@ -4,7 +4,7 @@
 
 **kgpui** 是使用 K 语言编写的企业级 GUI 框架，面向 **100% 无缝替换 Rust GPUI** 而设计，零 Rust GPUI 依赖。提供完整的应用运行时、Flexbox / CSS Grid 布局引擎、延迟与锚定浮层、声明式键上下文与动作分发、应用内拖放、富文本与可交互文本、Unicode 17 排版编辑、多窗口编排、辅助功能以及面向 **macOS（Metal + AppKit）**、**Windows（Direct3D 12 + Win32）** 与 **Web（WASI + Chromium）** 的可选原生平台适配层。
 
-核心库包含 **218 个纯 K 模块**，遵循严格 4 层 DDD 架构（`domain` → `application` / `presentation` → 可选 `infrastructure`），由 [verification/layers.k](verification/layers.k) 自动强制校验，并配备 **88 个 TLA+ 形式化模型** 与 **21 项 Z3 SMT 数学证明**。完整对等矩阵与架构说明见 [docs/GPUI_PARITY_GA.md](docs/GPUI_PARITY_GA.md) 与 [ARCHITECTURE.md](ARCHITECTURE.md)。
+核心库包含 **218 个纯 K 模块**，遵循严格 4 层 DDD 架构（`domain` → `application` / `presentation` → 可选 `infrastructure`），由 [verification/layers.k](verification/layers.k) 自动强制校验，并配备 **90 个 TLA+ 形式化模型** 与 **25 项 Z3 SMT 数学证明**。完整对等矩阵与架构说明见 [docs/GPUI_PARITY_GA.md](docs/GPUI_PARITY_GA.md) 与 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 快速开始
 
@@ -76,8 +76,8 @@ assert(draft.styled_text(lbl, [
 | **单元测试与标准语料（`make test`）** | 96 套单元测试、6 项浏览器快照、1,677 万 RGB8↔HSLA 往返、Unicode 17（19,338 断行 / 861,948 BiDi / 1,094,978 归一化）与全套图像参考语料 | macOS / Linux / Windows 4090 全绿 |
 | **GPU 像素回读（`make desktop`）** | 48 项 Metal / Direct3D 12 像素回读、多窗口进程与示例冒烟（含 10 子系统联合 `enterprise_e2e_gpu`） | Apple Silicon Metal + RTX 4090 D3D12 全绿 |
 | **OS 原生端到端** | macOS `make macos` + `make macos-desktop`（10 项 AppKit+SDL）；Windows `win32_native` + Console Session 1 多窗口 | macOS + Windows 4090 全绿 |
-| **WebAssembly / 浏览器端到端（`make wasm wasm-core`）** | 全部 **113 个 `wasm32-wasip1`** 核心单测、浏览器快照、1,677 万色彩往返、Unicode 17 与 8 大图像参考语料 + 真实 Chromium 全栈测试（`stream@1x` / `command@1x` / HiDPI `stream@2x`、Canvas 像素回读、BoxShadow、IME、剪贴板、OS 文件拖放、CDP 多点触控与 AXTree、Web Worker 线程池并行/取消/崩溃恢复、`browser-accessibility` / `browser-composition`） | CI 与本地全绿 |
-| **形式化证明** | **88 个 TLA+ 模型**（含 `WasmRuntime`、`BrowserAssetCache`、`WasmWorkerPool`、`BrowserImeClipboard`、`BrowserPublication`，TLC 全状态 0 错误）+ **21 项 Z3 SMT 数学证明**（含 `BrowserProtocol.smt2`、`WasmPlatform.smt2`，全部 `unsat`） | CI 与本地全绿 |
+| **WebAssembly / 浏览器端到端（`make wasm wasm-core`）** | 全部 **113 个 `wasm32-wasip1`** 核心单测、浏览器快照、1,677 万色彩往返、Unicode 17 与 8 大图像参考语料 + 真实 Chromium 全栈测试（`stream@1x` / `command@1x` / HiDPI `stream@2x`、Canvas 像素回读、BoxShadow、IME、剪贴板、OS 文件拖放、CDP 多点触控与 AXTree、Web Worker 线程池并行/取消/崩溃恢复、`browser-accessibility` / `browser-composition`） | CI 与本地全绿（浏览器 JS **100.00%** V8 行覆盖） |
+| **全平台覆盖率与形式化证明** | 核心 K **>99.3%**、Windows Win32 **97.62%**、macOS AppKit/Metal **97.36%**、浏览器 JS **100.00%**（`940/940`）；**90 个 TLA+ 模型**（含 `DesktopAssetCache`、`KeymapPrecedence`、`WasmRuntime`、`BrowserAssetCache`、`WasmWorkerPool`、`BrowserImeClipboard`、`BrowserPublication`，TLC 全状态 0 错误）+ **25 项 Z3 SMT 数学证明**（52 条 `check-sat`，含 `QuadBorder.smt2`、`ShadowSpan.smt2`、`QuadInterior.smt2`、`BrowserProtocol.smt2`、`WasmPlatform.smt2`，全部 `unsat`） | CI 与本地全绿 |
 
 ### 本地复现验证命令
 
@@ -85,8 +85,8 @@ assert(draft.styled_text(lbl, [
 make check                                      # 218 模块依赖边界 + 格式化
 make test                                       # 全量单元测试 + Unicode 17 & 图像语料
 make desktop                                    # 全量 GPU 像素回读 + 多窗口 + 示例冒烟
-make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # 全部 88 个 TLA+ 模型
-make formal-overlay formal-drag formal-styled-text formal-win32 formal-browser formal-wasm-platform # Z3 SMT 证明（共 21 项）
+make formal TLA2TOOLS_JAR=/path/to/tla2tools.jar # 全部 90 个 TLA+ 模型
+make formal-overlay formal-drag formal-styled-text formal-win32 formal-browser formal-wasm-platform formal-quad-border formal-shadow-span formal-quad-interior # Z3 SMT 证明（共 24 目标 / 25 项）
 make bench                                      # 性能基准
 
 # macOS 原生套件

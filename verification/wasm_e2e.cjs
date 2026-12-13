@@ -103,7 +103,7 @@ async function verifyChromiumHost() {
   <div id="ax"></div>
 </div>
 <script type="module">
-import { run, runMeasured, createPainter, mountAccessibility, bindPlatform, decodeText, decodeBytes } from "./host.js";
+import { run, runMeasured, createPainter, mountAccessibility, bindPlatform, bindPointer, ellipsize, dictionaryBreaks, textBaseline, encodeText, decodeText, decodeBytes } from "./host.js";
 import { createWorkerPool } from "./worker.js";
 
 const canvas = document.getElementById("cv");
@@ -250,6 +250,32 @@ window.runWorkerPoolTest = async () => {
     const initErr = await badPool.submit(["hash", "x"]).promise.then(() => "unexpected", e => e.message);
     badPool.dispose();
 
+    // 4) Cancel unknown ID returns false, and dispose() rejects both active & queued jobs cleanly!
+    const cancelUnknown = pool.cancel(999999);
+    const dispPool = createWorkerPool(workerMod, { maxWorkers: 1 });
+    const dActive = dispPool.submit(["spin", "80000000", "d1"]);
+    const dQueued = dispPool.submit(["hash", "d2"]);
+    await new Promise(r => setTimeout(r, 15));
+    dispPool.dispose();
+    const dActiveErr = await dActive.promise.then(() => "unexpected", e => e.message);
+    const dQueuedErr = await dQueued.promise.then(() => "unexpected", e => e.message);
+
+    // 5) Worker startup crash before ready rejects queued jobs without infinite respawn!
+    const OrigWorker = window.Worker;
+    let startupSpawns = 0;
+    window.Worker = class FailingWorker {
+        constructor() {
+            startupSpawns++;
+            setTimeout(() => this.onerror?.({ message: "CSP blocked worker", preventDefault() {} }), 0);
+        }
+        postMessage() {}
+        terminate() {}
+    };
+    const startFailPool = createWorkerPool(workerMod, { maxWorkers: 1 });
+    const startFailErr = await startFailPool.submit(["hash", "z"]).promise.then(() => "unexpected", e => e.message);
+    startFailPool.dispose();
+    window.Worker = OrigWorker;
+
     // Clean dispose terminates all workers and rejects post-dispose submits.
     pool.dispose();
     const afterDispose = await pool.submit(["hash", "late"]).promise.then(() => "unexpected", e => e.message);
@@ -258,6 +284,11 @@ window.runWorkerPoolTest = async () => {
         canceledErr,
         cancelActive,
         activeCanceledErr,
+        cancelUnknown,
+        dActiveErr,
+        dQueuedErr,
+        startupSpawns,
+        startFailErr,
         afterCancelActive: afterCancelActive.trim(),
         r1: r1.trim(),
         r2: r2.trim(),
@@ -270,6 +301,185 @@ window.runWorkerPoolTest = async () => {
         initErr,
         afterDispose,
         finalStats: pool.stats(),
+    };
+};
+
+window.runHostEdgeCoverage = async () => {
+    // 1) dictionaryBreaks, ellipsize (fit, truncate, impossible width), textBaseline, codec empty cases.
+    const breaksB64 = dictionaryBreaks("hello 世界");
+    const ellFit = ellipsize(ctx, "hi", 200);
+    const ellCut = ellipsize(ctx, "abcdefghij", 35);
+    const ellZero = ellipsize(ctx, "abc", 1);
+    const baseY = textBaseline(ctx, "14px system-ui", 24);
+    const emptyCodec = decodeText("-") === "" && decodeBytes("-").length === 0 && encodeText("") === "-";
+
+    // 2) Platform commands: title, requestClipboardRead (ok + fail), dragleave, ime blur.
+    plat.applyCommand("title " + encodeText("kgpui-e2e-title"));
+    const clipOk = await plat.requestClipboardRead(async () => "from-host-clip");
+    const clipFail = await plat.requestClipboardRead(async () => { throw new Error("denied"); });
+    const dt = new DataTransfer();
+    canvas.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: 10, clientY: 10 }));
+    canvas.dispatchEvent(new DragEvent("dragleave", { bubbles: true, cancelable: true, dataTransfer: dt, relatedTarget: null }));
+    imeInput.dispatchEvent(new FocusEvent("blur"));
+
+    // 3) Painter edge cases: same-version loadAsset, decode error, unloadAsset, stroke/line/gradient/path/text draw, KGPB validation.
+    const tmpCv = document.createElement("canvas");
+    tmpCv.width = 64; tmpCv.height = 64;
+    const tmpPainter = createPainter(tmpCv, "14px system-ui");
+    const sameOk1 = await tmpPainter.loadAsset(1, 5, "./fresh.png");
+    const pendV6 = tmpPainter.loadAsset(1, 6, "./fresh.png");
+    const sameOk2 = await tmpPainter.loadAsset(1, 5, "./fresh.png");
+    await pendV6;
+    const badLoad = await tmpPainter.loadAsset(2, 1, "./missing.png");
+    const pendUnload = tmpPainter.loadAsset(2, 2, "./fresh.png");
+    const unloadedPending = tmpPainter.unloadAsset(2);
+    await pendUnload;
+    const unloaded = tmpPainter.unloadAsset(1);
+    // Animated -> static transitions in both text present() and presentBinary() cancel pending rAF,
+    // plus KGPB Stroke (tag 1), unknown tag (99), and unknown draw op ("bogus").
+    tmpPainter.present(["0 0 64 64 0 0 32 32 10 20 30 path 2 1 -5 -5 5 5"]);
+    tmpPainter.present([
+        "0 0 64 64 4 4 40 20 10 20 30 stroke 4 2",
+        "0 0 64 64 2 2 20 20 255 0 0 line 2",
+        "0 0 64 64 0 0 32 32 10 20 30 gradient 40 50 60 1",
+        "0 0 64 64 0 0 32 32 10 20 30 path 2 0 -5 -5 5 5",
+        "0 0 64 64 0 0 32 32 10 20 30 text " + encodeText("hi") + " 12 2 1 1 700",
+    ]);
+    let badOpErr = "";
+    try { tmpPainter.present(["0 0 64 64 0 0 32 32 10 20 30 bogus"]); } catch (e) { badOpErr = e.message; }
+    // Valid KGPB animated Path (tag 5) followed by valid KGPB Stroke (tag 1) to cover Stroke + rAF cancel.
+    const animPathBin = new Uint8Array(12 + 40 + 12 + 16);
+    const apv = new DataView(animPathBin.buffer);
+    animPathBin.set([0x4b, 0x47, 0x50, 0x42, 1, 0, 0, 0, 1, 0, 0, 0], 0);
+    apv.setFloat32(12 + 8, 64, true); apv.setFloat32(12 + 12, 64, true);
+    apv.setFloat32(12 + 24, 32, true); apv.setFloat32(12 + 28, 32, true);
+    apv.setFloat32(12 + 32, 1, true); animPathBin[12 + 39] = 5;
+    apv.setFloat32(52, 2, true); apv.setFloat32(56, 1, true); apv.setUint32(60, 2, true);
+    apv.setFloat32(64, -5, true); apv.setFloat32(68, -5, true); apv.setFloat32(72, 5, true); apv.setFloat32(76, 5, true);
+    tmpPainter.presentBinary(animPathBin);
+    const strokeBin = new Uint8Array(12 + 40 + 8);
+    const sv = new DataView(strokeBin.buffer);
+    strokeBin.set([0x4b, 0x47, 0x50, 0x42, 1, 0, 0, 0, 1, 0, 0, 0], 0);
+    sv.setFloat32(12 + 8, 64, true); sv.setFloat32(12 + 12, 64, true);
+    sv.setFloat32(12 + 24, 32, true); sv.setFloat32(12 + 28, 32, true);
+    sv.setFloat32(12 + 32, 1, true); strokeBin[12 + 39] = 1;
+    sv.setFloat32(52, 4, true); sv.setFloat32(56, 2, true);
+    tmpPainter.presentBinary(strokeBin);
+    const kgpbErrors = [];
+    const badPath = new Uint8Array(12 + 40 + 12);
+    badPath.set([0x4b, 0x47, 0x50, 0x42, 1, 0, 0, 0, 1, 0, 0, 0], 0);
+    badPath[12 + 39] = 5; // Path tag with pts = 0
+    const badTag = new Uint8Array(12 + 40);
+    badTag.set([0x4b, 0x47, 0x50, 0x42, 1, 0, 0, 0, 1, 0, 0, 0], 0);
+    badTag[12 + 39] = 99;
+    for (const bad of [
+        new Uint8Array([1, 2, 3]),
+        new Uint8Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]),
+        new Uint8Array([0x4b, 0x47, 0x50, 0x42, 2, 0, 0, 0, 0, 0, 0, 0]),
+        new Uint8Array([0x4b, 0x47, 0x50, 0x42, 1, 0, 0, 0, 1, 0, 0, 0]),
+        badPath,
+        badTag,
+    ]) {
+        try { tmpPainter.presentBinary(bad); } catch (e) { kgpbErrors.push(e.message); }
+    }
+    tmpPainter.dispose();
+
+    // 3c) WasiExitError (exit 0 & non-zero in command + stream modes) and pre-aborted stream fd_read.
+    const savedInstances = window.wasmInstances;
+    const wBytes = await (await fetch("./wasm_worker.wasm")).arrayBuffer();
+    const wMod = await WebAssembly.compile(wBytes);
+    let syncExitErr = "";
+    try { run(wMod, ["trap"]); } catch (e) { syncExitErr = e.message; }
+    let streamExitErr = "";
+    try { await run(wMod, ["trap"], async () => new Uint8Array(), () => {}); } catch (e) { streamExitErr = e.message; }
+    const enc = new TextEncoder();
+    const mStr = enc.encode("wasi_snapshot_preview1");
+    const fStr = enc.encode("proc_exit");
+    const exit0Wasm = new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x08, 0x02, 0x60, 0x01, 0x7f, 0x00, 0x60, 0x00, 0x00,
+        0x02, 1 + 1 + mStr.length + 1 + fStr.length + 2, 0x01, mStr.length, ...mStr, fStr.length, ...fStr, 0x00, 0x00,
+        0x03, 0x02, 0x01, 0x01,
+        0x05, 0x03, 0x01, 0x00, 0x01,
+        0x07, 0x13, 0x02, 0x06, ...enc.encode("memory"), 0x02, 0x00, 0x06, ...enc.encode("_start"), 0x00, 0x01,
+        0x0a, 0x08, 0x01, 0x06, 0x00, 0x41, 0x00, 0x10, 0x00, 0x0b,
+    ]);
+    const exit0Mod = await WebAssembly.compile(exit0Wasm);
+    await run(exit0Mod, [], async () => new Uint8Array(), () => {});
+    const preAbort = new AbortController();
+    preAbort.abort();
+    await run(module, ["stream"], async () => new Uint8Array(), () => {}, { signal: preAbort.signal });
+    window.wasmInstances = savedInstances;
+
+    // 3b) bindPlatform.dispose() drops in-flight requestClipboardRead so onEvent never fires post-dispose.
+    const lateEvents = [];
+    const latePlat = bindPlatform({ canvas: tmpCv, onEvent: ev => lateEvents.push(ev) });
+    let resolveClip;
+    const lateRead = latePlat.requestClipboardRead(() => new Promise(r => { resolveClip = r; }));
+    latePlat.dispose();
+    resolveClip("after-dispose");
+    await lateRead;
+
+    // 4) bindPointer (mouse down/move/up/cancel, touch down/move/up/cancel, wheel, blur, dispose).
+    const ptrCv = document.createElement("canvas");
+    ptrCv.width = 100; ptrCv.height = 100;
+    const ptrGroup = document.createElement("div");
+    ptrGroup.tabIndex = 0;
+    document.body.appendChild(ptrGroup);
+    ptrGroup.appendChild(ptrCv);
+    const ptrLog = [];
+    const ptrCtl = bindPointer(ptrCv, ptrGroup, (...a) => ptrLog.push(a[0]));
+    ptrCv.setPointerCapture = () => {};
+    ptrCv.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: 10, clientY: 10 }));
+    ptrCv.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: 15, clientY: 15 }));
+    ptrCv.dispatchEvent(new PointerEvent("pointerup", { button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: 15, clientY: 15 }));
+    ptrCv.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 2, pointerType: "mouse", isPrimary: true, clientX: 10, clientY: 10 }));
+    ptrCv.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 2, pointerType: "mouse", isPrimary: true }));
+    ptrCv.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 3, pointerType: "touch", isPrimary: true, clientX: 20, clientY: 20 }));
+    ptrCv.dispatchEvent(new PointerEvent("pointermove", { pointerId: 3, pointerType: "touch", isPrimary: true, clientX: 25, clientY: 25 }));
+    ptrCv.dispatchEvent(new PointerEvent("pointerup", { button: 0, pointerId: 3, pointerType: "touch", isPrimary: true, clientX: 25, clientY: 25 }));
+    ptrCv.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 4, pointerType: "touch", isPrimary: true, clientX: 20, clientY: 20 }));
+    ptrCv.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 4, pointerType: "touch", isPrimary: true }));
+    ptrCv.dispatchEvent(new WheelEvent("wheel", { deltaY: 10, deltaMode: 1, cancelable: true }));
+    ptrGroup.dispatchEvent(new FocusEvent("blur"));
+    const ptrCountBeforeDispose = ptrLog.length;
+    ptrCtl.dispose();
+    ptrCv.dispatchEvent(new PointerEvent("pointerdown", { button: 0, pointerId: 5, pointerType: "mouse", isPrimary: true, clientX: 10, clientY: 10 }));
+    const ptrCountAfterDispose = ptrLog.length;
+    ptrGroup.remove();
+
+    // 5) mountAccessibility input/range/textarea/attribute-removal & focus restore.
+    const axBox = document.createElement("div");
+    document.body.appendChild(axBox);
+    const axEvents = [];
+    const axCtl = mountAccessibility(axBox, msg => axEvents.push(msg));
+    axCtl.update('<div id="a1" data-extra="1"><input id="r1" type="range" data-window="1" data-epoch="1" data-node="10" value="2"><textarea id="t1" data-window="1" data-epoch="1" data-node="11" data-focused="true">hello</textarea></div>', true);
+    axBox.querySelector("#r1").value = "3";
+    axBox.querySelector("#r1").dispatchEvent(new Event("input", { bubbles: true }));
+    axBox.querySelector("#t1").value = "world";
+    axBox.querySelector("#t1").dispatchEvent(new Event("input", { bubbles: true }));
+    // Patch existing unfocused <input> value in place (patchElement INPUT branch).
+    axBox.querySelector("#t1").blur();
+    axCtl.update('<div id="a1" data-extra="1"><input id="r1" type="range" data-window="1" data-epoch="1" data-node="10" value="5"><textarea id="t1" data-window="1" data-epoch="1" data-node="11">updated</textarea></div>', false);
+    // Patch with removed attribute + text node change + child removal.
+    axCtl.update('<div id="a1">plain</div>', false);
+    axCtl.update('<div id="a1">plain2</div>', false);
+    axCtl.dispose();
+    axBox.remove();
+
+    return {
+        breaksB64Len: breaksB64.length,
+        ellFit, ellCut, ellZero,
+        baseYFinite: Number.isFinite(baseY),
+        emptyCodec,
+        title: document.title,
+        clipOk, clipFail,
+        sameOk1, sameOk2, badLoad, unloaded, unloadedPending, badOpErr, syncExitErr, streamExitErr,
+        kgpbErrorsLen: kgpbErrors.length,
+        lateEventsLen: lateEvents.length,
+        ptrLogLen: ptrLog.length,
+        ptrDisposedClean: ptrCountAfterDispose === ptrCountBeforeDispose,
+        axEvents,
     };
 };
 
@@ -341,6 +551,8 @@ if (useStream) {
 }
 </script>`;
 
+    const collectCov = process.env.KGPUI_JS_COVERAGE === "1";
+    const covMerged = new Map();
     const browser = await chromium.launch({ headless: true });
     try {
         for (const { mode, dpr } of [
@@ -354,6 +566,7 @@ if (useStream) {
                 colorScheme: "light",
                 hasTouch: true,
             });
+            if (collectCov) await page.coverage.startJSCoverage({ resetOnNavigation: false });
             if (mode === "command") {
                 await page.addInitScript(() => { WebAssembly.Suspending = undefined; });
             }
@@ -634,9 +847,25 @@ if (useStream) {
                 assert.match(wr.afterCrash, /^OK 9 [0-9]+$/);
                 assert.ok(wr.statsAfterCrash.crashRecoveries >= 1, "worker.onerror crash recovery was not exercised");
                 assert.ok(wr.initErr.length > 0 && wr.initErr !== "unexpected", `Unexpected init_error: ${wr.initErr}`);
+                assert.equal(wr.cancelUnknown, false);
+                assert.equal(wr.dActiveErr, "WorkerPool disposed");
+                assert.equal(wr.dQueuedErr, "WorkerPool disposed");
+                assert.equal(wr.startupSpawns, 1);
+                assert.equal(wr.startFailErr, "CSP blocked worker");
                 assert.equal(wr.afterDispose, "WorkerPool disposed");
                 assert.deepEqual(wr.finalStats, { workers: 0, busy: 0, queued: 0, crashRecoveries: wr.statsAfterCrash.crashRecoveries, disposed: true });
                 console.log("Chromium Web Worker pool (parallel, hard active cancel, trap, real onerror recovery, init_error, dispose) passed");
+
+                await page.emulateMedia({ reducedMotion: "no-preference" });
+                const edge = await page.evaluate(() => window.runHostEdgeCoverage());
+                assert.ok(edge.breaksB64Len > 0 && edge.ellFit === "hi" && edge.ellCut.endsWith("…") && edge.ellZero === "");
+                assert.ok(edge.baseYFinite && edge.emptyCodec && edge.title === "kgpui-e2e-title");
+                assert.ok(edge.clipOk && !edge.clipFail && edge.sameOk1 && edge.sameOk2 && !edge.badLoad && edge.unloaded);
+                assert.ok(edge.badOpErr.includes("Unknown paint operation") && edge.syncExitErr.includes("WASI exit") && edge.streamExitErr.includes("WASI exit"));
+                assert.equal(edge.kgpbErrorsLen, 6);
+                assert.equal(edge.lateEventsLen, 0);
+                assert.ok(edge.ptrLogLen >= 10 && edge.ptrDisposedClean);
+                assert.ok(edge.axEvents.some(e => e.includes("10 number 3")) && edge.axEvents.some(e => e.includes("11 value ")));
             }
 
             // Single persistent WASM instance check in stream mode (1 for runMeasured + 1 for stream = 2 total)!
@@ -655,7 +884,56 @@ if (useStream) {
 
             assert.deepEqual(errors, [], `Uncaught browser errors in ${mode}@${dpr}x: ${errors.join("; ")}`);
             console.log(`Chromium full Enterprise WASM E2E (${mode}@${dpr}x, instances=${instanceCount}) passed`);
+            if (collectCov) {
+                const entries = await page.coverage.stopJSCoverage();
+                for (const entry of entries) {
+                    if (!entry.url.endsWith("/host.js") && !entry.url.endsWith("/worker.js")) continue;
+                    const key = path.basename(entry.url);
+                    let rec = covMerged.get(key);
+                    if (!rec) {
+                        rec = { source: entry.source, hit: new Uint8Array(entry.source.length) };
+                        covMerged.set(key, rec);
+                    }
+                    const allRanges = [];
+                    for (const fn of entry.functions) {
+                        for (const r of fn.ranges) allRanges.push(r);
+                    }
+                    allRanges.sort((a, b) => (b.endOffset - b.startOffset) - (a.endOffset - a.startOffset));
+                    const pageHit = new Uint8Array(rec.hit.length);
+                    for (const r of allRanges) {
+                        const s = Math.max(0, r.startOffset);
+                        const e = Math.min(rec.hit.length, r.endOffset);
+                        if (e > s) pageHit.fill(r.count > 0 ? 1 : 0, s, e);
+                    }
+                    for (let p = 0; p < pageHit.length; p++) {
+                        if (pageHit[p]) rec.hit[p] = 1;
+                    }
+                }
+            }
             await page.close();
+        }
+        if (collectCov) {
+            let totHit = 0, totLines = 0;
+            for (const [key, { source, hit }] of covMerged.entries()) {
+                const lines = source.split("\n");
+                let pos = 0, covered = 0, total = 0;
+                const missed = [];
+                for (let i = 0; i < lines.length; i++) {
+                    const text = lines[i];
+                    const trimmed = text.trim();
+                    const end = pos + text.length;
+                    if (trimmed && !trimmed.startsWith("//") && !trimmed.startsWith("/*") && !trimmed.startsWith("*") && trimmed !== "{" && trimmed !== "}" && trimmed !== "};" && trimmed !== ");" && trimmed !== "break;") {
+                        total++;
+                        let any = false;
+                        for (let p = pos; p < end; p++) { if (hit[p]) { any = true; break; } }
+                        if (any) covered++; else missed.push(i + 1);
+                    }
+                    pos = end + 1;
+                }
+                totHit += covered; totLines += total;
+                console.log(`JS_COV ${key}: ${covered}/${total} (${(100 * covered / total).toFixed(2)}%) missed=[${missed.slice(0, 30).join(",")}${missed.length > 30 ? ",..." : ""}]`);
+            }
+            console.log(`JS_COV TOTAL: ${totHit}/${totLines} (${(100 * totHit / totLines).toFixed(2)}%)`);
         }
     } finally {
         await browser.close();

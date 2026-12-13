@@ -163,7 +163,7 @@ fn decode_scene(data: const u8[:], scene: kgpui::Scene&) -> bool {
             let start = c.number();
             let len = c.number();
             let width = c.scalar();
-            if start + len > count { return false; }
+            if start + len > count || len < 2 || width < 0 || (width == 0 && len < 3) { return false; }
             paint = kgpui::Paint.Path { start, len, width, c.scalar() };
         } else if kind == 7 {
             let start = c.number();

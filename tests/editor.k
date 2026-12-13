@@ -25,7 +25,39 @@ fn main() {
     assert(e.load_text("a\r\nb") && e.boundaries.len == 4);
     assert(!e.undo() && !e.erase(true));
     differential();
+    incremental_and_bounded();
     print("Editor tests passed");
+}
+
+fn incremental_and_bounded() {
+    // Large mixed ASCII + emoji + combining-mark document edited at front/middle/end.
+    var doc: u8[>..] = [];
+    for i in 200 { doc.append("hello world "); }
+    doc.append("👩‍💻é🇨🇳");
+    for i in 200 { doc.append(" tail_text"); }
+    var e = kgpui::Editor { .. };
+    assert(e.load_text(doc));
+    assert(e.select_range(0, 0) && e.insert_text("PREFIX_"));
+    compare(e);
+    assert(e.select_range(20, 25) && e.insert_text("🚀"));
+    compare(e);
+    assert(e.undo());
+    compare(e);
+    assert(e.redo());
+    compare(e);
+    // replace_utf16 fast-path (unchanged text keeps history untouched) and single-pass update.
+    let before_steps = e.history.len;
+    assert(e.replace_utf16(e.text, 0, 6) && e.history.len == before_steps && e.selection.anchor == 0 && e.selection.cursor == 6);
+    assert(e.replace_utf16("a😀b", 1, 3) && e.text == "a😀b" && e.selection.anchor == 1 && e.selection.cursor == 2);
+    compare(e);
+    assert(e.undo());
+    compare(e);
+    // Bounded undo history caps steps cleanly while keeping recent undo/redo consistent.
+    var capped = kgpui::Editor { .. };
+    assert(capped.load_text(""));
+    for i in 4200 { assert(capped.insert_text("x")); }
+    assert(capped.history.len <= 4096 && capped.text.len == 4200);
+    assert(capped.undo() && capped.text.len == 4199 && capped.redo() && capped.text.len == 4200);
 }
 
 fn compare(e: kgpui::Editor&) {

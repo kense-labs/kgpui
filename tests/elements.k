@@ -79,5 +79,22 @@ fn main() {
     var visits = 0;
     let painted = ui.paint_elements_with(tree, state, scene) { canvas, index, node => visits++; true };
     assert(painted && visits == 2 && scene.bytes == "B" && !ui.paint_elements(tree, state, scene, 9));
+    // Two distinct trees with identical revision and node count but different IDs must not match.
+    var ui_a = kgpui::Elements { .. };
+    var ui_b = kgpui::Elements { .. };
+    var tree_a = kgpui::Tree { .. };
+    var tree_b = kgpui::Tree { .. };
+    var st_a = kgpui::State { .. };
+    var st_b = kgpui::State { .. };
+    assert(ui_a.render_elements(tree_a, st_a, viewport) { draft =>
+        let r = draft.child(-1, kgpui::div(101));
+        let c = draft.child(r, kgpui::div(102));
+    });
+    assert(ui_b.render_elements(tree_b, st_b, viewport) { draft =>
+        let r = draft.child(-1, kgpui::div(201));
+        let c = draft.child(r, kgpui::div(202));
+    });
+    assert(tree_a.revision == tree_b.revision && tree_a.nodes.len == tree_b.nodes.len);
+    assert(ui_a.paint_elements(tree_a, st_a, scene) && !ui_a.paint_elements(tree_b, st_a, scene));
     print("Declarative elements passed");
 }

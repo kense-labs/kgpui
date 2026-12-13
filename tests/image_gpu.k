@@ -48,6 +48,24 @@ fn main() {
         else { assert(pixels[start] == 255 && pixels[start + 1] == 0 && pixels[start + 2] == 0); }
     }
     assert(app.timers.len == 0);
+    // Exercise load_asset (file load + same-version cache hit + invalid rejection), upload_asset (same-version skip + stale rejection + resize), and unload_asset.
+    let loaded_a = images.load_asset(99, 1, "tests/still.png");
+    assert(loaded_a.key == 99 && loaded_a.width > 0 && loaded_a.height > 0);
+    let loaded_same = images.load_asset(99, 1, "tests/still.png");
+    assert(loaded_same == loaded_a);
+    let loaded_bad = images.load_asset(0, 1, "tests/still.png");
+    assert(loaded_bad.key == 0);
+    let loaded_missing = images.load_asset(100, 1, "tests/does_not_exist.png");
+    assert(loaded_missing.key == 0);
+    assert(images.unload_asset(99) && !images.unload_asset(99));
+    let px1 = [10 as u8, 20, 30, 255];
+    let px2 = [40 as u8, 50, 60, 255];
+    let a1 = kgpui::Asset { 101, 2, 1, 1 };
+    assert(images.upload_asset(a1, px1));
+    assert(images.upload_asset(a1, px1));
+    assert(!images.upload_asset(kgpui::Asset { 101, 1, 1, 1 }, px2));
+    assert(images.upload_asset(kgpui::Asset { 101, 3, 1, 1 }, px2));
+    assert(images.unload_asset(101));
     app.shutdown();
     print("GPU playback, texture reuse, rounded clips, grayscale and replacement passed");
 }

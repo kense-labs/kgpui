@@ -8,9 +8,15 @@ fn paint_text(t: TextLayout&, e: Editor&, scene: Scene&, origin: Point, mask: Re
     let left = min(e.selection.cursor, e.selection.anchor);
     let right = max(e.selection.cursor, e.selection.anchor);
     let first = clamp((mask.y - origin.y) / t.height, 0.0, t.lines.len) as! i64;
-    var run_index = 0;
+    var lo = 0;
+    var hi = t.runs.len;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if t.runs[mid].row < first { lo = mid + 1; } else { hi = mid; }
+    }
+    var run_index = lo;
     var fragment: u8[>..<] = [];
-    while run_index < t.runs.len && t.runs[run_index].row < first { run_index++; }
+    var mirrored: u8[>..<] = [];
     for i in first..t.lines.len {
         let y = origin.y + i * t.height;
         if y >= mask.y + mask.h { break; }
@@ -39,13 +45,12 @@ fn paint_text(t: TextLayout&, e: Editor&, scene: Scene&, origin: Point, mask: Re
             }
         }
         else if t.measured_cells {
-            var bytes: u8[>..<] = [];
             for cell in t.visual[line.start..line.end] {
                 if cell.left == cell.right || x + cell.right <= mask.x || x + cell.left >= mask.x + mask.w { continue; }
                 let cluster = e.text[e.boundaries[cell.index]..e.boundaries[cell.index + 1]];
                 let box = Rect { x + cell.left, y, cell.right - cell.left, t.height };
-                if cell.rtl && mirrored_cluster(cluster, bytes) {
-                    scene.label(mask, box, ink, bytes, 0, true);
+                if cell.rtl && mirrored_cluster(cluster, mirrored) {
+                    scene.label(mask, box, ink, mirrored, 0, true);
                 }
                 else { scene.label(mask, box, ink, cluster, 0, true); }
             }
@@ -65,17 +70,24 @@ fn paint_text(t: TextLayout&, e: Editor&, scene: Scene&, origin: Point, mask: Re
 }
 
 fn visual_selection(t: TextLayout&, scene: Scene&, mask: Rect, origin: Point, ink: Color, start: i64, end: i64, line: TextLine) {
+    var open = false;
     var a: f32 = 0;
     var b: f32 = 0;
     for c in t.visual[line.start..line.end] {
         if c.index < start || c.index >= end || c.left == c.right { continue; }
-        if c.left > b + 0.02 {
+        if !open {
+            a = c.left;
+            b = c.right;
+            open = true;
+        } else if c.left > b + 0.02 {
             if b > a { scene.draw(mask, Rect { origin.x + a, origin.y, b - a, t.height }, ink, Paint.Fill { 0 }); }
             a = c.left;
+            b = c.right;
+        } else {
+            b = max(b, c.right);
         }
-        b = max(b, c.right);
     }
-    if b > a { scene.draw(mask, Rect { origin.x + a, origin.y, b - a, t.height }, ink, Paint.Fill { 0 }); }
+    if open && b > a { scene.draw(mask, Rect { origin.x + a, origin.y, b - a, t.height }, ink, Paint.Fill { 0 }); }
 }
 
 // Underline the whole preedit independently of its internal selection.

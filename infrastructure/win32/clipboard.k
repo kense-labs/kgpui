@@ -22,35 +22,19 @@ fn write_clipboard_inner(item: kgpui::ClipboardItem&, check_seq: bool, expected_
     if !utf8_to_utf16le(item.bytes[entry.start..entry.end], wide) { return false; }
     let hmem = win_u64_2(system.global_alloc, GMEM_MOVEABLE, wide.len as u64);
     if hmem == 0 { return false; }
+    var owned = hmem;
+    defer { if owned != 0 { let ignored = win_u64_1(system.global_free, owned); } }
     let dst = win_u64_1(system.global_lock, hmem);
-    if dst == 0 {
-        let ignored = win_u64_1(system.global_free, hmem);
-        return false;
-    }
+    if dst == 0 { return false; }
     let copied = ffi::write_bytes(dst, wide);
     let unlocked = win_i32_1(system.global_unlock, hmem);
-    if !copied {
-        let ignored = win_u64_1(system.global_free, hmem);
-        return false;
-    }
-    if win_i32_1(system.open_clipboard, 0) == 0 {
-        let ignored = win_u64_1(system.global_free, hmem);
-        return false;
-    }
+    if !copied || win_i32_1(system.open_clipboard, 0) == 0 { return false; }
     defer { let closed = win_i32_0(system.close_clipboard); }
     // Verify sequence number under the OS clipboard lock to avoid TOCTOU races.
-    if check_seq && win_u32_0(system.seq_number) != expected_seq {
-        let ignored = win_u64_1(system.global_free, hmem);
-        return false;
-    }
-    if win_i32_0(system.empty_clipboard) == 0 {
-        let ignored = win_u64_1(system.global_free, hmem);
-        return false;
-    }
-    if win_u64_2(system.set_clipboard_data, CF_UNICODETEXT, hmem) == 0 {
-        let ignored = win_u64_1(system.global_free, hmem);
-        return false;
-    }
+    if check_seq && win_u32_0(system.seq_number) != expected_seq { return false; }
+    if win_i32_0(system.empty_clipboard) == 0 { return false; }
+    if win_u64_2(system.set_clipboard_data, CF_UNICODETEXT, hmem) == 0 { return false; }
+    owned = 0;
     true
 }
 
@@ -74,7 +58,7 @@ fn read_clipboard_text(out: kgpui::ClipboardItem&) -> bool {
     let hmem = win_u64_1(system.get_clipboard_data, CF_UNICODETEXT);
     if hmem == 0 { return false; }
     var byte_len = win_u64_1(system.global_size, hmem) as i64;
-    if byte_len <= 0 || byte_len > kgpui::MAX_CLIPBOARD_BYTES * 2 { return false; }
+    if byte_len <= 0 || byte_len > kgpui::MAX_CLIPBOARD_BYTES * 2 + 64 { return false; }
     let src = win_u64_1(system.global_lock, hmem);
     if src == 0 { return false; }
     var raw: u8[>..] = [];

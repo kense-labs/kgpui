@@ -44,12 +44,16 @@ fn main() {
     };
     assert(count == 2 && reentrant_count == 0 && seen_tags == [10, 20]);
 
-    // Closing w2 prunes its observer before next delivery.
+    // Closing w2 prunes its observer before next delivery (both during update_global and deliver_global).
     assert(app.close_window(w2));
     assert(theme.update_global(app) { v => v.accent = 0x9333ea; true });
+    let w3 = app.open_window(3);
+    let t4 = theme.observe_global(app, w3, 40);
+    assert(t4 > 0 && theme.update_global(app) { v => v.accent = 0x9333eb; true });
+    assert(app.close_window(w3));
     seen_tags.clear();
     let count2 = theme.deliver_global(app) { owner, tag, val, rev, token =>
-        assert(owner == w1 && val.accent == 0x9333ea);
+        assert(owner == w1 && val.accent == 0x9333eb);
         seen_tags.push(tag);
     };
     assert(count2 == 1 && seen_tags == [10] && theme.observers.len == 1);
