@@ -53,7 +53,7 @@ fn read_aria(c: Cursor&) -> kgpui::Aria {
         c.ax_double(), c.ax_double(), c.ax_double(), c.ax_double() }
 }
 fn action_code(kind: kgpui::AccessibleAction) -> u8 {
-    match kind { Press => 0, Focus => 1, Value => 2, Select => 3 }
+    match kind { Press => 0, Focus => 1, Value => 2, Select => 3, Increment => 4, Decrement => 5, Number => 6 }
 }
 // Keep editor revisions and semantic generations in the parent. The
 // child only needs an installation number and presentation data.
@@ -144,7 +144,10 @@ fn write_request(event: kgpui::AccessibleRequest, bytes: const u8[:], out: u8[>.
     if event.target.id <= 0 || event.start < 0 || event.end < event.start || event.end > bytes.len { return false; }
     binary::write_i64le(out, event.target.id);
     out.push(action_code(event.kind));
-    if event.kind == kgpui::AccessibleAction.Select {
+    if event.kind == kgpui::AccessibleAction.Number {
+        if !is_finite(event.number) { return false; }
+        binary::write_f64le(out, event.number);
+    } else if event.kind == kgpui::AccessibleAction.Select {
         if event.range.anchor < 0 || event.range.cursor < event.range.anchor || event.range.cursor > 0x7fffffff { return false; }
         put(out, event.range.anchor);
         put(out, event.range.cursor);
@@ -158,11 +161,13 @@ fn write_request(event: kgpui::AccessibleRequest, bytes: const u8[:], out: u8[>.
 fn read_request(c: Cursor&, generation: i64, bytes: u8[>..<]&) -> kgpui::AccessibleRequest {
     let id = c.long();
     let code = c.byte();
-    let kinds = [kgpui::AccessibleAction.Press, kgpui::AccessibleAction.Focus, kgpui::AccessibleAction.Value, kgpui::AccessibleAction.Select];
+    let kinds = [kgpui::AccessibleAction.Press, kgpui::AccessibleAction.Focus, kgpui::AccessibleAction.Value, kgpui::AccessibleAction.Select, kgpui::AccessibleAction.Increment, kgpui::AccessibleAction.Decrement, kgpui::AccessibleAction.Number];
     if c.failed || id <= 0 || code >= kinds.len { c.failed = true; return kgpui::AccessibleRequest { .. }; }
     let start = bytes.len;
     var range = kgpui::Utf16Range { .. };
-    if code == 3 {
+    var number: f64 = 0;
+    if code == 6 { number = c.ax_double(); }
+    else if code == 3 {
         range.anchor = c.number();
         range.cursor = c.number();
         if range.cursor < range.anchor || range.cursor > 0x7fffffff { c.failed = true; }
@@ -172,7 +177,7 @@ fn read_request(c: Cursor&, generation: i64, bytes: u8[>..<]&) -> kgpui::Accessi
         if c.failed || size > MAX_AX_EDITS - start || !kgpui::valid_utf8(text) { c.failed = true; }
         else { bytes.append(text); }
     }
-    kgpui::AccessibleRequest { kgpui::SemanticTarget { generation, id }, kinds[code], start, bytes.len, range }
+    kgpui::AccessibleRequest { kgpui::SemanticTarget { generation, id }, kinds[code], start, bytes.len, range, number }
 }
 fn write_accessibility(batch: InputBatch&, reply: u8[>..]&) -> bool {
     if !batch.accessible { return batch.ax_events.len == 0; }
@@ -234,10 +239,14 @@ fn edit_accessible_field<G>(s: Surface&, app: kgpui::App<G>&, snapshot: kgpui::S
     if !s.active_accessibility(app, snapshot) { s.discard_requests(); return false; }
     snapshot.apply_accessible_edits(id, editor, s.ax_edits, s.ax_bytes)
 }
-fn inject_accessibility(s: Surface&, id: i64, kind: kgpui::AccessibleAction, value: const u8[:] = "", range: kgpui::Utf16Range = kgpui::Utf16Range { .. }) -> bool {
+fn adjust_accessible_number<G>(s: Surface&, app: kgpui::App<G>&, snapshot: kgpui::Semantics&, id: i64, current: f64) -> f64, bool {
+    if !s.active_accessibility(app, snapshot) { s.discard_requests(); return current, false; }
+    return snapshot.apply_accessible_number(id, current, s.ax_edits);
+}
+fn inject_accessibility(s: Surface&, id: i64, kind: kgpui::AccessibleAction, value: const u8[:] = "", range: kgpui::Utf16Range = kgpui::Utf16Range { .. }, number: f64 = 0) -> bool {
     if !s.hidden || s.process <= 0 || s.ax_generation <= 0 || !kgpui::valid_utf8(value) { return false; }
     var data: u8[>..] = [];
     data.push(PERFORM_AX);
-    let event = kgpui::AccessibleRequest { kgpui::SemanticTarget { s.ax_version, id }, kind, 0, value.len, range };
+    let event = kgpui::AccessibleRequest { kgpui::SemanticTarget { s.ax_version, id }, kind, 0, value.len, range, number };
     write_request(event, value, data) && s.acknowledge(data)
 }

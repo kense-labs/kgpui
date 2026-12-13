@@ -64,6 +64,9 @@ fn frame() {
     batch.ax_events.push(kgpui::AccessibleRequest { target: target, kind: kgpui::AccessibleAction.Press, .. });
     batch.ax_events.push(kgpui::AccessibleRequest { target: target, kind: kgpui::AccessibleAction.Value, end: batch.ax_bytes.len, .. });
     batch.ax_events.push(kgpui::AccessibleRequest { target: target, kind: kgpui::AccessibleAction.Select, range: kgpui::Utf16Range { 1, 3 }, .. });
+    batch.ax_events.push(kgpui::AccessibleRequest { target: target, kind: kgpui::AccessibleAction.Increment, .. });
+    batch.ax_events.push(kgpui::AccessibleRequest { target: target, kind: kgpui::AccessibleAction.Decrement, .. });
+    batch.ax_events.push(kgpui::AccessibleRequest { target: target, kind: kgpui::AccessibleAction.Number, number: -1.1234567890123, .. });
     var data: u8[>..] = [];
     for v in [120, 90, 1] { binary::write_f32le(data, v); }
     data.push(1);
@@ -79,13 +82,15 @@ fn frame() {
     assert(batch.write_accessibility(data));
     for i in data.len { assert(!surface.decode_frame(data[..i])); }
     assert(surface.decode_frame(data));
-    assert(surface.menu_events.len == 1 && surface.mark_bytes == "拼" && surface.ax_events.len == 3);
+    assert(surface.menu_events.len == 1 && surface.mark_bytes == "拼" && surface.ax_events.len == 6);
     assert(surface.ax_events[0].target.id == target.id && surface.ax_events[0].target.generation == 3);
     assert(surface.ax_bytes == batch.ax_bytes && surface.ax_events[2].range.cursor == 3);
+    assert(surface.ax_events[3].kind == kgpui::AccessibleAction.Increment && surface.ax_events[4].kind == kgpui::AccessibleAction.Decrement);
+    assert(surface.ax_events[5].kind == kgpui::AccessibleAction.Number && surface.ax_events[5].number == -1.1234567890123);
     data[offset] = 8;
     assert(surface.decode_frame(data) && surface.ax_events.len == 0 && surface.ax_bytes.len == 0);
     data[offset] = 9;
-    for pos in [offset + 11, offset + 20, offset + 33, offset + 34, data.len - 1] {
+    for pos in [offset + 11, offset + 20, offset + 33, offset + 34, data.len - 36, data.len - 9, data.len - 1] {
         let old = data[pos];
         data[pos] = 255;
         assert(!surface.decode_frame(data) && surface.ax_events.len == 0);

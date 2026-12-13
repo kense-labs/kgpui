@@ -44,17 +44,29 @@ extern ptr fn ax_set_rect(fp: u64, obj: u64, sel: u64, rect: AXRect);
 extern ptr fn ax_range(fp: u64, obj: u64, sel: u64) -> AXRange;
 extern ptr fn ax_set_range(fp: u64, obj: u64, sel: u64, range: AXRange);
 extern ptr fn ax_substring(fp: u64, obj: u64, sel: u64, range: AXRange) -> u64;
+extern ptr fn ax_double_value(fp: u64, obj: u64, sel: u64) -> f64;
 extern ptr fn ax_number(fp: u64, obj: u64, sel: u64, value: f64) -> u64;
 extern ptr fn ax_post(fp: u64, obj: u64, notification: u64);
 export raw "kgpui_ax_press" fn ax_press(obj: u64, cmd: u64) -> u8 {
     if ax_enqueue(obj, kgpui::AccessibleAction.Press, 0, AXRange { .. }) { return 1; }
     0
 }
+export raw "kgpui_ax_increment" fn ax_increment(obj: u64, cmd: u64) -> u8 {
+    if ax_enqueue(obj, kgpui::AccessibleAction.Increment, 0, AXRange { .. }) { return 1; }
+    0
+}
+export raw "kgpui_ax_decrement" fn ax_decrement(obj: u64, cmd: u64) -> u8 {
+    if ax_enqueue(obj, kgpui::AccessibleAction.Decrement, 0, AXRange { .. }) { return 1; }
+    0
+}
 export raw "kgpui_ax_focus" fn ax_focus(obj: u64, cmd: u64, focused: u8) {
     if focused != 0 { let queued = ax_enqueue(obj, kgpui::AccessibleAction.Focus, 0, AXRange { .. }); }
 }
 export raw "kgpui_ax_value" fn ax_value(obj: u64, cmd: u64, value: u64) {
-    let queued = ax_enqueue(obj, kgpui::AccessibleAction.Value, value, AXRange { .. });
+    let i = ax_index(obj);
+    if i < 0 { return; }
+    let kind = if ax_items[i].node.adjustable() { kgpui::AccessibleAction.Number } else { kgpui::AccessibleAction.Value };
+    let queued = ax_enqueue(obj, kind, value, AXRange { .. });
 }
 export raw "kgpui_ax_select" fn ax_select(obj: u64, cmd: u64, range: AXRange) {
     let queued = ax_enqueue(obj, kgpui::AccessibleAction.Select, 0, range);
