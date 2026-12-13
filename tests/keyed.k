@@ -1,6 +1,7 @@
 import kgpui from "..";
 import std;
 fn main() {
+    call_sites();
     mixed();
     var table = kgpui::KeyedState<i64> { .. };
     var store = kgpui::Store<i64> { .. };
@@ -91,4 +92,33 @@ fn mixed() {
         };
         assert(built == (frame != 1) && builds == 2 && ui.paths.len == 1);
     }
+}
+
+fn call_sites() {
+    var table = kgpui::KeyedState<i64> { .. };
+    var store = kgpui::Store<i64> { .. };
+    var ui = kgpui::Elements { .. };
+    var tree = kgpui::Tree { .. };
+    var state = kgpui::State { .. };
+    var builds = 0;
+    for step in 4 {
+        let built = table.state_frame(store, 23) { items, values =>
+            ui.render_elements(tree, state, kgpui::Rect { 0, 0, 120, 80 }) { draft =>
+                let root = draft.child(-1, kgpui::div(1));
+                for i in 2 {
+                    let parent = draft.child(root, draft.keyed(root, "panel", i));
+                    let line = src_line();
+                    let a = draft.use_state(items, values, parent) { id => builds++; 10 + i };
+                    let b = draft.use_state(items, values, parent) { id => builds++; 20 + i };
+                    let same = draft.use_keyed_state(items, values, parent, kgpui::location_id(src_file(), line + 1, 0)) { id => builds++; -1 };
+                    assert(a.slot == same.slot && a.generation == same.generation && a.slot != b.slot);
+                    let first = values.read(a);
+                    let second = values.read(b);
+                    assert(first && second && first == 10 + i && second == 20 + i);
+                }
+            }
+        };
+        assert(built && builds == 4 && table.keys.len == 4);
+    }
+    print("Caller locations and parent scopes retained four independent states");
 }

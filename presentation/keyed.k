@@ -16,3 +16,9 @@ fn use_keyed_state<T, F>(ui: Elements&, table: KeyedState<T>&, store: Store<T>&,
 fn use_keyed_state<T, F>(ui: Elements&, table: KeyedState<T>&, store: Store<T>&, parent: i64, name: const u8[:]) -> Entity<T> {
     ui.use_keyed_state(table, store, parent, name_id(name), F)
 }
+
+// K resolves these defaults at the call site. Repeated rows on the same
+// line need distinct parent keys or an explicit use_keyed_state call.
+fn use_state<T, F>(ui: Elements&, table: KeyedState<T>&, store: Store<T>&, parent: i64, file: const u8[:] = src_file(), line: i64 = src_line(), column: i64 = 0) -> Entity<T> {
+    ui.use_keyed_state(table, store, parent, location_id(file, line, column), F)
+}
