@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 env:
-  KLANG_VERSION: "v0.4.1"
+  KLANG_VERSION: "v0.8.3"
   TLA_VERSION: "1.8.0"
   WASI_SDK_TAG: "wasi-sdk-35"
   WASI_SDK_VER: "35.0"
