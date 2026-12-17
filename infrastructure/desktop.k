@@ -543,6 +543,24 @@ fn finish_frame(host: Host&, scene: kgpui::Scene&, images: Images&, seconds: f64
     true
 }
 
+// Apply packed RGBA rows only to the immediately preceding texture version.
+fn patch_asset(images: Images&, asset: kgpui::Asset, x: i64, y: i64, w: i64, h: i64, rgba: const u8[:]) -> bool {
+    if asset.key <= 0 || asset.version <= 0 || x < 0 || y < 0 || w <= 0 || h <= 0 ||
+        asset.width < w || asset.height < h || x > asset.width - w || y > asset.height - h ||
+        w > rgba.len / 4 / h || w * h * 4 != rgba.len { return false; }
+    let existing = images.assets.get(asset.key);
+    if existing {
+        if existing.version != asset.version - 1 || existing.handle.id == 0 ||
+            existing.width != asset.width || existing.height != asset.height { return false; }
+        let region = gfx::Region { x: x as i32, y: y as i32, w: w as i32, h: h as i32, d: 1 };
+        if !gfx::update_texture(existing.handle, region, rgba) { return false; }
+        let entry: Texture& = images.assets.get_or_insert(asset.key, Texture { .. });
+        entry.version = asset.version;
+        return true;
+    }
+    false
+}
+
 fn upload_asset(images: Images&, asset: kgpui::Asset, rgba: const u8[:]) -> bool {
     if asset.key <= 0 || asset.version < 0 || asset.width < 1 || asset.height < 1 ||
         asset.width > rgba.len / 4 / asset.height || asset.width * asset.height * 4 != rgba.len { return false; }

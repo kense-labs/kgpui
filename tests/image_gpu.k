@@ -65,6 +65,18 @@ fn main() {
     assert(images.upload_asset(a1, px1));
     assert(!images.upload_asset(kgpui::Asset { 101, 1, 1, 1 }, px2));
     assert(images.upload_asset(kgpui::Asset { 101, 3, 1, 1 }, px2));
+    assert(images.upload_asset(kgpui::Asset { 101, 4, 2, 2 }, [0 as u8; 16]));
+    let patch = kgpui::Asset { 101, 5, 2, 2 };
+    assert(!images.patch_asset(patch, 2, 1, 1, 1, px1));
+    assert(!images.patch_asset(patch, 1, 1, 1, 1, px1[..3]));
+    assert(!images.patch_asset(kgpui::Asset { 101, 6, 2, 2 }, 1, 1, 1, 1, px1));
+    assert(images.patch_asset(patch, 1, 1, 1, 1, px1));
+    assert(!images.patch_asset(patch, 1, 1, 1, 1, px2));
+    let patched = images.assets.get(101);
+    if patched {
+        let bytes = gfx::read_pixels(patched.handle);
+        assert(bytes.len == 16 && bytes[..12] == [0 as u8; 12] && bytes[12..] == px1[..]);
+    } else { assert(false); }
     assert(images.unload_asset(101));
     app.shutdown();
     print("GPU playback, texture reuse, rounded clips, grayscale and replacement passed");
