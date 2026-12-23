@@ -47,8 +47,8 @@ fn main() {
     assert(window != 0);
     let obj = find_button(window, 8);
     assert(obj != 0 && macos::get(obj, "accessibilityWindow") == window);
-    let frame = macos::ax_rect(api.msg, obj, macos::selector("accessibilityFrame"));
-    let content = macos::ax_rect(api.msg, bridge.view, macos::selector("accessibilityFrame"));
+    let frame = macos::ax_rect(api.msg_stret, obj, macos::selector("accessibilityFrame"));
+    let content = macos::ax_rect(api.msg_stret, bridge.view, macos::selector("accessibilityFrame"));
     let sx = content.w / host.viewport.w;
     let sy = content.h / host.viewport.h;
     assert(frame.w == 80 * sx && frame.h == 35 * sy && frame.x == content.x + 10 * sx && frame.y == content.y + content.h - 50 * sy);

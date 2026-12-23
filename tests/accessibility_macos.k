@@ -56,7 +56,7 @@ fn main() {
     assert(property(toggle, "accessibilityRole") == "AXCheckBox" && property(toggle, "accessibilitySubrole") == "AXSwitch");
     assert(property(toggle, "accessibilityLabel") == "通知" && macos::get(macos::get(toggle, "accessibilityValue"), "integerValue") == 1);
     assert(macos::get(toggle, "accessibilityParent") == root);
-    let r = macos::ax_rect(api.msg, toggle, macos::selector("accessibilityFrameInParentSpace"));
+    let r = macos::ax_rect(api.msg_stret, toggle, macos::selector("accessibilityFrameInParentSpace"));
     assert(r.x == 0 && r.y == 65 && r.w == 40 && r.h == 30);
     assert(allowed(toggle, "accessibilityPerformPress") && !allowed(busy, "accessibilityPerformPress"));
     assert(!press(busy) && !press(root) && !press(field) && press(toggle));

@@ -84,7 +84,7 @@ fn finish_drag() {
     drop_files.reset_clipboard();
 }
 fn drop_position(view: u64, location: NativePoint) -> kgpui::Point {
-    let bounds = ax_rect(system.msg, view, selector("bounds"));
+    let bounds = ax_rect(system.msg_stret, view, selector("bounds"));
     if bounds.w <= 0 || bounds.h <= 0 { return kgpui::Point { .. }; }
     let p = convert_location(system.msg, view, selector("convertPoint:fromView:"), location, 0);
     let x = drop_viewport.x + ((p.x - bounds.x) * drop_viewport.w / bounds.w) as f32;
@@ -101,7 +101,7 @@ fn drag_update(view: u64, cmd: u64, sender: u64) -> u64 {
     let mask = get(sender, "draggingSourceOperationMask");
     let local_move = (mask & 16) != 0 && source_move && get(sender, "draggingSource") == view;
     let op: u64 = if local_move { 16 } else if (mask & 1) != 0 { 1 } else if (mask & 4) != 0 { 4 } else { 0 };
-    let bounds = ax_rect(system.msg, view, selector("bounds"));
+    let bounds = ax_rect(system.msg_stret, view, selector("bounds"));
     // Reserve space for both destination Exited and source Ended.
     if op == 0 || bounds.w <= 0 || bounds.h <= 0 || drop_queue.events.len >= kgpui::DROP_EVENT_LIMIT - 2 { finish_drag(); return 0; }
     let location = drag_location(system.msg, sender, selector("draggingLocation"));
@@ -144,7 +144,7 @@ fn install(host: FileDropHost&, viewport: kgpui::Rect, targets: const kgpui::Tar
     if drop_view == 0 {
         let destination = get(drop_type, "new");
         if destination == 0 { return false; }
-        let bounds = ax_rect(system.msg, content, selector("bounds"));
+        let bounds = ax_rect(system.msg_stret, content, selector("bounds"));
         ax_set_rect(system.msg, destination, selector("setFrame:"), bounds);
         set_value(destination, "setAutoresizingMask:", 18);
         set_value(destination, "setAccessibilityElement:", 0);

@@ -2,7 +2,7 @@ namespace macos;
 import ffi;
 import std;
 
-struct Runtime { app: u64, get: u64, sel: u64, msg: u64, push: u64, pop: u64 }
+struct Runtime { app: u64, get: u64, sel: u64, msg: u64, msg_stret: u64, push: u64, pop: u64 }
 var system = Runtime { .. };
 fn load_appkit() -> bool {
     if system.app != 0 { return true; }
@@ -10,8 +10,10 @@ fn load_appkit() -> bool {
     if app == 0 { return false; }
     let lib = ffi::dlopen("/usr/lib/libobjc.A.dylib");
     if lib == 0 { return false; }
-    let r = Runtime { app, ffi::dlsym(lib, "objc_getClass"), ffi::dlsym(lib, "sel_registerName"), ffi::dlsym(lib, "objc_msgSend"), ffi::dlsym(lib, "objc_autoreleasePoolPush"), ffi::dlsym(lib, "objc_autoreleasePoolPop") };
-    if r.get == 0 || r.sel == 0 || r.msg == 0 || r.push == 0 || r.pop == 0 { return false; }
+    let msg = ffi::dlsym(lib, "objc_msgSend");
+    let stret = ffi::dlsym(lib, "objc_msgSend_stret");
+    let r = Runtime { app, ffi::dlsym(lib, "objc_getClass"), ffi::dlsym(lib, "sel_registerName"), msg, if stret != 0 { stret } else { msg }, ffi::dlsym(lib, "objc_autoreleasePoolPush"), ffi::dlsym(lib, "objc_autoreleasePoolPop") };
+    if r.get == 0 || r.sel == 0 || r.msg == 0 || r.msg_stret == 0 || r.push == 0 || r.pop == 0 { return false; }
     system = r;
     true
 }

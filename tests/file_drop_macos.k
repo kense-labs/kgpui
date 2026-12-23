@@ -41,7 +41,7 @@ fn sender() -> u64 {
     macos::get(macos::get(t, "new"), "autorelease")
 }
 fn move(view: u64, x: f64, y: f64) {
-    let bounds = macos::ax_rect(macos::system.msg, view, macos::selector("bounds"));
+    let bounds = macos::ax_rect(macos::system.msg_stret, view, macos::selector("bounds"));
     let local = macos::NativePoint { x * bounds.w / 200, bounds.h - y * bounds.h / 120 };
     point = macos::convert_location(macos::system.msg, view, macos::selector("convertPoint:toView:"), local, 0);
 }
@@ -137,7 +137,7 @@ fn single_window() {
     let first = macos::get(items, "firstObject");
     let url = macos::get(first, "item");
     assert(ffi::cstr(macos::get(macos::get(url, "path"), "UTF8String")) == "/tmp/示例 #1.txt");
-    let icon = macos::ax_rect(macos::system.msg, first, macos::selector("draggingFrame"));
+    let icon = macos::ax_rect(macos::system.msg_stret, first, macos::selector("draggingFrame"));
     assert(icon.w == 32 && icon.h == 32 && icon.x == point.x - 16);
     assert(gfx::inject_focus(true) && gfx::frame());
     let down = mouse(v, 1);

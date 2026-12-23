@@ -207,7 +207,7 @@ fn install(host: AccessibilityHost&, s: kgpui::Semantics&, viewport: kgpui::Rect
     let content = if view != 0 { view } else { get(sdl::cocoa_window(), "contentView") };
     if content == 0 || (host.root != 0 && (content != host.view || !host.attached())) { return false; }
     let window = get(content, "window");
-    let bounds = ax_rect(system.msg, content, selector("bounds"));
+    let bounds = ax_rect(system.msg_stret, content, selector("bounds"));
     if bounds.w <= 0 || bounds.h <= 0 { return false; }
     let sx = bounds.w / viewport.w;
     let sy = bounds.h / viewport.h;
