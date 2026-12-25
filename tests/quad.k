@@ -156,5 +156,19 @@ fn main() {
     assert(!scene.paint_quad(huge, huge_pattern, 36));
     let before_zero = scene.commands.len;
     assert(scene.paint_quad(mask, q, 33, 1, 0) && scene.commands.len == before_zero);
+    // Transparent pixels outside rounded corners and inside border-only quads must preserve
+    // edge RGB at alpha=0 so straight-alpha GPU bilinear sampling never bleeds dark gray fringes.
+    var clean_scene = kgpui::Scene { .. };
+    let cb = kgpui::Rect { 0, 0, 32, 32 };
+    let white_round = kgpui::PaintQuad { bounds: cb, corners: kgpui::uniform_corners(8), background: kgpui::solid_background(kgpui::gray(255)), .. };
+    assert(clean_scene.paint_quad(cb, white_round, 1));
+    assert(clean_scene.bytes[0] == 255 && clean_scene.bytes[1] == 255 && clean_scene.bytes[2] == 255 && clean_scene.bytes[3] == 0);
+    let border_ink = kgpui::Color { 210, 214, 222 };
+    let border_only = kgpui::PaintQuad { bounds: cb, corners: kgpui::uniform_corners(8), background: kgpui::solid_background(border_ink, 0), widths: kgpui::uniform_border(1), border: kgpui::rgba(border_ink, 1), .. };
+    let b_off = clean_scene.bytes.len;
+    assert(clean_scene.paint_quad(cb, border_only, 2));
+    assert(clean_scene.bytes[b_off] == 210 && clean_scene.bytes[b_off + 1] == 214 && clean_scene.bytes[b_off + 2] == 222 && clean_scene.bytes[b_off + 3] == 0);
+    let mid = b_off + (16 * 32 + 16) * 4;
+    assert(clean_scene.bytes[mid] == 210 && clean_scene.bytes[mid + 1] == 214 && clean_scene.bytes[mid + 2] == 222 && clean_scene.bytes[mid + 3] == 0);
     print("Metal quad samples, 282 split renders, alpha, device snapping, clipping and image keys passed");
 }

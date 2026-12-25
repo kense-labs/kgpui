@@ -48,7 +48,7 @@ fn append_quad(scene: Scene&, p: QuadPlan, version: i64) {
                     let c = p.quad_sample(dx + x, py);
                     scene.raster_pixel(row_base + 4 * x, Color { quad_byte(c.r), quad_byte(c.g), quad_byte(c.b) }, quad_byte(c.a));
                 }
-                if fill_alpha > 0 {
+                if fill_alpha > 0 || has_b {
                     for x in xi0..xi1 { scene.raster_pixel(row_base + 4 * x, fill_ink, fill_alpha); }
                 }
                 for x in xi1..w {

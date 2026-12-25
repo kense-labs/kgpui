@@ -106,7 +106,7 @@ fn dash_coverage(p: QuadPlan, x: f32, y: f32, a: f32, b: f32, corner: i64) -> f3
 fn quad_over(base: QuadColor, top: QuadColor, coverage: f32) -> QuadColor {
     let a = top.a * coverage;
     let b = base.a * (1 - a);
-    if a + b <= 0 { return QuadColor { .. }; }
+    if a + b <= 0 { return QuadColor { base.r, base.g, base.b, 0 }; }
     QuadColor { (top.r * a + base.r * b) / (a + b), (top.g * a + base.g * b) / (a + b),
         (top.b * a + base.b * b) / (a + b), a + b }
 }
@@ -125,7 +125,12 @@ fn quad_sample(p: QuadPlan, x: f32, y: f32) -> QuadColor {
     let a = u + r;
     let b = v + r;
     let outer = if min(a, b) > 0 { sqrt(a * a + b * b) - r } else { max(u, v) };
-    if outer >= 0.5 { return QuadColor { .. }; }
+    if outer >= 0.5 {
+        if p.border.a > 0 && (p.widths[if left { 3 } else { 1 }] > 0 || p.widths[if top { 0 } else { 2 }] > 0) {
+            return QuadColor { p.border.r, p.border.g, p.border.b, 0 };
+        }
+        return QuadColor { c.r, c.g, c.b, 0 };
+    }
     if p.border.a > 0 {
         let w = p.widths[if left { 3 } else { 1 }];
         let h = p.widths[if top { 0 } else { 2 }];
