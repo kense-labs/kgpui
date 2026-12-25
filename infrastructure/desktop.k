@@ -130,9 +130,13 @@ fn color(c: kgpui::Color, opacity: f32 = 1) -> ui::Color { ui::rgba(c.r, c.g, c.
 fn box(r: kgpui::Rect) -> ui::Rect { ui::rect(r.x, r.y, r.w, r.h) }
 struct Texture { handle: gfx::Texture, version: i64, width: i64, height: i64, frame: i64 }
 root struct Images {
-    sheets: gfx::Texture[4]     = [gfx::Texture { 0 }; 4],
-    pages:  kgpui::AtlasPage[4] = [kgpui::AtlasPage { .. }; 4],
-    tiles:  dictionary<i64, Tile>, font_revision: i64, glyphs: GlyphStats,
+    sheets:       gfx::Texture[4]     = [gfx::Texture { 0 }; 4],
+    pages:        kgpui::AtlasPage[4] = [kgpui::AtlasPage { .. }; 4],
+    tiles:        dictionary<i64, Tile>, font_revision: i64, glyphs: GlyphStats,
+    label_slots:  ShapedLabel[>..<],
+    label_map:    dictionary<u64, i64>,
+    label_bytes:  u8[>..<],
+    label_glyphs: kgpui::LabelGlyph[>..<],
     assets: dictionary<i64, Texture>, frame: i64, entries: dictionary<i64, Texture> }
 fn retain(images: Images&, key: i64, version: i64, width: i64, height: i64, data: const u8[:]) -> gfx::Texture {
     let entry: Texture& = images.entries.get_or_insert(key, Texture { .. });

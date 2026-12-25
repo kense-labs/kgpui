@@ -38,6 +38,7 @@ struct Element {
     ring:              Color, ring_width: f32,
     alpha:             f32 = 1,
     ink_alpha:         f32 = 1, weight: i64, leading: f32,
+    mono:              bool, mono_explicit: bool,
 }
 fn div(id: i64, style: Style = Style { align_content: Justify.Stretch, .. }) -> Element { Element { id: id, style: style, .. } }
 fn opacity(e: Element, factor: f32) -> Element { var out = e; out.alpha = factor; out }
@@ -52,6 +53,7 @@ fn outline(e: Element, ink: Rgba, width: f32, style: BorderStyle = BorderStyle.S
     var out = e; out.border = ink; out.layout_border = false; out.widths = uniform_border(width); out.stroke = style; out
 }
 fn font_weight(e: Element, weight: i64) -> Element { var out = e; out.weight = if weight > 0 { weight } else { -1 }; out }
+fn font_mono(e: Element, mono: bool = true) -> Element { var out = e; out.mono = mono; out.mono_explicit = true; out }
 fn line_height(e: Element, pixels: f32) -> Element { var out = e; out.leading = if pixels > 0 { pixels } else { -1 }; out }
 fn text_size(e: Element, pixels: f32) -> Element { var out = e; out.font_size = if pixels > 0 { pixels } else { -1 }; out }
 fn text_color(e: Element, ink: Rgba) -> Element { var out = e; out.ink = ink.ink; out.ink_alpha = ink.alpha; out.own_ink = true; out }
@@ -143,6 +145,7 @@ fn child(ui: Elements&, parent: i64, element: Element, text: const u8[:] = "", n
         e.alpha *= p.alpha;
         if !e.own_ink { e.ink = p.ink; e.ink_alpha = p.ink_alpha; }
         if e.weight == 0 { e.weight = p.weight; }
+        if !e.mono_explicit { e.mono = p.mono; }
         if e.leading == 0 { e.leading = p.leading; }
         if e.font_size == 0 { e.font_size = p.font_size; }
         e.disabled = e.disabled || p.disabled || p.busy;

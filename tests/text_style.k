@@ -47,5 +47,14 @@ fn main() {
         let accepted = ui.render_elements(tree, state, view) { draft => let item = draft.child(-1, bad, "A"); };
         assert(!accepted && ui.records.len == 4 && tree.nodes.len == 4);
     }
+    let mono_ok = ui.render_elements(tree, state, view) { draft =>
+        let root = draft.child(-1, kgpui::div(1).font_mono());
+        let child_m = draft.child(root, kgpui::div(2), "A");
+        let child_p = draft.child(root, kgpui::div(3).font_mono(false), "A");
+        assert(draft.measure_fonts(faces, 14, 2));
+    };
+    assert(mono_ok && ui.paint_elements(tree, state, scene) && scene.commands.len == 2);
+    match scene.commands[0].paint { Text t => assert(t.mono), _ => assert(false), }
+    match scene.commands[1].paint { Text t => assert(!t.mono), _ => assert(false), }
     print("1000 weights, stable ids, fallback, inherited colors, multiline metrics and raster opacity passed");
 }

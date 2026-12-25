@@ -136,7 +136,7 @@ fn paint_styled_text(ui: Elements&, record: ElementRecord, scene: Scene&, mask: 
             }
             let ink = if r.style.has_color { r.style.color } else { e.ink };
             let weight = if r.style.weight > 0 { r.style.weight } else { e.weight };
-            scene.label(clip, span_rect, ink, text[a..b], e.font_size, true, false, rtl, weight, false);
+            scene.label(clip, span_rect, ink, text[a..b], e.font_size, true, false, rtl, weight, false, r.style.mono || e.mono);
             if scene.commands.len > 0 { scene.commands[scene.commands.len - 1].opacity = e.ink_alpha; }
             if (r.style.underline || e.has_underline) && height >= 2 {
                 scene.draw(clip, Rect { x, row_y + height - 2, w, 1 }, ink, Paint.Fill { 0 }, e.ink_alpha);

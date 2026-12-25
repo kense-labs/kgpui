@@ -9,6 +9,7 @@ struct HighlightStyle {
     strikethrough:  bool,
     weight:         i64,
     tag:            i64,
+    mono:           bool,
 }
 
 struct TextHighlight {
@@ -52,6 +53,7 @@ fn merge_highlight(base: HighlightStyle, over: HighlightStyle) -> HighlightStyle
     if over.strikethrough { out.strikethrough = true; }
     if over.weight > 0 { out.weight = over.weight; }
     if over.tag > 0 { out.tag = over.tag; }
+    if over.mono { out.mono = true; }
     out
 }
 
