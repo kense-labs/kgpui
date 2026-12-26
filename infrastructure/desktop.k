@@ -128,7 +128,7 @@ fn begin_event_frame<F>(host: Host&, tree: kgpui::Tree&, bindings: const kgpui::
 
 fn color(c: kgpui::Color, opacity: f32 = 1) -> ui::Color { ui::rgba(c.r, c.g, c.b, (kgpui::color_unit(opacity) * 255 + 0.5) as! i64) }
 fn box(r: kgpui::Rect) -> ui::Rect { ui::rect(r.x, r.y, r.w, r.h) }
-struct Texture { handle: gfx::Texture, version: i64, width: i64, height: i64, frame: i64 }
+struct Texture { handle: gfx::Texture, version: i64, width: i64, height: i64, frame: i64, owned: bool = true }
 root struct Images {
     sheets:       gfx::Texture[4]     = [gfx::Texture { 0 }; 4],
     pages:        kgpui::AtlasPage[4] = [kgpui::AtlasPage { .. }; 4],
@@ -166,7 +166,7 @@ fn evict(images: Images&, all: bool = false) {
         }
     }
     if all {
-        images.assets.each() { key, item => gfx::release(item.handle); };
+        images.assets.each() { key, item => if item.owned && item.handle.id != 0 { gfx::release(item.handle); } };
         images.assets.clear();
     }
     var remove: i64[>..] = [];
@@ -387,15 +387,15 @@ fn load_asset(images: Images&, key: i64, version: i64, path: const u8[:]) -> kgp
     if handle.id == 0 { return kgpui::Asset { .. }; }
     let info = gfx::texture_info(handle);
     let entry: Texture& = images.assets.get_or_insert(key, Texture { .. });
-    if entry.handle.id != 0 { gfx::release(entry.handle); }
-    entry = Texture { handle, version, info.width, info.height, 0 };
+    if entry.owned && entry.handle.id != 0 { gfx::release(entry.handle); }
+    entry = Texture { handle, version, info.width, info.height, 0, true };
     kgpui::Asset { key, version, info.width, info.height }
 }
 fn unload_asset(images: Images&, key: i64) -> bool {
     block {
         let found = images.assets.get(key);
         guard found else { return false; }
-        gfx::release(found.handle);
+        if found.owned && found.handle.id != 0 { gfx::release(found.handle); }
     }
     images.assets.remove(key)
 }
@@ -554,7 +554,7 @@ fn patch_asset(images: Images&, asset: kgpui::Asset, x: i64, y: i64, w: i64, h: 
         w > rgba.len / 4 / h || w * h * 4 != rgba.len { return false; }
     let existing = images.assets.get(asset.key);
     if existing {
-        if existing.version != asset.version - 1 || existing.handle.id == 0 ||
+        if !existing.owned || existing.version != asset.version - 1 || existing.handle.id == 0 ||
             existing.width != asset.width || existing.height != asset.height { return false; }
         let region = gfx::Region { x: x as i32, y: y as i32, w: w as i32, h: h as i32, d: 1 };
         if !gfx::update_texture(existing.handle, region, rgba) { return false; }
@@ -565,16 +565,28 @@ fn patch_asset(images: Images&, asset: kgpui::Asset, x: i64, y: i64, w: i64, h: 
     false
 }
 
+// Bind a caller-owned GPU texture (e.g. an offscreen render target) for zero-copy compositing.
+// `Images` never calls `gfx::release` on external assets; caller retains ownership.
+fn bind_external_asset(images: Images&, asset: kgpui::Asset, handle: gfx::Texture) -> bool {
+    if asset.key <= 0 || asset.version < 0 || asset.width < 1 || asset.height < 1 || handle.id == 0 { return false; }
+    let existing = images.assets.get(asset.key);
+    if existing && asset.version < existing.version { return false; }
+    let entry: Texture& = images.assets.get_or_insert(asset.key, Texture { .. });
+    if entry.owned && entry.handle.id != 0 && entry.handle.id != handle.id { gfx::release(entry.handle); }
+    entry = Texture { handle, asset.version, asset.width, asset.height, 0, false };
+    true
+}
+
 fn upload_asset(images: Images&, asset: kgpui::Asset, rgba: const u8[:]) -> bool {
     if asset.key <= 0 || asset.version < 0 || asset.width < 1 || asset.height < 1 ||
         asset.width > rgba.len / 4 / asset.height || asset.width * asset.height * 4 != rgba.len { return false; }
     let existing = images.assets.get(asset.key);
     if existing {
         if asset.version < existing.version { return false; }
-        if asset.version == existing.version && existing.handle.id != 0 && existing.width == asset.width && existing.height == asset.height {
+        if existing.owned && asset.version == existing.version && existing.handle.id != 0 && existing.width == asset.width && existing.height == asset.height {
             return true;
         }
-        if existing.handle.id != 0 && existing.width == asset.width && existing.height == asset.height {
+        if existing.owned && existing.handle.id != 0 && existing.width == asset.width && existing.height == asset.height {
             if !gfx::update_texture(existing.handle, rgba) { return false; }
             let entry: Texture& = images.assets.get_or_insert(asset.key, Texture { .. });
             entry.version = asset.version;
@@ -585,8 +597,8 @@ fn upload_asset(images: Images&, asset: kgpui::Asset, rgba: const u8[:]) -> bool
     if handle.id == 0 { return false; }
     if !gfx::update_texture(handle, rgba) { gfx::release(handle); return false; }
     let entry: Texture& = images.assets.get_or_insert(asset.key, Texture { .. });
-    if entry.handle.id != 0 { gfx::release(entry.handle); }
-    entry = Texture { handle, asset.version, asset.width, asset.height, 0 };
+    if entry.owned && entry.handle.id != 0 { gfx::release(entry.handle); }
+    entry = Texture { handle, asset.version, asset.width, asset.height, 0, true };
     true
 }
 

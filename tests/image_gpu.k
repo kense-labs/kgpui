@@ -78,6 +78,30 @@ fn main() {
         assert(bytes.len == 16 && bytes[..12] == [0 as u8; 12] && bytes[12..] == px1[..]);
     } else { assert(false); }
     assert(images.unload_asset(101));
+    // Exercise zero-copy bind_external_asset with an offscreen render target; verify non-ownership.
+    let rt = gfx::render_target(32, 32, gfx::RGBA8);
+    assert(rt.id != 0);
+    defer gfx::release(rt);
+    let ext_a = kgpui::Asset { 202, 1, 32, 32 };
+    assert(!images.bind_external_asset(kgpui::Asset { 0, 1, 32, 32 }, rt));
+    assert(!images.bind_external_asset(ext_a, gfx::Texture { 0 }));
+    assert(images.bind_external_asset(ext_a, rt));
+    assert(!images.bind_external_asset(kgpui::Asset { 202, 0, 32, 32 }, rt));
+    assert(!images.patch_asset(kgpui::Asset { 202, 2, 32, 32 }, 0, 0, 1, 1, px1));
+    assert(host.begin_frame(tree, []));
+    assert(gfx::begin_pass(rt, gfx::Texture { 0 }, float4 { 0.0, 1.0, 0.0, 1.0 }));
+    gfx::end_pass();
+    scene.reset();
+    scene.draw(host.viewport, host.viewport, kgpui::gray(0), kgpui::Paint.Fill { 0 });
+    assert(scene.image_asset(host.viewport, kgpui::Rect { 16, 16, 32, 32 }, ext_a, kgpui::Fit.Fill));
+    assert(host.finish_frame(scene, images));
+    let ext_px = gfx::read_pixels(gfx::screen());
+    let ext_at = 4 * (128 * 24 + 24);
+    assert(ext_px[ext_at] == 0 && ext_px[ext_at + 1] == 255 && ext_px[ext_at + 2] == 0);
+    assert(images.unload_asset(202));
+    // Caller-owned render target must still be valid after unload_asset.
+    let rt_px = gfx::read_pixels(rt);
+    assert(rt_px.len == 32 * 32 * 4 && rt_px[1] == 255);
     app.shutdown();
     print("GPU playback, texture reuse, rounded clips, grayscale and replacement passed");
 }
