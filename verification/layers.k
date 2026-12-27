@@ -23,11 +23,12 @@ fn allowed(file: const u8[:], dep: const u8[:]) -> bool {
     if file == "desktop.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.desktop" || dep == "infrastructure.glyphs"; }
     if file == "browser.k" { return dep == "presentation" || dep == "application" || dep == "infrastructure.browser" || dep == "infrastructure.browser_accessibility" || dep == "infrastructure.browser_platform"; }
     if file == "background.k" { return dep == "application" || dep == "infrastructure.background" || dep == "infrastructure.image_loader"; }
-    if file == "kgpui.k" { return dep == "application" || dep == "presentation"; }
+    if file == "kgpui.k" { return dep == "application" || dep == "presentation" || dep == "infrastructure.mobile"; }
     if file == "infrastructure/desktop.k" || file == "infrastructure/glyphs.k" { return dep == "gfx" || dep == "ui" || dep == "vec"; }
     if file == "infrastructure/browser.k" || file == "infrastructure/browser_accessibility.k" || file == "infrastructure/browser_platform.k" { return dep == "base64"; }
     if file == "infrastructure/image_loader.k" { return dep == "channel" || dep == "os" || dep == "std"; }
     if file == "infrastructure/background.k" { return dep == "channel" || dep == "os"; }
+    if file == "infrastructure/mobile.k" { return dep == "std"; }
     if file == "domain.k" { return starts(dep, "domain."); }
     if file == "application.k" { return dep == "domain" || starts(dep, "application."); }
     if file == "presentation.k" { return dep == "domain" || starts(dep, "presentation."); }

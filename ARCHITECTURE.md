@@ -39,6 +39,10 @@ The [browser adapter](infrastructure/browser_accessibility.k) owns DOM serializa
 
 The arrows indicate source dependencies. The adapters accept and return types owned by the inner layers. For example, [desktop input](infrastructure/desktop.k) translates device events to [WindowInput](application/input.k). A test can submit the same events directly. The presentation layer emits a [Scene](presentation/scene.k) of draw commands, so rendering does not require platform handles in the layout tree.
 
+## Mobile host boundary
+
+The mobile layer keeps viewport, safe-area, keyboard, touch, lifecycle, host capability and frame-budget values in bounded K records. Android JNI, iOS UIKit/CoreGraphics and deterministic simulator hosts fill those records and consume KMOB frames. They do not own layout, interaction policy or application state. `MobileFrameRequest` controls foreground scheduling and idle-frame suppression. `MobileFrameMetrics` records the phases used by the performance gate. This keeps Android, iOS and headless replay on the same domain and presentation path while leaving platform handles at the infrastructure boundary.
+
 ## Image playback
 
 Image format detection and decoding live in the graphics domain. The [JPEG parser](domain/graphics/jpeg.k) validates markers and allocates bounded coefficient storage. The [scan decoder](domain/graphics/jpeg_scan.k) owns prediction, restart and refinement state. The [refinement model](verification/JpegRefinement.tla) compares signed updates and zero runs with the ranks of zeros in a four-coefficient band. [Pixel reconstruction](domain/graphics/jpeg_pixels.k) performs the inverse transform, upsampling and color conversion before publishing RGBA. Presentation and GPU adapters consume the same `RenderImage` for every format.
